@@ -42,7 +42,7 @@ public class GameIntro : MonoBehaviour
         }
 
         // Катапультирование по клавише E.
-        if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+        if (Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame)
             Eject();
     }
 
