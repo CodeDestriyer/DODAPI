@@ -10,7 +10,7 @@ public class GameIntro : MonoBehaviour
     [Header("Самолёт")]
     public Transform plane;
     public float flySpeed = 40f;
-    public Vector3 flyDirection = new Vector3(1f, 0f, 0f);   // куда летит (мировые оси)
+    public Vector3 flyDirection = new Vector3(0f, 0f, 1f);   // куда летит (мировые оси)
     public Vector3 sitOffset = new Vector3(0f, 2f, 0f);      // где игрок относительно самолёта (мировые оси)
     public float planeDespawnTime = 8f;
 
