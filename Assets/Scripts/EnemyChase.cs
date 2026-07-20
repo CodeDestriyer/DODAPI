@@ -1,16 +1,22 @@
 using UnityEngine;
+using UnityEngine.AI; // навигация по NavMesh
 
-// Простой враг: идёт к игроку и останавливается рядом.
+// Враг с «мозгом»: идёт к игроку по навигационной сетке (NavMesh),
+// обходя препятствия и учитывая рельеф. Требует NavMeshAgent.
 // Игрок ищется по тегу "Player".
+[RequireComponent(typeof(NavMeshAgent))]
 public class EnemyChase : MonoBehaviour
 {
-    public float speed = 2f;          // скорость движения
-    public float stopDistance = 1.5f; // на каком расстоянии остановиться
+    public float repathRate = 0.2f; // как часто пересчитывать путь (сек)
 
     private Transform player;
+    private NavMeshAgent agent;
+    private float nextRepath;
 
     void Start()
     {
+        agent = GetComponent<NavMeshAgent>();
+
         GameObject p = GameObject.FindGameObjectWithTag("Player");
         if (p != null)
             player = p.transform;
@@ -20,16 +26,14 @@ public class EnemyChase : MonoBehaviour
 
     void Update()
     {
-        if (player == null) return;
+        // Ждём, пока агент реально «встал» на навигационную сетку.
+        if (player == null || agent == null || !agent.isOnNavMesh) return;
 
-        // Цель на той же высоте, что и враг (чтобы не «зарывался» и не взлетал).
-        Vector3 target = new Vector3(player.position.x, transform.position.y, player.position.z);
-
-        float dist = Vector3.Distance(transform.position, target);
-        if (dist > stopDistance)
+        // Пересчитываем маршрут к игроку не каждый кадр, а по таймеру.
+        if (Time.time >= nextRepath)
         {
-            transform.position = Vector3.MoveTowards(transform.position, target, speed * Time.deltaTime);
-            transform.LookAt(target); // повернуться лицом к игроку
+            nextRepath = Time.time + repathRate;
+            agent.SetDestination(player.position);
         }
     }
 }
