@@ -1,30 +1,28 @@
 using UnityEngine;
 using UnityEngine.InputSystem; // новая система ввода
 
-// Интро в стиле PUBG: игрок стартует в летящем самолёте.
-// Камера — сзади-сверху по направлению полёта (видно нос).
-// Во время полёта прячем пистолет и капсулу игрока.
-// По F игрок прыгает: камера в первое лицо, включаются управление/физика,
-// игрок падает, самолёт летит дальше и через несколько секунд исчезает.
-// Вешается на Player. В поле plane перетащить самолёт (Piper M350).
+// PUBG-интро: старт в летящем самолёте, камера сзади-сверху по курсу.
+// В полёте скрыты пистолет и капсула. По F — прыжок (первое лицо, падение),
+// самолёт летит дальше и исчезает. Вешается на Player, в поле plane — самолёт.
+// Поворот самолёта НЕ трогаем: разверни его носом по нужной оси в редакторе.
 public class GameIntro : MonoBehaviour
 {
     [Header("Самолёт")]
-    public Transform plane;                                 // перетащить самолёт сюда
-    public float flySpeed = 40f;                            // скорость полёта
-    public Vector3 flyDirection = new Vector3(1f, 0f, 0f);  // куда летит (мировые оси; по X)
-    public Vector3 sitOffset = new Vector3(0f, 1.5f, 0f);   // где сидит игрок относительно самолёта
-    public float planeDespawnTime = 8f;                     // через сколько сек самолёт исчезнет после прыжка
+    public Transform plane;
+    public float flySpeed = 40f;
+    public Vector3 flyDirection = new Vector3(1f, 0f, 0f);   // куда летит (мировые оси)
+    public Vector3 sitOffset = new Vector3(0f, 2f, 0f);      // где игрок относительно самолёта (мировые оси)
+    public float planeDespawnTime = 8f;
 
     [Header("Камера полёта (сзади-сверху)")]
-    public float followDistance = 10f; // насколько камера позади самолёта
-    public float followHeight = 6f;    // насколько выше самолёта
+    public float followDistance = 12f;
+    public float followHeight = 6f;
 
     private FirstPersonController fpc;
     private CharacterController controller;
     private Transform cam;
-    private GameObject gun;             // пистолет (прячем в полёте)
-    private MeshRenderer bodyRenderer;  // капсула игрока (прячем в полёте)
+    private GameObject gun;
+    private MeshRenderer bodyRenderer;
 
     private bool onPlane = true;
     private bool planeAlive = true;
@@ -32,18 +30,17 @@ public class GameIntro : MonoBehaviour
 
     void Start()
     {
+        Debug.Log("GameIntro активен: камера сзади-сверху, полёт по " + flyDirection);
+
         fpc = GetComponent<FirstPersonController>();
         controller = GetComponent<CharacterController>();
         if (Camera.main != null) cam = Camera.main.transform;
 
-        // Пистолет — это объект с компонентом Weapon внутри игрока.
         Weapon w = GetComponentInChildren<Weapon>();
         if (w != null) gun = w.gameObject;
 
-        // Меш капсулы игрока.
         bodyRenderer = GetComponent<MeshRenderer>();
 
-        // Пока летим — выключаем управление, физику, прячем ствол и капсулу.
         if (fpc != null) fpc.enabled = false;
         if (controller != null) controller.enabled = false;
         if (gun != null) gun.SetActive(false);
@@ -57,23 +54,20 @@ public class GameIntro : MonoBehaviour
     {
         Vector3 dir = flyDirection.normalized;
 
-        // Самолёт летит, пока жив.
+        // Самолёт просто летит вперёд по оси (поворот не меняем).
         if (planeAlive && plane != null)
-        {
             plane.position += dir * flySpeed * Time.deltaTime;
-            if (dir != Vector3.zero) plane.rotation = Quaternion.LookRotation(dir);
-        }
 
         if (onPlane)
         {
-            // Игрок «сидит» на самолёте (точка прыжка).
+            // Игрок «сидит» над самолётом (точка прыжка), смотрит по курсу.
             if (plane != null)
             {
-                transform.position = plane.position + plane.TransformVector(sitOffset);
-                transform.rotation = plane.rotation;
+                transform.position = plane.position + sitOffset;
+                if (dir != Vector3.zero) transform.rotation = Quaternion.LookRotation(dir);
             }
 
-            // Камера сзади-сверху, смотрит на самолёт по направлению полёта.
+            // Камера сзади-сверху относительно направления полёта.
             if (cam != null && plane != null)
             {
                 cam.position = plane.position - dir * followDistance + Vector3.up * followHeight;
@@ -85,7 +79,6 @@ public class GameIntro : MonoBehaviour
         }
         else if (planeAlive)
         {
-            // После прыжка самолёт летит дальше и исчезает.
             despawnTimer += Time.deltaTime;
             if (despawnTimer >= planeDespawnTime)
             {
@@ -99,7 +92,6 @@ public class GameIntro : MonoBehaviour
     {
         onPlane = false;
 
-        // Камера обратно в «глаза» игрока (первое лицо).
         if (cam != null)
         {
             cam.SetParent(transform);
@@ -107,11 +99,9 @@ public class GameIntro : MonoBehaviour
             cam.localRotation = Quaternion.identity;
         }
 
-        // Возвращаем ствол и капсулу.
         if (gun != null) gun.SetActive(true);
         if (bodyRenderer != null) bodyRenderer.enabled = true;
 
-        // Включаем управление и физику — игрок падает и играет обычно.
         if (controller != null) controller.enabled = true;
         if (fpc != null) fpc.enabled = true;
 
