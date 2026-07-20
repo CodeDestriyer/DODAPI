@@ -1,27 +1,29 @@
 using UnityEngine;
 using UnityEngine.InputSystem; // новая система ввода
 
-// PUBG-интро: самолёт летит вдоль СВОЕЙ локальной оси (куда повёрнут в редакторе).
-// Камера жёстко сзади по этой же оси. В полёте скрыты пистолет и капсула.
+// PUBG-интро: самолёт летит вдоль СВОЕЙ локальной оси, камера жёстко сзади.
+// В полёте прячем пистолет (перетащи его в поле gun) и капсулу.
 // По F — прыжок (первое лицо, падение), самолёт летит дальше и исчезает.
-// Вешается на Player, в поле plane — самолёт. Направление = поворот самолёта.
+// Вешается на Player, в поле plane — самолёт.
 public class GameIntro : MonoBehaviour
 {
     [Header("Самолёт")]
     public Transform plane;
     public float flySpeed = 40f;
-    public Vector3 localFlyAxis = new Vector3(1f, 0f, 0f); // локальная ось самолёта, вдоль которой летит (нос)
+    public Vector3 localFlyAxis = new Vector3(1f, 0f, 0f); // локальная ось самолёта (нос)
     public Vector3 sitOffset = new Vector3(0f, 2f, 0f);
     public float planeDespawnTime = 8f;
 
-    [Header("Камера полёта (строго сзади самолёта)")]
+    [Header("Камера полёта (строго сзади)")]
     public float followDistance = 12f;
     public float followHeight = 5f;
+
+    [Header("Что прятать в полёте")]
+    public GameObject gun; // перетащи сюда объект Gun (если пусто — попробуем найти сам)
 
     private FirstPersonController fpc;
     private CharacterController controller;
     private Transform cam;
-    private GameObject gun;
     private MeshRenderer bodyRenderer;
 
     private bool onPlane = true;
@@ -30,14 +32,18 @@ public class GameIntro : MonoBehaviour
 
     void Start()
     {
-        Debug.Log("GameIntro: полёт по ЛОКАЛЬНОЙ оси самолёта, камера сзади");
+        Debug.Log("GameIntro: полёт по локальной оси, камера сзади");
 
         fpc = GetComponent<FirstPersonController>();
         controller = GetComponent<CharacterController>();
         if (Camera.main != null) cam = Camera.main.transform;
 
-        Weapon w = GetComponentInChildren<Weapon>();
-        if (w != null) gun = w.gameObject;
+        // Если ствол не назначен вручную — пробуем найти по компоненту Weapon.
+        if (gun == null)
+        {
+            Weapon w = GetComponentInChildren<Weapon>(true);
+            if (w != null) gun = w.gameObject;
+        }
 
         bodyRenderer = GetComponent<MeshRenderer>();
 
@@ -54,10 +60,8 @@ public class GameIntro : MonoBehaviour
     {
         if (plane == null) return;
 
-        // Направление полёта — локальная ось самолёта, переведённая в мир.
         Vector3 worldDir = plane.TransformDirection(localFlyAxis).normalized;
 
-        // Самолёт летит вдоль своей оси (поворот НЕ трогаем — рулишь им в редакторе).
         if (planeAlive)
             plane.position += worldDir * flySpeed * Time.deltaTime;
 
@@ -66,7 +70,6 @@ public class GameIntro : MonoBehaviour
             transform.position = plane.position + sitOffset;
             transform.rotation = Quaternion.LookRotation(worldDir);
 
-            // Камера строго ЗА хвостом самолёта, смотрит вперёд по курсу.
             if (cam != null)
             {
                 cam.position = plane.position - worldDir * followDistance + Vector3.up * followHeight;
