@@ -1,16 +1,16 @@
 using UnityEngine;
 using UnityEngine.InputSystem; // новая система ввода
 
-// PUBG-интро: старт в летящем самолёте, камера ЖЁСТКО сзади самолёта (третье лицо).
-// В полёте скрыты пистолет и капсула. По F — прыжок (первое лицо, падение),
-// самолёт летит дальше и исчезает. Вешается на Player, в поле plane — самолёт.
+// PUBG-интро: самолёт летит вдоль СВОЕЙ локальной оси (куда повёрнут в редакторе).
+// Камера жёстко сзади по этой же оси. В полёте скрыты пистолет и капсула.
+// По F — прыжок (первое лицо, падение), самолёт летит дальше и исчезает.
+// Вешается на Player, в поле plane — самолёт. Направление = поворот самолёта.
 public class GameIntro : MonoBehaviour
 {
     [Header("Самолёт")]
     public Transform plane;
     public float flySpeed = 40f;
-    public Vector3 flyDirection = new Vector3(0f, 0f, 1f); // куда летит (мировые оси)
-    public float modelYawFix = 0f;                         // если нос смотрит вбок — крути (0/90/-90/180)
+    public Vector3 localFlyAxis = new Vector3(1f, 0f, 0f); // локальная ось самолёта, вдоль которой летит (нос)
     public Vector3 sitOffset = new Vector3(0f, 2f, 0f);
     public float planeDespawnTime = 8f;
 
@@ -30,7 +30,7 @@ public class GameIntro : MonoBehaviour
 
     void Start()
     {
-        Debug.Log("GameIntro: камера СЗАДИ самолёта, полёт по " + flyDirection);
+        Debug.Log("GameIntro: полёт по ЛОКАЛЬНОЙ оси самолёта, камера сзади");
 
         fpc = GetComponent<FirstPersonController>();
         controller = GetComponent<CharacterController>();
@@ -52,29 +52,25 @@ public class GameIntro : MonoBehaviour
 
     void Update()
     {
-        Vector3 dir = flyDirection.normalized;
+        if (plane == null) return;
 
-        if (planeAlive && plane != null)
-        {
-            // Летим по курсу и разворачиваем самолёт носом по курсу (+ поправка).
-            plane.position += dir * flySpeed * Time.deltaTime;
-            if (dir != Vector3.zero)
-                plane.rotation = Quaternion.LookRotation(dir) * Quaternion.Euler(0f, modelYawFix, 0f);
-        }
+        // Направление полёта — локальная ось самолёта, переведённая в мир.
+        Vector3 worldDir = plane.TransformDirection(localFlyAxis).normalized;
+
+        // Самолёт летит вдоль своей оси (поворот НЕ трогаем — рулишь им в редакторе).
+        if (planeAlive)
+            plane.position += worldDir * flySpeed * Time.deltaTime;
 
         if (onPlane)
         {
-            if (plane != null)
-            {
-                transform.position = plane.position + sitOffset;
-                if (dir != Vector3.zero) transform.rotation = Quaternion.LookRotation(dir);
-            }
+            transform.position = plane.position + sitOffset;
+            transform.rotation = Quaternion.LookRotation(worldDir);
 
-            // Камера строго ЗА спиной самолёта, смотрит вперёд по курсу.
-            if (cam != null && plane != null)
+            // Камера строго ЗА хвостом самолёта, смотрит вперёд по курсу.
+            if (cam != null)
             {
-                cam.position = plane.position - dir * followDistance + Vector3.up * followHeight;
-                cam.rotation = Quaternion.LookRotation(dir);
+                cam.position = plane.position - worldDir * followDistance + Vector3.up * followHeight;
+                cam.rotation = Quaternion.LookRotation(worldDir);
             }
 
             if (Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame)
@@ -86,7 +82,7 @@ public class GameIntro : MonoBehaviour
             if (despawnTimer >= planeDespawnTime)
             {
                 planeAlive = false;
-                if (plane != null) Destroy(plane.gameObject);
+                Destroy(plane.gameObject);
             }
         }
     }
