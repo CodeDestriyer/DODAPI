@@ -1,22 +1,22 @@
 using UnityEngine;
 using UnityEngine.InputSystem; // новая система ввода
 
-// PUBG-интро: старт в летящем самолёте, камера сзади-сверху по курсу.
+// PUBG-интро: старт в летящем самолёте, камера ЖЁСТКО сзади самолёта (третье лицо).
 // В полёте скрыты пистолет и капсула. По F — прыжок (первое лицо, падение),
 // самолёт летит дальше и исчезает. Вешается на Player, в поле plane — самолёт.
-// Поворот самолёта НЕ трогаем: разверни его носом по нужной оси в редакторе.
 public class GameIntro : MonoBehaviour
 {
     [Header("Самолёт")]
     public Transform plane;
     public float flySpeed = 40f;
-    public Vector3 flyDirection = new Vector3(0f, 0f, 1f);   // куда летит (мировые оси)
-    public Vector3 sitOffset = new Vector3(0f, 2f, 0f);      // где игрок относительно самолёта (мировые оси)
+    public Vector3 flyDirection = new Vector3(0f, 0f, 1f); // куда летит (мировые оси)
+    public float modelYawFix = 0f;                         // если нос смотрит вбок — крути (0/90/-90/180)
+    public Vector3 sitOffset = new Vector3(0f, 2f, 0f);
     public float planeDespawnTime = 8f;
 
-    [Header("Камера полёта (сзади-сверху)")]
+    [Header("Камера полёта (строго сзади самолёта)")]
     public float followDistance = 12f;
-    public float followHeight = 6f;
+    public float followHeight = 5f;
 
     private FirstPersonController fpc;
     private CharacterController controller;
@@ -30,7 +30,7 @@ public class GameIntro : MonoBehaviour
 
     void Start()
     {
-        Debug.Log("GameIntro активен: камера сзади-сверху, полёт по " + flyDirection);
+        Debug.Log("GameIntro: камера СЗАДИ самолёта, полёт по " + flyDirection);
 
         fpc = GetComponent<FirstPersonController>();
         controller = GetComponent<CharacterController>();
@@ -54,9 +54,13 @@ public class GameIntro : MonoBehaviour
     {
         Vector3 dir = flyDirection.normalized;
 
-        // Самолёт просто летит вперёд по оси (поворот не меняем).
         if (planeAlive && plane != null)
+        {
+            // Летим по курсу и разворачиваем самолёт носом по курсу (+ поправка).
             plane.position += dir * flySpeed * Time.deltaTime;
+            if (dir != Vector3.zero)
+                plane.rotation = Quaternion.LookRotation(dir) * Quaternion.Euler(0f, modelYawFix, 0f);
+        }
 
         if (onPlane)
         {
@@ -66,10 +70,11 @@ public class GameIntro : MonoBehaviour
                 if (dir != Vector3.zero) transform.rotation = Quaternion.LookRotation(dir);
             }
 
+            // Камера строго ЗА спиной самолёта, смотрит вперёд по курсу.
             if (cam != null && plane != null)
             {
                 cam.position = plane.position - dir * followDistance + Vector3.up * followHeight;
-                cam.LookAt(plane.position);
+                cam.rotation = Quaternion.LookRotation(dir);
             }
 
             if (Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame)
