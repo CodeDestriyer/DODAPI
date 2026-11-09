@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Линия фронта</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- ====== Стартовый экран ====== -->
+  <section id="start" class="screen">
+    <div class="start-box">
+      <h1>Линия фронта</h1>
+      <p class="subtitle">Пошаговая военная стратегия · сценарий: февраль 2022</p>
+      <p class="pick">Выберите сторону</p>
+      <div class="sides">
+        <button class="side-btn" data-side="UA">
+          <span class="flag flag-ua"></span>
+          <span class="side-name">Украина</span>
+          <span class="side-note">Меньше войск, сильнее оборона, внешняя помощь</span>
+        </button>
+        <button class="side-btn" data-side="RU">
+          <span class="flag flag-ru"></span>
+          <span class="side-name">Россия</span>
+          <span class="side-note">Больше войск и заводов, наступление с трёх сторон</span>
+        </button>
+      </div>
+      <button id="continue-btn" class="link-btn" hidden>Продолжить сохранённую игру</button>
+      <details class="rules">
+        <summary>Как играть</summary>
+        <ul>
+          <li>Нажмите на свою провинцию с войсками — она выделится, справа появится список дивизий.</li>
+          <li>Нажмите на соседнюю провинцию — выбранные дивизии пойдут туда. Если там враг — начнётся бой.</li>
+          <li>Каждая дивизия ходит один раз за ход. Кто стоит на месте — окапывается (оборона растёт).</li>
+          <li>Заводы дают ПП (производственные очки). На них в провинции с заводом можно набрать новые дивизии.</li>
+          <li>Атака через Днепр, в лес, город или горы — тяжелее. Зимой и в распутицу наступать труднее.</li>
+          <li>Сторона, потерявшая 55% победных очков своей земли, капитулирует. Украина также побеждает, вернув все свои территории.</li>
+        </ul>
+      </details>
+      <p class="version" id="version"></p>
+    </div>
+  </section>
+
+  <!-- ====== Игра ====== -->
+  <section id="game" class="screen" hidden>
+    <header class="topbar">
+      <div class="tb-side" id="tb-side"></div>
+      <div class="tb-item"><span class="tb-label">Дата</span><span id="tb-date"></span></div>
+      <div class="tb-item"><span class="tb-label">Сезон</span><span id="tb-season"></span></div>
+      <div class="tb-item"><span class="tb-label">ПП</span><span id="tb-pp"></span></div>
+      <div class="tb-item"><span class="tb-label">Дивизий</span><span id="tb-units"></span></div>
+      <div class="tb-item tb-war">
+        <span class="tb-label">Потери территорий (до капитуляции 55%)</span>
+        <div class="war-bars">
+          <div class="war-row"><span>УКР</span><div class="bar"><i id="bar-UA"></i></div><b id="pct-UA"></b></div>
+          <div class="war-row"><span>РФ</span><div class="bar"><i id="bar-RU"></i></div><b id="pct-RU"></b></div>
+        </div>
+      </div>
+      <div class="tb-actions">
+        <button id="menu-btn" class="ghost-btn" title="В меню">Меню</button>
+        <button id="end-turn" class="primary-btn">Конец хода ▶</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <div class="map-wrap" id="map-wrap">
+        <svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div class="zoom">
+          <button id="zoom-in" aria-label="Приблизить">+</button>
+          <button id="zoom-out" aria-label="Отдалить">−</button>
+          <button id="zoom-reset" aria-label="Сбросить масштаб">⟲</button>
+        </div>
+        <div class="legend">
+          <span><i class="sw sw-ua"></i>Украина</span>
+          <span><i class="sw sw-ru"></i>Россия</span>
+          <span><i class="sw sw-front"></i>Линия фронта</span>
+          <span><i class="sw sw-river"></i>Днепр</span>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <div id="prov-info" class="card">
+          <p class="muted">Нажмите на провинцию на карте.</p>
+        </div>
+        <div class="card log-card">
+          <h3>События</h3>
+          <ol id="log"></ol>
+        </div>
+      </aside>
+    </main>
+  </section>
+
+  <!-- ====== Конец игры ====== -->
+  <div id="modal" class="modal" hidden>
+    <div class="modal-box">
+      <h2 id="modal-title"></h2>
+      <p id="modal-text"></p>
+      <div class="modal-actions">
+        <button id="modal-view" class="ghost-btn">Посмотреть карту</button>
+        <button id="modal-new" class="primary-btn">Новая игра</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Порядок важен: данные → карта → правила → ИИ → интерфейс -->
+  <script src="js/data.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
