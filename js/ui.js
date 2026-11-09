@@ -21,7 +21,7 @@ console.log('[Линия фронта] версия ' + VERSION);
 
 function initStart() {
   $('version').textContent = 'Версия ' + VERSION;
-  $('continue-btn').hidden = !hasSave();
+  $('continue-btn').hidden = !hasSave() || !loadGame();
   document.querySelectorAll('.side-btn').forEach(btn => {
     btn.onclick = () => {
       clearSave();

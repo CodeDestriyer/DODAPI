@@ -316,6 +316,8 @@ function loadGame() {
     if (!raw) return null;
     const g = JSON.parse(raw);
     if (!g || !g.ctrl || !g.units) return null;
+    // Сохранение со старой карты не подходит
+    if (Object.keys(g.ctrl).some(id => !MAP[id])) { clearSave(); return null; }
     G = g;
     return G;
   } catch (e) { return null; }
