@@ -207,6 +207,45 @@ button { font: inherit; cursor: pointer; }
 .army text { fill: #fff; font-size: 8.5px; font-weight: 700; text-anchor: middle; }
 .army .ready-dot { fill: var(--good); stroke: #000; stroke-width: .6; }
 
+/* ===================== Реальное время ===================== */
+.speed { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.speed button {
+  background: transparent; color: var(--text); border: none; border-right: 1px solid var(--line);
+  padding: 9px 12px; font-weight: 700; min-width: 38px;
+}
+.speed button:last-child { border-right: none; }
+.speed button.on { background: var(--accent); color: #1a1a1a; }
+.speed button[data-speed="0"].on { background: var(--bad); color: #fff; }
+.paused {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  background: rgba(226,96,79,.92); color: #fff; font-weight: 700; letter-spacing: .05em;
+  padding: 6px 14px; border-radius: 8px; pointer-events: none; font-size: 13px; white-space: nowrap;
+}
+.flash {
+  position: absolute; bottom: 52px; left: 50%; transform: translateX(-50%);
+  background: rgba(18,22,28,.9); border: 1px solid var(--accent); color: var(--text);
+  padding: 6px 14px; border-radius: 8px; pointer-events: none; opacity: 0; font-size: 13px;
+}
+.flash.show { animation: flash 1.6s ease-out; }
+@keyframes flash { 0% { opacity: 0; } 10% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+.route { fill: none; stroke: #f4c430; stroke-width: 1.6; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+.army.moving rect:first-child { stroke-dasharray: 2 1.5; }
+.army.retreat { opacity: .65; }
+.army.sel rect:first-child { stroke: #fff; stroke-width: 1.4; }
+.battle { pointer-events: none; }
+.battle-bg { fill: #1a1a1a; stroke: #ff6b5a; stroke-width: 1; animation: pulse 1.2s ease-in-out infinite; }
+.battle text { fill: #fff; font-size: 9px; text-anchor: middle; }
+@keyframes pulse { 50% { stroke-width: 2.5; } }
+.bars { display: flex; flex-direction: column; gap: 2px; }
+.u-org { width: 60px; height: 4px; background: #3a4452; border-radius: 3px; overflow: hidden; }
+.u-org i { display: block; height: 100%; background: var(--good); }
+.u-str i { background: var(--ua-y) !important; }
+.row-btns { display: flex; gap: 6px; margin-top: 4px; }
+.row-btns button { flex: 1; padding: 6px; }
+.odds { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.odds-good { color: var(--good); }
+.odds-bad { color: var(--bad); }
+
 /* ===================== Модальное окно ===================== */
 .modal {
   position: fixed; inset: 0; background: rgba(0,0,0,.6);

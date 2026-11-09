@@ -12,7 +12,7 @@
   <section id="start" class="screen">
     <div class="start-box">
       <h1>Линия фронта</h1>
-      <p class="subtitle">Пошаговая военная стратегия · сценарий: февраль 2022</p>
+      <p class="subtitle">Военная стратегия в реальном времени · сценарий: февраль 2022</p>
       <p class="pick">Выберите сторону</p>
       <div class="sides">
         <button class="side-btn" data-side="UA">
@@ -30,10 +30,12 @@
       <details class="rules">
         <summary>Как играть</summary>
         <ul>
-          <li>Нажмите на свою провинцию с войсками — она выделится, справа появится список дивизий.</li>
-          <li>Нажмите на соседнюю провинцию — выбранные дивизии пойдут туда. Если там враг — начнётся бой.</li>
-          <li>Каждая дивизия ходит один раз за ход. Кто стоит на месте — окапывается (оборона растёт).</li>
-          <li>Заводы дают ПП (производственные очки). На них в провинции с заводом можно набрать новые дивизии.</li>
+          <li>Время идёт само. <b>Пробел</b> — пауза, кнопки <b>1–5</b> — скорость. На паузе можно спокойно отдавать приказы.</li>
+          <li>Нажмите на свою провинцию с войсками — дивизии выделятся. Потом нажмите на любую провинцию (или правой кнопкой мыши) — войска сами пойдут туда по дороге.</li>
+          <li>Если на пути враг — начнётся бой (значок ⚔). Бой идёт часами: у кого раньше кончится организация (зелёная полоска), тот отступит.</li>
+          <li>Даже в пустой вражеской провинции есть ополчение — его тоже надо продавить.</li>
+          <li>Кто долго стоит на месте — окапывается (оборона растёт).</li>
+          <li>Заводы дают ПП. В провинции с заводом можно обучить новую дивизию — это занимает несколько дней.</li>
           <li>Атака через крупную реку, в лес, город или горы — тяжелее. Зимой и в распутицу наступать труднее.</li>
           <li>Сторона, потерявшая 55% победных очков своей земли, капитулирует. Украина также побеждает, вернув все свои территории.</li>
         </ul>
@@ -59,13 +61,22 @@
       </div>
       <div class="tb-actions">
         <button id="menu-btn" class="ghost-btn" title="В меню">Меню</button>
-        <button id="end-turn" class="primary-btn">Конец хода ▶</button>
+        <div id="speed" class="speed" title="Пробел — пауза, 1–5 — скорость">
+          <button data-speed="0" aria-label="Пауза">❚❚</button>
+          <button data-speed="1">1</button>
+          <button data-speed="2">2</button>
+          <button data-speed="3">3</button>
+          <button data-speed="4">4</button>
+          <button data-speed="5">5</button>
+        </div>
       </div>
     </header>
 
     <main class="layout">
       <div class="map-wrap" id="map-wrap">
         <svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div id="paused" class="paused">ПАУЗА · пробел — продолжить</div>
+        <div id="flash" class="flash"></div>
         <div class="zoom">
           <button id="zoom-in" aria-label="Приблизить">+</button>
           <button id="zoom-out" aria-label="Отдалить">−</button>
@@ -82,6 +93,10 @@
       <aside class="panel">
         <div id="prov-info" class="card">
           <p class="muted">Нажмите на провинцию на карте.</p>
+        </div>
+        <div class="card">
+          <h3>Обучение войск</h3>
+          <div id="queue"></div>
         </div>
         <div class="card log-card">
           <h3>События</h3>

@@ -10,7 +10,15 @@ const COLORS = {
   neutral: '#3b424c',
 };
 
-let sel = null;       // { prov, ids: Set } — что выбрано
+let sel = null;       // { prov, ids: Set } — выбранная провинция и дивизии
+let speed = 0;        // индекс в SPEEDS (0 — пауза)
+let lastSpeed = 3;
+let accum = 0;        // дробная часть игрового часа (для плавной анимации)
+let lastFrame = 0;
+let lastPanel = 0;
+let lastSave = 0;
+let running = false;
+let badgeScale = 1;
 let view = null;      // текущий viewBox
 const svgEls = {};    // ссылки на элементы карты по id провинции
 let layers = {};
@@ -43,11 +51,16 @@ function openGame() {
   sel = null;
   buildSvg();
   resetView();
+  G.mapDirty = true;
+  setSpeed(0);
   renderAll();
   if (G.over) showGameOver();
+  if (!running) { running = true; lastFrame = performance.now(); requestAnimationFrame(frame); }
 }
 
 function backToMenu() {
+  setSpeed(0);
+  saveGame();
   $('game').hidden = true;
   $('start').hidden = false;
   $('continue-btn').hidden = !hasSave() || (G && G.over);
@@ -64,7 +77,8 @@ function el(tag, attrs, parent) {
 
 function buildSvg() {
   const svg = $('map');
-  svg.innerHTML = '';
+  svg.innerHTML = `<defs><marker id="arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+    <path d="M0,0L10,5L0,10Z" fill="#f4c430"/></marker></defs>`;
   layers = {
     neutral: el('g', {}, svg),
     prov: el('g', {}, svg),
@@ -72,7 +86,9 @@ function buildSvg() {
     borders: el('g', {}, svg),
     front: el('g', {}, svg),
     labels: el('g', {}, svg),
+    paths: el('g', {}, svg),
     armies: el('g', {}, svg),
+    battles: el('g', {}, svg),
   };
 
   // Нейтральные страны — серый фон
@@ -157,6 +173,8 @@ function applyView() {
   const r = svg.getBoundingClientRect();
   const pxPerUnit = r.width ? Math.min(r.width / view.w, r.height / view.h) : 1;
   svg.classList.toggle('far', pxPerUnit < 1.1);
+  // значки войск не должны становиться крошечными при отдалении
+  badgeScale = Math.min(3, Math.max(1, 1.1 / pxPerUnit));
   svg.classList.toggle('very-far', pxPerUnit < 0.6);
 }
 
@@ -191,7 +209,14 @@ function setupPanZoom(svg) {
     zoomAt(e.deltaY > 0 ? 1.15 : 1 / 1.15, mx, my);
   }, { passive: false });
 
+  svg.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    const t = e.target.closest('[data-id]');
+    if (t) onProvinceClick(t.dataset.id, true);
+  });
+
   svg.addEventListener('pointerdown', e => {
+    if (e.button === 2) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     svg.setPointerCapture(e.pointerId);
     const target = e.target.closest('[data-id]');
@@ -241,68 +266,96 @@ function setupPanZoom(svg) {
 
 // ---------------- Клики по карте ----------------
 
-function playerReadyUnits(prov) {
-  return unitsIn(prov, G.player).filter(u => !u.moved);
+// Дивизии игрока, которые можно выбрать в провинции (кроме отступающих)
+function playerUnitsAt(prov) {
+  return G.units.filter(u => u.prov === prov && u.side === G.player && !u.retreating);
 }
 
 function selectedUnits() {
   if (!sel) return [];
-  return G.units.filter(u => sel.ids.has(u.id) && u.prov === sel.prov && !u.moved);
+  return G.units.filter(u => sel.ids.has(u.id) && !u.retreating);
 }
 
 function selectProv(prov) {
-  sel = { prov, ids: new Set(playerReadyUnits(prov).map(u => u.id)) };
+  sel = { prov, ids: new Set(playerUnitsAt(prov).map(u => u.id)) };
 }
 
-function onProvinceClick(id) {
-  if (!isLand(MAP[id])) { sel = null; renderAll(); return; }
+// right = правая кнопка мыши (всегда «идти сюда»)
+function onProvinceClick(id, right) {
+  if (!MAP[id]) { sel = null; renderAll(); return; }
   const group = selectedUnits();
-  if (sel && id !== sel.prov && group.length && canOrder(group, id)) {
-    issueOrder(group, id);
+  if (sel && group.length && (right || id !== sel.prov)) {
+    if (orderMove(group, id)) {
+      const n = group.length;
+      flash(`${n} див. → ${MAP[id].n}`);
+    }
+    renderAll();
     return;
   }
+  if (right) return;
   if (sel && sel.prov === id) { sel = null; renderAll(); return; }
   selectProv(id);
   renderAll();
 }
 
-function issueOrder(group, target) {
-  const from = sel.prov;
-  const res = orderMove(group, target);
-  if (!res) return;
-  // если в исходной провинции остались готовые — остаёмся там, иначе смотрим цель
-  if (playerReadyUnits(from).length) selectProv(from);
-  else selectProv(target);
-  checkVictory();
-  renderAll();
-  saveGame();
-  if (G.over) showGameOver();
+function flash(text) {
+  const f = $('flash');
+  f.textContent = text;
+  f.classList.remove('show');
+  void f.offsetWidth;
+  f.classList.add('show');
+}
+
+// ---------------- Время ----------------
+
+function setSpeed(i) {
+  speed = i;
+  if (i > 0) lastSpeed = i;
+  document.querySelectorAll('#speed button').forEach(b => {
+    b.classList.toggle('on', +b.dataset.speed === i);
+  });
+  $('paused').hidden = i !== 0 || !G || !!G.over;
+}
+
+function frame(now) {
+  const dt = Math.min(0.25, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (G && !$('game').hidden) {
+    if (speed > 0 && !G.over) {
+      accum += dt * SPEEDS[speed];
+      let n = 0;
+      while (accum >= 1 && n < 60 && !G.over) { tickHour(); accum -= 1; n++; }
+      if (n >= 60) accum = 0;
+      if (G.over) { setSpeed(0); showGameOver(); saveGame(); }
+    }
+    if (G.mapDirty) { renderProvinces(); G.mapDirty = false; }
+    renderUnits(speed > 0 ? accum : 0);
+    if (now - lastPanel > 400) {
+      lastPanel = now;
+      renderTopbar();
+      if (!panelBusy) renderPanel();
+      renderLog();
+    }
+    if (now - lastSave > 10000 && speed > 0) { lastSave = now; saveGame(); }
+  }
+  requestAnimationFrame(frame);
 }
 
 // ---------------- Отрисовка ----------------
 
 function renderAll() {
-  renderMap();
+  renderProvinces();
+  renderUnits(0);
   renderTopbar();
   renderPanel();
   renderLog();
 }
 
-function renderMap() {
-  const targets = new Set();
-  const group = selectedUnits();
-  if (sel && group.length) {
-    for (const n of neighbors(sel.prov)) if (canOrder(group, n)) targets.add(n);
-  }
+function renderProvinces() {
   for (const id of LAND_IDS) {
-    const path = svgEls[id];
-    path.setAttribute('fill', COLORS[G.ctrl[id]]);
-    path.classList.toggle('selected', !!sel && sel.prov === id);
-    path.classList.toggle('target', targets.has(id));
-    path.classList.toggle('attack', targets.has(id) && G.ctrl[id] !== G.player);
+    svgEls[id].setAttribute('fill', COLORS[G.ctrl[id]]);
+    svgEls[id].classList.toggle('selected', !!sel && sel.prov === id);
   }
-  // Поднять выделенные провинции наверх, чтобы обводка не пряталась
-  for (const id of targets) layers.prov.appendChild(svgEls[id]);
   if (sel) layers.prov.appendChild(svgEls[sel.prov]);
 
   // Линия фронта: граница между провинциями под разным контролем
@@ -312,24 +365,76 @@ function renderMap() {
     if (G.ctrl[a] === G.ctrl[b]) continue;
     el('path', { d: MAP._edges[k], class: 'front' }, layers.front);
   }
+}
 
-  // Значки армий
+// Где сейчас нарисовать дивизию (с плавным движением между часами)
+function unitPos(u, frac) {
+  const a = MAP[u.prov];
+  if (!u.path.length) return [a.lx, a.ly];
+  const b = MAP[u.path[0]];
+  const t = u.battle ? u.progress : Math.min(1, u.progress + (u.dp || 0) * frac);
+  return [a.lx + (b.lx - a.lx) * t, a.ly + (b.ly - a.ly) * t];
+}
+
+function renderUnits(frac) {
   layers.armies.innerHTML = '';
-  for (const id of LAND_IDS) {
-    const units = unitsIn(id);
-    if (!units.length) continue;
-    const side = units[0].side;
-    const p = MAP[id];
-    const g = el('g', { class: 'army', transform: `translate(${p.lx},${p.ly + 4})` }, layers.armies);
-    const w = 16;
-    el('rect', { x: -w / 2, y: 0, width: w, height: 12, rx: 2.5, fill: COLORS[side] }, g);
-    const avg = units.reduce((s, u) => s + u.str, 0) / units.length;
-    el('rect', { x: -w / 2 + 1.5, y: 9.5, width: (w - 3) * avg / 100, height: 1.5, fill: '#5fe0a0', stroke: 'none' }, g);
-    const t = el('text', { x: 0, y: 8.6 }, g);
-    t.textContent = units.length;
-    if (side === G.player && units.some(u => !u.moved)) {
-      el('circle', { cx: w / 2, cy: 0, r: 2.8, class: 'ready-dot' }, g);
-    }
+  layers.paths.innerHTML = '';
+  layers.battles.innerHTML = '';
+
+  // Группируем: стоящие — по провинции, идущие — по отрезку пути
+  const groups = new Map();
+  for (const u of G.units) {
+    const key = u.side + ':' + u.prov + '>' + (u.path[0] || '') + (u.battle ? 'B' : '') + (u.retreating ? 'R' : '');
+    let g = groups.get(key);
+    if (!g) { g = { units: [], x: 0, y: 0 }; groups.set(key, g); }
+    const [x, y] = unitPos(u, frac);
+    g.units.push(u); g.x += x; g.y += y;
+  }
+
+  // Маршруты выбранных дивизий
+  const chosen = selectedUnits();
+  const drawn = new Set();
+  for (const u of chosen) {
+    if (!u.path.length) continue;
+    const key = u.path.join(',');
+    if (drawn.has(key)) continue;
+    drawn.add(key);
+    const pts = [unitPos(u, frac), ...u.path.map(p => [MAP[p].lx, MAP[p].ly])];
+    el('polyline', { points: pts.map(p => p.join(',')).join(' '), class: 'route', 'marker-end': 'url(#arrow)' }, layers.paths);
+  }
+
+  for (const g of groups.values()) {
+    const u0 = g.units[0];
+    const x = g.x / g.units.length, y = g.y / g.units.length;
+    const moving = u0.path.length > 0 && !u0.battle;
+    const isSel = g.units.some(u => sel && sel.ids.has(u.id));
+    const grp = el('g', { class: 'army' + (moving ? ' moving' : '') + (u0.retreating ? ' retreat' : '') + (isSel ? ' sel' : ''), transform: `translate(${x.toFixed(1)},${(y + 3).toFixed(1)}) scale(${badgeScale.toFixed(2)})` }, layers.armies);
+    const w = 18;
+    el('rect', { x: -w / 2, y: 0, width: w, height: 13, rx: 2.5, fill: COLORS[u0.side] }, grp);
+    const org = g.units.reduce((s, u) => s + u.org, 0) / g.units.length;
+    const str = g.units.reduce((s, u) => s + u.str, 0) / g.units.length;
+    el('rect', { x: -w / 2 + 1.5, y: 9.3, width: (w - 3) * org / 100, height: 1.4, fill: '#5fe0a0', stroke: 'none' }, grp);
+    el('rect', { x: -w / 2 + 1.5, y: 11, width: (w - 3) * str / 100, height: 1, fill: '#f4c430', stroke: 'none' }, grp);
+    const t = el('text', { x: 0, y: 8.2 }, grp);
+    t.textContent = g.units.length;
+  }
+
+  // Бои
+  const battles = activeBattles();
+  for (const prov in battles) {
+    const atk = battles[prov];
+    const from = MAP[atk[0].prov], to = MAP[prov];
+    const x = (from.lx + to.lx) / 2, y = (from.ly + to.ly) / 2;
+    const defs = defendersOf(prov);
+    const aOrg = atk.reduce((s, u) => s + u.org, 0) / atk.length;
+    const dOrg = defs.length ? defs.reduce((s, u) => s + u.org, 0) / defs.length : G.gar[prov];
+    const share = aOrg / Math.max(aOrg + dOrg, 1);
+    const g = el('g', { class: 'battle', transform: `translate(${x.toFixed(1)},${y.toFixed(1)}) scale(${badgeScale.toFixed(2)})` }, layers.battles);
+    el('circle', { r: 7, class: 'battle-bg' }, g);
+    const t = el('text', { y: 3.2 }, g);
+    t.textContent = '⚔';
+    el('rect', { x: -9, y: 8, width: 18, height: 2.4, fill: COLORS[G.ctrl[prov]] }, g);
+    el('rect', { x: -9, y: 8, width: 18 * share, height: 2.4, fill: COLORS[atk[0].side] }, g);
   }
 }
 
@@ -340,18 +445,20 @@ function flagHtml(side) {
 function renderTopbar() {
   const s = G.player;
   $('tb-side').innerHTML = flagHtml(s) + SIDES[s].name;
-  $('tb-date').textContent = formatDate(gameDate(G.turn)) + ` (ход ${G.turn}/${MAX_TURNS})`;
-  $('tb-season').textContent = seasonMod(G.turn).name;
-  $('tb-pp').textContent = `${Math.floor(G.pp[s])} (+${income(s)}/ход)`;
+  $('tb-date').textContent = formatDateTime(gameDate(G.hour));
+  const sm = seasonMod(G.hour);
+  $('tb-season').textContent = sm.name;
+  $('tb-season').title = sm.note;
+  $('tb-pp').textContent = `${Math.floor(G.pp[s])} (+${income(s)}/нед)`;
   const mine = G.units.filter(u => u.side === s);
-  const ready = mine.filter(u => !u.moved).length;
-  $('tb-units').textContent = `${mine.length} (готовы: ${ready})`;
+  const fighting = mine.filter(u => u.battle).length;
+  const training = G.queue.filter(q => q.side === s).length;
+  $('tb-units').textContent = `${mine.length}` + (fighting ? ` · в бою ${fighting}` : '') + (training ? ` · учатся ${training}` : '');
   for (const side of ['UA', 'RU']) {
     const v = lossShare(side);
     $('bar-' + side).style.width = Math.min(100, v / SURRENDER_AT * 55) + '%';
     $('pct-' + side).textContent = Math.round(v * 100) + '%';
   }
-  $('end-turn').disabled = !!G.over;
 }
 
 function oddsText(ratio) {
@@ -361,10 +468,24 @@ function oddsText(ratio) {
   return ['плохие', 'bad'];
 }
 
+function unitStatus(u) {
+  if (u.retreating) return 'отступает';
+  if (u.battle) return `атакует: ${MAP[u.battle].n}`;
+  if (u.path.length) {
+    const dest = u.path[u.path.length - 1];
+    return `идёт: ${MAP[dest].n}`;
+  }
+  return u.dug ? `окопана ${u.dug}/3` : 'стоит';
+}
+
+let panelBusy = false;
+
 function renderPanel() {
   const box = $('prov-info');
   if (!sel) {
-    box.innerHTML = `<p class="muted">Нажмите на провинцию на карте. Зелёная точка на значке армии — у вас там есть дивизии, которые ещё не ходили.</p>`;
+    box.innerHTML = `<p class="muted">Нажмите на провинцию со своими войсками — они выделятся. Потом нажмите на любую провинцию (или правой кнопкой мыши) — войска пойдут туда сами, по дороге вступая в бой.</p>
+      <p class="muted">Пробел — пауза, клавиши 1–5 — скорость.</p>`;
+    renderQueue();
     return;
   }
   const id = sel.prov;
@@ -372,38 +493,39 @@ function renderPanel() {
   const ctrl = G.ctrl[id];
   const terr = TERRAIN[p.t];
   let html = `<h3 class="prov-title">${p.n} <span class="chip chip-${ctrl}">${SIDES[ctrl].name}</span></h3>
-    <div class="u-note">${p.reg}</div>`;
-  if (p.core !== ctrl) html += `<div class="u-note">Земля: ${SIDES[p.core].name}</div>`;
-  html += `<dl class="stats">
+    <div class="u-note">${p.reg}${p.core !== ctrl ? ' · земля: ' + SIDES[p.core].name : ''}</div>
+    <dl class="stats">
     <dt>Местность</dt><dd>${terr.name} (оборона ×${terr.def})</dd>
     <dt>Победные очки</dt><dd>${p.vp}${p.capital ? ' · столица' : ''}</dd>
     <dt>Заводы</dt><dd>${p.ind || 0}</dd>
-    <dt>Ополчение</dt><dd>${garrison(id).toFixed(1)} обороны</dd>
+    <dt>Ополчение</dt><dd>${Math.round(G.gar[id])}% · сила ${garrisonPower(id).toFixed(1)}</dd>
   </dl>`;
 
-  const units = unitsIn(id);
-  if (units.length) {
-    const mineHere = units[0].side === G.player;
-    html += `<h3>${mineHere ? 'Ваши дивизии' : 'Войска противника'} (${units.length})</h3><ul class="unit-list">`;
-    for (const u of units) {
+  const mine = G.units.filter(u => sel.ids.has(u.id));
+  const here = G.units.filter(u => u.prov === id);
+  const enemyHere = here.filter(u => u.side !== G.player);
+  const list = mine.length ? [...new Set([...mine, ...here.filter(u => u.side === G.player)])] : (enemyHere.length ? enemyHere : here);
+  if (list.length) {
+    const own = list[0].side === G.player;
+    html += `<h3>${own ? 'Выбранные дивизии' : 'Войска противника'} (${list.length})</h3><ul class="unit-list">`;
+    for (const u of list) {
       const t = UNIT_TYPES[u.type];
-      const note = u.moved ? 'уже ходила' : (u.dug ? `окоп ${u.dug}/3` : 'готова');
-      const check = mineHere && !u.moved
-        ? `<input type="checkbox" data-unit="${u.id}" ${sel.ids.has(u.id) ? 'checked' : ''}>` : '';
-      html += `<li class="${mineHere && u.moved ? 'done' : ''}"><label>${check}
+      const check = own && !u.retreating ? `<input type="checkbox" data-unit="${u.id}" ${sel.ids.has(u.id) ? 'checked' : ''}>` : '';
+      html += `<li><label>${check}
         <span class="u-badge u-${u.side}">${t.short}</span>
-        <span><b>${t.name}</b><br><span class="u-note">ат ${t.atk} · об ${t.def} · ${mineHere ? note : ''}</span></span></label>
-        <span class="u-str" title="Сила ${Math.round(u.str)}%"><i style="width:${u.str}%"></i></span></li>`;
+        <span><b>${t.name}</b><br><span class="u-note">${own ? (u.prov !== id ? MAP[u.prov].n + ' · ' : '') + unitStatus(u) : 'ат ' + t.atk + ' · об ' + t.def}</span></span></label>
+        <span class="bars" title="Организация ${Math.round(u.org)}% · численность ${Math.round(u.str)}%">
+          <span class="u-org"><i style="width:${Math.max(0, u.org)}%"></i></span>
+          <span class="u-str"><i style="width:${Math.max(0, u.str)}%"></i></span></span></li>`;
     }
     html += '</ul>';
+    if (own) html += `<div class="row-btns"><button class="ghost-btn" data-act="stop">Стоп</button><button class="ghost-btn" data-act="clear">Снять выбор</button></div>`;
   }
 
-  // Цели для атаки с шансами
-  const group = selectedUnits();
+  // Быстрая атака соседей с шансами
+  const group = selectedUnits().filter(u => u.prov === id);
   if (group.length) {
-    const opts = neighbors(id).filter(n => canOrder(group, n));
-    const attacks = opts.filter(n => G.ctrl[n] !== G.player);
-    const moves = opts.filter(n => G.ctrl[n] === G.player);
+    const attacks = neighbors(id).filter(n => G.ctrl[n] !== G.player);
     if (attacks.length) {
       html += `<h3>Атаковать (${group.length} див.)</h3><ul class="unit-list">`;
       for (const n of attacks) {
@@ -411,54 +533,70 @@ function renderPanel() {
         const r = e.ap / Math.max(e.dp, 0.1);
         const [txt, cls] = oddsText(r);
         const river = MAP._isRiver(id, n) ? ' · через реку' : '';
-        html += `<li><label data-go="${n}"><b>${MAP[n].n}</b><span class="u-note">${e.defenders.length} див.${river}</span></label>
-          <span class="${cls === 'good' ? 'chip chip-UA' : ''}" style="${cls === 'bad' ? 'color:var(--bad)' : cls === 'good' ? 'background:var(--good)' : ''}">${txt} ×${r.toFixed(1)}</span></li>`;
+        html += `<li><label data-go="${n}"><b>${MAP[n].n}</b><span class="u-note">&nbsp;${e.defenders.length} див.${river}</span></label>
+          <span class="odds odds-${cls}">${txt} ×${r.toFixed(1)}</span></li>`;
       }
       html += '</ul>';
     }
-    if (moves.length) html += `<p class="hint">Можно перейти в: ${moves.map(n => MAP[n].n).join(', ')}. Нажмите на провинцию на карте.</p>`;
   }
 
   // Набор войск
   if (ctrl === G.player && (p.ind || 0) > 0 && !G.over) {
-    html += `<h3 style="margin-top:12px">Набрать дивизию (ПП: ${Math.floor(G.pp[G.player])})</h3><div class="recruit">`;
+    html += `<h3 style="margin-top:12px">Обучить дивизию (ПП: ${Math.floor(G.pp[G.player])})</h3><div class="recruit">`;
     for (const type in UNIT_TYPES) {
       const t = UNIT_TYPES[type];
       html += `<button data-recruit="${type}" ${canRecruit(G.player, id, type) ? '' : 'disabled'}>
-        <b>${t.name}</b>${t.cost} ПП · ат ${t.atk} / об ${t.def}</button>`;
+        <b>${t.name}</b>${t.cost} ПП · ${t.train} дн · ${t.speed} км/ч</button>`;
     }
-    html += '</div><p class="u-note">Новая дивизия сможет ходить со следующего хода.</p>';
-  } else if (ctrl === G.player && !(p.ind > 0)) {
-    html += `<p class="u-note">Здесь нет заводов — набирать войска нельзя.</p>`;
+    html += '</div>';
+  } else if (ctrl === G.player) {
+    html += `<p class="u-note">Здесь нет заводов — обучать войска нельзя.</p>`;
   }
-
   box.innerHTML = html;
+  renderQueue();
 
   box.querySelectorAll('[data-unit]').forEach(cb => {
     cb.onchange = () => {
       const uid = +cb.dataset.unit;
       if (cb.checked) sel.ids.add(uid); else sel.ids.delete(uid);
-      renderMap(); renderPanel();
+      renderUnits(0);
     };
   });
   box.querySelectorAll('[data-go]').forEach(b => {
     b.style.cursor = 'pointer';
-    b.onclick = () => issueOrder(selectedUnits(), b.dataset.go);
+    b.onclick = () => { orderMove(selectedUnits().filter(u => u.prov === id), b.dataset.go); renderAll(); };
   });
   box.querySelectorAll('[data-recruit]').forEach(b => {
     b.onclick = () => {
       if (recruit(G.player, id, b.dataset.recruit)) {
-        log(`Набрана новая дивизия: ${UNIT_TYPES[b.dataset.recruit].name} (${p.n}).`, 'info');
+        log(`Начато обучение: ${UNIT_TYPES[b.dataset.recruit].name} (${p.n}).`, 'info');
         renderAll();
-        saveGame();
       }
     };
   });
+  const stop = box.querySelector('[data-act="stop"]');
+  if (stop) stop.onclick = () => { stopUnits(selectedUnits()); renderAll(); };
+  const clear = box.querySelector('[data-act="clear"]');
+  if (clear) clear.onclick = () => { sel = null; renderAll(); };
+}
+
+function renderQueue() {
+  const q = G.queue.filter(x => x.side === G.player);
+  const box = $('queue');
+  if (!q.length) { box.innerHTML = '<p class="muted">Ничего не обучается. Выберите свою провинцию с заводом.</p>'; return; }
+  box.innerHTML = '<ul class="unit-list">' + q.map(x => {
+    const done = 1 - x.left / x.total;
+    return `<li><span class="u-badge u-${x.side}">${UNIT_TYPES[x.type].short}</span>
+      <span style="flex:1"><b>${UNIT_TYPES[x.type].name}</b><br><span class="u-note">${MAP[x.prov].n} · ${Math.ceil(x.left / 24)} дн.</span></span>
+      <span class="u-str"><i style="width:${done * 100}%"></i></span></li>`;
+  }).join('') + '</ul>';
 }
 
 function renderLog() {
-  $('log').innerHTML = G.log.slice(0, 40).map(l =>
-    `<li class="${l.kind}"><span class="t">х${l.turn}</span>${l.text}</li>`).join('');
+  $('log').innerHTML = G.log.slice(0, 40).map(l => {
+    const d = gameDate(l.hour);
+    return `<li class="${l.kind}"><span class="t">${d.getDate()}.${String(d.getMonth() + 1).padStart(2, '0')}</span>${l.text}</li>`;
+  }).join('');
 }
 
 function showGameOver() {
@@ -470,30 +608,21 @@ function showGameOver() {
 
 // ---------------- Кнопки ----------------
 
-$('end-turn').onclick = () => {
-  if (!G || G.over) return;
-  const btn = $('end-turn');
-  btn.disabled = true;
-  btn.textContent = 'Ход противника…';
-  setTimeout(() => {
-    endTurn();
-    log(`Наступила неделя: ${formatDate(gameDate(G.turn))}.`, '');
-    if (sel) selectProv(sel.prov);
-    renderAll();
-    saveGame();
-    btn.textContent = 'Конец хода ▶';
-    btn.disabled = !!G.over;
-    if (G.over) showGameOver();
-  }, 30);
-};
+document.querySelectorAll('#speed button').forEach(b => {
+  b.onclick = () => setSpeed(+b.dataset.speed);
+});
+// пока мышь над панелью — не перерисовываем её (чтобы кнопки не «убегали»)
+document.querySelector('.panel').addEventListener('pointerenter', () => { panelBusy = true; });
+document.querySelector('.panel').addEventListener('pointerleave', () => { panelBusy = false; });
 
 $('menu-btn').onclick = backToMenu;
 $('modal-view').onclick = () => { $('modal').hidden = true; };
 $('modal-new').onclick = () => { clearSave(); $('modal').hidden = true; backToMenu(); };
 
 document.addEventListener('keydown', e => {
-  if ($('game').hidden) return;
-  if (e.key === 'Enter') $('end-turn').click();
+  if ($('game').hidden || !G) return;
+  if (e.code === 'Space') { e.preventDefault(); setSpeed(speed === 0 ? lastSpeed : 0); }
+  if (e.key >= '1' && e.key <= '5') setSpeed(+e.key);
   if (e.key === 'Escape') { sel = null; renderAll(); }
 });
 
