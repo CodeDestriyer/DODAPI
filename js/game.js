@@ -4,7 +4,7 @@
 // =====================================================================
 
 const MAP = buildMap();
-const LAND_IDS = Object.keys(MAP).filter(id => id[0] !== '_' && isLand(MAP[id]));
+const LAND_IDS = Object.keys(MAP).filter(id => isLand(MAP[id]));
 
 const START_DATE = new Date(2022, 1, 24); // 24 февраля 2022
 const MAX_TURNS = 104;                    // 2 года по неделе
@@ -38,7 +38,8 @@ function newGame(player) {
   for (const id of LAND_IDS) G.ctrl[id] = MAP[id].side;
   G.startLoss = { UA: lossShare('UA'), RU: lossShare('RU') };
   for (const side of ['UA', 'RU']) {
-    for (const [prov, type, count] of START_UNITS[side]) {
+    for (const [lat, lon, type, count] of START_UNITS[side]) {
+      const prov = nearestProvince(MAP, lat, lon, p => p.side === side);
       for (let i = 0; i < count; i++) addUnit(side, type, prov, false);
     }
   }

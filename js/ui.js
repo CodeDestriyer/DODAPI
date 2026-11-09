@@ -7,15 +7,8 @@ const $ = id => document.getElementById(id);
 
 const COLORS = {
   UA: '#2f6fd6', RU: '#c0392b',
-  neutral: '#3b424c', water: '#13314f',
+  neutral: '#3b424c',
 };
-
-// Русло Днепра (широта, долгота) — только для красоты
-const DNIPRO = [
-  [52.0, 30.45], [51.4, 30.6], [50.9, 30.55], [50.45, 30.62], [49.75, 31.47], [49.44, 32.1],
-  [49.07, 33.4], [48.62, 34.5], [48.46, 35.0], [47.85, 35.12], [47.57, 34.4],
-  [46.75, 33.37], [46.6, 32.6], [46.5, 32.1],
-];
 
 let sel = null;       // { prov, ids: Set } — что выбрано
 let view = null;      // текущий viewBox
@@ -69,78 +62,65 @@ function el(tag, attrs, parent) {
   return e;
 }
 
-function countryKey(p) {
-  if (p.side === 'W') return 'W';
-  if (p.side === 'N') return 'N:' + p.n;
-  return p.core;
-}
-
 function buildSvg() {
   const svg = $('map');
   svg.innerHTML = '';
   layers = {
+    neutral: el('g', {}, svg),
     prov: el('g', {}, svg),
+    rivers: el('g', {}, svg),
     borders: el('g', {}, svg),
-    river: el('g', {}, svg),
     front: el('g', {}, svg),
     labels: el('g', {}, svg),
     armies: el('g', {}, svg),
   };
 
-  for (const id in MAP) {
-    if (id[0] === '_') continue;
-    const p = MAP[id];
-    const path = el('path', { d: polyToPath(p.poly), 'data-id': id, class: 'prov' }, layers.prov);
-    if (p.side === 'W') { path.classList.add('water'); path.setAttribute('fill', COLORS.water); path.style.stroke = COLORS.water; }
-    else if (p.side === 'N') { path.classList.add('neutral'); path.setAttribute('fill', COLORS.neutral); path.style.stroke = COLORS.neutral; }
-    svgEls[id] = path;
+  // Нейтральные страны — серый фон
+  for (const c of MAPDATA.neutral) {
+    el('path', { d: c.d, class: 'neutral-land' }, layers.neutral);
   }
 
-  // Государственные границы (пунктир)
-  for (const k in MAP._edges) {
-    const [a, b] = k.split('|');
-    const pa = MAP[a], pb = MAP[b];
-    if (pa.side === 'W' || pb.side === 'W') continue;
-    if (countryKey(pa) === countryKey(pb)) continue;
-    const [p, q] = MAP._edges[k];
-    el('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], class: 'border-country' }, layers.borders);
-  }
-
-  // Днепр
-  const pts = DNIPRO.map(([la, lo]) => project(la, lo).map(v => v.toFixed(1)).join(',')).join(' ');
-  el('polyline', { points: pts, class: 'river' }, layers.river);
-
-  // Подписи городов
   for (const id of LAND_IDS) {
     const p = MAP[id];
+    svgEls[id] = el('path', { d: p.d, 'data-id': id, class: 'prov' }, layers.prov);
+  }
+
+  // Реки
+  for (const r of MAPDATA.rivers) {
+    el('path', { d: r.d, class: r.big ? 'river' : 'river river-small' }, layers.rivers);
+  }
+
+  // Государственные границы (между «родными» землями разных стран)
+  for (const k in MAP._edges) {
+    const [a, b] = k.split('|');
+    if (MAP[a].core === MAP[b].core) continue;
+    el('path', { d: MAP._edges[k], class: 'border-country' }, layers.borders);
+  }
+
+  // Подписи городов: крупные видны всегда, мелкие — при приближении
+  for (const id of LAND_IDS) {
+    const p = MAP[id];
+    const major = p.capital || p.big >= 300000;
     if (p.capital) {
-      el('path', { d: starPath(p.x, p.y, 6), class: 'capital-star' }, layers.labels);
+      el('path', { d: starPath(p.x, p.y, 7), class: 'capital-star' }, layers.labels);
     } else {
-      el('circle', { cx: p.x, cy: p.y, r: 2, class: 'city-dot' }, layers.labels);
+      el('circle', { cx: p.x, cy: p.y, r: major ? 2.4 : 1.6, class: 'city-dot' + (major ? '' : ' minor') }, layers.labels);
     }
-    const t = el('text', { x: p.x, y: p.y - 6, class: 'label', 'text-anchor': 'middle' }, layers.labels);
+    const t = el('text', { x: p.x, y: p.y - 5, class: 'label' + (major ? ' major' : ' minor'), 'text-anchor': 'middle' }, layers.labels);
     t.textContent = p.n;
   }
 
-  // Подписи нейтральных стран и морей — по центру их ячеек
-  const groups = {};
-  for (const id in MAP) {
-    if (id[0] === '_') continue;
-    const p = MAP[id];
-    if (p.side !== 'N' && p.side !== 'W') continue;
-    (groups[p.n] = groups[p.n] || []).push(p);
+  // Подписи нейтральных стран и морей
+  for (const c of MAPDATA.neutral) {
+    if (!c.n || c.area < 1.5) continue;
+    const t = el('text', { x: c.x, y: c.y, 'text-anchor': 'middle', class: 'label label-neutral' }, layers.labels);
+    t.textContent = c.n;
   }
-  const labelPos = { 'Чёрное море': [43.9, 33.2], 'Азовское море': [46.0, 36.7] };
-  for (const name in groups) {
-    let x, y;
-    if (labelPos[name]) [x, y] = project(...labelPos[name]);
-    else {
-      x = groups[name].reduce((s, p) => s + p.x, 0) / groups[name].length;
-      y = groups[name].reduce((s, p) => s + p.y, 0) / groups[name].length;
-    }
-    const isSea = groups[name][0].side === 'W';
-    const t = el('text', { x, y, 'text-anchor': 'middle', class: 'label ' + (isSea ? 'label-sea' : 'label-neutral') }, layers.labels);
-    t.textContent = name;
+  const seas = [['Чёрное море', 43.9, 33.5], ['Азовское море', 46.1, 36.6]];
+  for (const [n, la, lo] of seas) {
+    const [x, y] = project(la, lo);
+    const t = el('text', { x, y, 'text-anchor': 'middle', class: 'label label-sea' }, layers.labels);
+    t.textContent = n;
   }
 
   setupPanZoom(svg);
@@ -159,25 +139,31 @@ function starPath(cx, cy, r) {
 // ---------------- Масштаб и перемещение карты ----------------
 
 function resetView() {
-  const [x1, y1] = project(52.9, 21.6);
-  const [x2, y2] = project(44.1, 41.5);
+  const [x1, y1] = project(52.7, 22.0);
+  const [x2, y2] = project(44.2, 41.0);
   view = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
   applyView();
 }
 
 function applyView() {
   // не даём уехать за край карты
-  view.w = Math.min(Math.max(view.w, 150), MAP_W);
+  view.w = Math.min(Math.max(view.w, 120), MAP_W);
   view.h = Math.min(Math.max(view.h, 120), MAP_H);
   view.x = Math.min(Math.max(view.x, -view.w * 0.2), MAP_W - view.w * 0.8);
   view.y = Math.min(Math.max(view.y, -view.h * 0.2), MAP_H - view.h * 0.8);
-  $('map').setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+  const svg = $('map');
+  svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+  // Мелкие подписи прячем, когда карта сильно отдалена
+  const r = svg.getBoundingClientRect();
+  const pxPerUnit = r.width ? Math.min(r.width / view.w, r.height / view.h) : 1;
+  svg.classList.toggle('far', pxPerUnit < 1.1);
+  svg.classList.toggle('very-far', pxPerUnit < 0.6);
 }
 
 function zoomAt(k, cx, cy) {
   // cx, cy — точка в координатах карты, которая остаётся на месте
   const nw = view.w * k, nh = view.h * k;
-  if (nw < 150 || nw > MAP_W * 1.01) return;
+  if (nw < 120 || nw > MAP_W * 1.01) return;
   view.x = cx - (cx - view.x) * k;
   view.y = cy - (cy - view.y) * k;
   view.w = nw; view.h = nh;
@@ -323,10 +309,8 @@ function renderMap() {
   layers.front.innerHTML = '';
   for (const k in MAP._edges) {
     const [a, b] = k.split('|');
-    if (!isLand(MAP[a]) || !isLand(MAP[b])) continue;
     if (G.ctrl[a] === G.ctrl[b]) continue;
-    const [p, q] = MAP._edges[k];
-    el('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], class: 'front' }, layers.front);
+    el('path', { d: MAP._edges[k], class: 'front' }, layers.front);
   }
 
   // Значки армий
@@ -336,15 +320,15 @@ function renderMap() {
     if (!units.length) continue;
     const side = units[0].side;
     const p = MAP[id];
-    const g = el('g', { class: 'army', transform: `translate(${p.x},${p.y + 9})` }, layers.armies);
-    const w = 22;
-    el('rect', { x: -w / 2, y: 0, width: w, height: 15, rx: 3, fill: COLORS[side] }, g);
+    const g = el('g', { class: 'army', transform: `translate(${p.lx},${p.ly + 4})` }, layers.armies);
+    const w = 16;
+    el('rect', { x: -w / 2, y: 0, width: w, height: 12, rx: 2.5, fill: COLORS[side] }, g);
     const avg = units.reduce((s, u) => s + u.str, 0) / units.length;
-    el('rect', { x: -w / 2 + 2, y: 12, width: (w - 4) * avg / 100, height: 2, fill: '#5fe0a0', stroke: 'none' }, g);
-    const t = el('text', { x: 0, y: 11 }, g);
+    el('rect', { x: -w / 2 + 1.5, y: 9.5, width: (w - 3) * avg / 100, height: 1.5, fill: '#5fe0a0', stroke: 'none' }, g);
+    const t = el('text', { x: 0, y: 8.6 }, g);
     t.textContent = units.length;
     if (side === G.player && units.some(u => !u.moved)) {
-      el('circle', { cx: w / 2, cy: 0, r: 3.5, class: 'ready-dot' }, g);
+      el('circle', { cx: w / 2, cy: 0, r: 2.8, class: 'ready-dot' }, g);
     }
   }
 }
@@ -387,7 +371,8 @@ function renderPanel() {
   const p = MAP[id];
   const ctrl = G.ctrl[id];
   const terr = TERRAIN[p.t];
-  let html = `<h3 class="prov-title">${p.n} <span class="chip chip-${ctrl}">${SIDES[ctrl].name}</span></h3>`;
+  let html = `<h3 class="prov-title">${p.n} <span class="chip chip-${ctrl}">${SIDES[ctrl].name}</span></h3>
+    <div class="u-note">${p.reg}</div>`;
   if (p.core !== ctrl) html += `<div class="u-note">Земля: ${SIDES[p.core].name}</div>`;
   html += `<dl class="stats">
     <dt>Местность</dt><dd>${terr.name} (оборона ×${terr.def})</dd>

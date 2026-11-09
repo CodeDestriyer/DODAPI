@@ -1,109 +1,68 @@
 // =====================================================================
-//  map.js — строит границы провинций из точек-городов (диаграмма Вороного)
-//  и находит, какие провинции соседние.
+//  map.js — превращает готовые геоданные (js/mapdata.js) в игровую карту.
+//  Сами границы собирает скрипт tools/build_map.py из реальных районов.
 // =====================================================================
 
-const MAP_BOUNDS = { lonMin: 21.0, lonMax: 46.5, latMin: 43.4, latMax: 56.2 };
-const MAP_SCALE = 60;                       // пикселей на градус широты
-const LON_K = Math.cos(50 * Math.PI / 180); // сжатие долготы на ~50° с.ш.
-
-const MAP_W = (MAP_BOUNDS.lonMax - MAP_BOUNDS.lonMin) * LON_K * MAP_SCALE;
-const MAP_H = (MAP_BOUNDS.latMax - MAP_BOUNDS.latMin) * MAP_SCALE;
+const MAP_W = MAPDATA.W;
+const MAP_H = MAPDATA.H;
 
 function project(lat, lon) {
+  const [lonMin, , , latMax] = MAPDATA.bounds;
   return [
-    (lon - MAP_BOUNDS.lonMin) * LON_K * MAP_SCALE,
-    (MAP_BOUNDS.latMax - lat) * MAP_SCALE,
+    (lon - lonMin) * Math.cos(50 * Math.PI / 180) * MAPDATA.scale,
+    (latMax - lat) * MAPDATA.scale,
   ];
 }
 
-// Отрезать от выпуклого многоугольника poly всё, что ближе к точке b, чем к a
-function clipByBisector(poly, a, b) {
-  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
-  const nx = b[0] - a[0], ny = b[1] - a[1];
-  const side = p => (p[0] - mx) * nx + (p[1] - my) * ny; // <=0 — сторона a
-  const out = [];
-  for (let i = 0; i < poly.length; i++) {
-    const p = poly[i], q = poly[(i + 1) % poly.length];
-    const sp = side(p), sq = side(q);
-    if (sp <= 0) out.push(p);
-    if ((sp < 0 && sq > 0) || (sp > 0 && sq < 0)) {
-      const t = sp / (sp - sq);
-      out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
-    }
-  }
-  return out;
+// Победные очки и заводы считаем из населения городов в провинции
+function provinceVP(p) {
+  let vp = 1 + Math.round(Math.sqrt(p.pop / 60000));
+  if (p.capital) vp += 15;
+  return vp;
 }
 
-// Строит MAP: { id: { ...данные, x, y, poly, adj: [] } }
+function provinceIndustry(p) {
+  return Math.min(5, Math.floor(p.pop / 250000));
+}
+
+// Строит MAP: { id: { ...данные, vp, ind, adj: [] } }
 function buildMap() {
-  const ids = Object.keys(PROVINCES);
   const map = {};
-  for (const id of ids) {
-    const p = PROVINCES[id];
-    const [x, y] = project(p.lat, p.lon);
-    map[id] = Object.assign({ id }, p, { x, y, adj: [] });
+  for (const src of MAPDATA.provinces) {
+    const p = Object.assign({}, src);
+    p.adj = src.adj.slice();
+    if (p.n === CAPITALS.UA) p.capital = 'UA';
+    if (p.n === CAPITALS.RU) p.capital = 'RU';
+    p.vp = provinceVP(p);
+    p.ind = provinceIndustry(p);
+    map[p.id] = p;
   }
-
-  const rect = [[0, 0], [MAP_W, 0], [MAP_W, MAP_H], [0, MAP_H]];
-  for (const id of ids) {
-    let poly = rect;
-    const a = [map[id].x, map[id].y];
-    for (const other of ids) {
-      if (other === id) continue;
-      poly = clipByBisector(poly, a, [map[other].x, map[other].y]);
-      if (poly.length === 0) break;
-    }
-    map[id].poly = poly;
-  }
-
-  // Соседи: у двух ячеек есть общий отрезок границы
   const key = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
-  const forbidden = new Set(FORBIDDEN_LINKS.map(([a, b]) => key(a, b)));
-  const links = new Set();
-  const edges = {}; // общий отрезок границы для каждой пары соседей
-  for (const id of ids) {
-    const poly = map[id].poly;
-    const a = map[id];
-    for (let i = 0; i < poly.length; i++) {
-      const p = poly[i], q = poly[(i + 1) % poly.length];
-      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      if (len < 2) continue; // крохотные стыки по углу не считаем
-      const m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-      const da = Math.hypot(m[0] - a.x, m[1] - a.y);
-      for (const other of ids) {
-        if (other === id) continue;
-        const b = map[other];
-        const db = Math.hypot(m[0] - b.x, m[1] - b.y);
-        if (Math.abs(da - db) < 0.5) {
-          links.add(key(id, other));
-          edges[key(id, other)] = [p, q];
-        }
-      }
-    }
-  }
-  for (const [a, b] of EXTRA_LINKS) links.add(key(a, b));
-
-  for (const k of links) {
-    if (forbidden.has(k)) continue;
+  const rivers = new Set(MAPDATA.riverLinks.map(([a, b]) => key(a, b)));
+  // В mapdata ключи вида "p1|p2" с меньшим номером первым — переводим в наш формат
+  const edges = {};
+  for (const k in MAPDATA.edges) {
     const [a, b] = k.split('|');
-    // ходить можно только по суше между воюющими территориями
-    if (!isLand(map[a]) || !isLand(map[b])) continue;
-    map[a].adj.push(b);
-    map[b].adj.push(a);
+    edges[key(a, b)] = MAPDATA.edges[k];
   }
-
-  const rivers = new Set(RIVER_LINKS.map(([a, b]) => key(a, b)));
-  map._isRiver = (a, b) => rivers.has(key(a, b));
-  map._linkKey = key;
-  map._edges = edges;
+  Object.defineProperty(map, '_isRiver', { value: (a, b) => rivers.has(key(a, b)) });
+  Object.defineProperty(map, '_edges', { value: edges });
   return map;
 }
 
 function isLand(p) {
-  return p.side === 'UA' || p.side === 'RU';
+  return !!p && (p.side === 'UA' || p.side === 'RU');
 }
 
-function polyToPath(poly) {
-  return 'M' + poly.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join('L') + 'Z';
+// Ближайшая провинция к точке (широта, долгота), можно с фильтром
+function nearestProvince(map, lat, lon, filter) {
+  const [x, y] = project(lat, lon);
+  let best = null, bestD = Infinity;
+  for (const id in map) {
+    const p = map[id];
+    if (filter && !filter(p)) continue;
+    const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+    if (d < bestD) { bestD = d; best = id; }
+  }
+  return best;
 }
