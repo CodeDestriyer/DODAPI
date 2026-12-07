@@ -34,6 +34,9 @@ const Game = {
   gensSendT: 0, gensChanged: false,
   pickT: [],
   shopOpen: false,
+  chestOpen: false,
+  chest: null,        // что лежит в своём сундуке (хранится только у себя, смерть не трогает)
+  traders: [],
   time: 0,
 
   // ---------- Запуск ----------
@@ -41,6 +44,7 @@ const Game = {
     this.myName = name;
     this.myTeam = team;
     App.player.hand.setTeam(team);
+    this.traders = MAP.shops.map((s, i) => new Trader(App.scene, s, i));
     this.makeGenVisuals();
     this.highlight = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
@@ -61,6 +65,7 @@ const Game = {
     this.gens = MAP.gens.map((g) => ({ ...g, ...GEN_TYPES[g.type], count: 0, t: 0 }));
     this.pickT = this.gens.map(() => 0);
     this.inv = this.newInventory();
+    this.chest = this.newInventory();
     this.hp = PLAYER.maxHp;
     this.alive = true; this.eliminated = false; this.remoteAlive = true;
     this.winner = -1;
@@ -76,6 +81,7 @@ const Game = {
     this.countdownT = COUNTDOWN;
     App.player.frozen = true;
     UI.closeShop();
+    UI.closeChest();
     UI.hideEnd();
     UI.feed('Матч начинается! Защити свою кровать и сломай чужую.');
     UI.hud();
@@ -151,10 +157,12 @@ const Game = {
     }
     Net.checkTimeouts();
     if (this.remote) this.remote.update(dt);
+    for (const tr of this.traders) tr.update(dt, App.player.pos);
   },
 
   // ---------- Удары, стройка, поломка ----------
-  canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.shopOpen; },
+  canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.panelOpen(); },
+  panelOpen() { return this.shopOpen || this.chestOpen; },
 
   interact(dt) {
     const P = App.player, W = App.world;
@@ -168,6 +176,12 @@ const Game = {
     const hit = W.raycast(eye, dir, PLAYER.reach);
     let enemyDist = this.remote && this.remoteAlive && this.remote.visible ? this.remote.rayHit(eye, dir, PLAYER.hitReach) : null;
     if (enemyDist !== null && hit && hit.dist < enemyDist) enemyDist = null; // блок ближе — бьём блок
+    // на какого торговца смотрим (если он ближе блока)
+    let trader = -1, traderDist = Infinity;
+    this.traders.forEach((tr, i) => {
+      const d = tr.rayHit(eye, dir, PLAYER.reach);
+      if (d !== null && d < traderDist && (!hit || d < hit.dist)) { trader = i; traderDist = d; }
+    });
 
     if (hit) { this.highlight.visible = true; this.highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5); }
 
@@ -189,13 +203,18 @@ const Game = {
       if (this.breaking.t >= need) { this.breakBlock(hit.x, hit.y, hit.z); this.breaking = null; UI.setBreak(0); }
     } else { this.breaking = null; UI.setBreak(0); }
 
-    // ПКМ — открыть лавку (если смотрим на сундук) / поставить блок / съесть яблоко
+    // ПКМ — торговец (магазин) / сундук (хранилище) / поставить блок / съесть яблоко
     if (Input.mouseRightPressed) {
       const item = HOTBAR[this.slot];
-      if (hit && W.get(hit.x, hit.y, hit.z) === B.SHOP) {
-        const own = MAP.shops[this.myTeam];
-        if (own.x === hit.x && own.y === hit.y && own.z === hit.z) UI.openShop(true);
-        else UI.feed('Это лавка соперника — торговать можно только у своей');
+      if (trader >= 0) {
+        if (trader === this.myTeam) UI.openShop(true);
+        else UI.feed('Это торговец соперника — торгуй у своего');
+        return;
+      }
+      if (hit && W.get(hit.x, hit.y, hit.z) === B.CHEST) {
+        const own = MAP.chests[this.myTeam];
+        if (own.x === hit.x && own.y === hit.y && own.z === hit.z) UI.openChest();
+        else UI.feed('Это сундук соперника');
         return;
       }
       if (item === 'apple') this.eatApple();
@@ -255,6 +274,7 @@ const Game = {
     if (x + 1 > P.pos.x - hw && x < P.pos.x + hw && z + 1 > P.pos.z - hw && z < P.pos.z + hw &&
         y + 1 > P.pos.y && y < P.pos.y + PLAYER.height) return;
     if (this.remote && this.remoteAlive && this.remote.occupies(x, y, z)) return;
+    for (const s of MAP.shops) if (Math.floor(s.x) === x && Math.floor(s.z) === z && y >= s.y && y < s.y + 2) return; // в торговца нельзя
     // нельзя закрывать генераторы
     for (const g of this.gens) if (g.x === x && g.z === z && (y === g.y || y === g.y + 1)) return;
 
@@ -308,6 +328,7 @@ const Game = {
     this.hp = PLAYER.maxHp;
     this.breaking = null;
     UI.closeShop();
+    UI.closeChest();
     Net.send({ t: 'dead', final, byEnemy, loot: byEnemy ? loot : null, how });
     // камера — над своей базой
     const s = MAP.spawns[this.myTeam];
@@ -389,8 +410,23 @@ const Game = {
   // ---------- Магазин ----------
   nearShop() {
     const s = MAP.shops[this.myTeam], p = App.player.pos;
+    return Math.hypot(p.x - s.x, p.z - s.z) < SHOP_RADIUS && Math.abs(p.y - s.y) < 2;
+  },
+  nearChest() {
+    const s = MAP.chests[this.myTeam], p = App.player.pos;
     return Math.hypot(p.x - (s.x + 0.5), p.z - (s.z + 0.5)) < SHOP_RADIUS && Math.abs(p.y - s.y) < 2;
   },
+
+  // ---------- Сундук: переложить всё одного вида туда или обратно ----------
+  chestMove(id, toChest) {
+    const from = toChest ? this.inv : this.chest, to = toChest ? this.chest : this.inv;
+    if (!from[id]) return;
+    to[id] += from[id];
+    from[id] = 0;
+    UI.renderChest();
+    UI.hud();
+  },
+  chestMoveAll(toChest) { for (const it of CHEST_ITEMS) this.chestMove(it.id, toChest); },
 
   buy(i) {
     const item = SHOP[i];

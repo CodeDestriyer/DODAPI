@@ -43,8 +43,8 @@ const TILE_PAINTERS = {
   bed_b_side: (p) => p.bedSide([45, 85, 200]),
   iron_pad:   (p) => { p.noise([200, 200, 205], 0.08); p.frame([150, 150, 156]); },
   gold_pad:   (p) => { p.noise([235, 196, 60], 0.1); p.frame([190, 150, 30]); },
-  shop_top:   (p) => { p.planks([150, 110, 66]); p.frame([100, 70, 40]); },
-  shop_side:  (p) => { p.planks([150, 110, 66]); for (let x = 0; x < 16; x++) p.noiseRect(x, 6, 1, 1, [90, 62, 36], 0.05); p.noiseRect(7, 5, 2, 4, [240, 200, 60], 0.05); p.frame([100, 70, 40]); },
+  chest_top:  (p) => { p.planks([150, 110, 66]); p.frame([100, 70, 40]); },
+  chest_side: (p) => { p.planks([150, 110, 66]); for (let x = 0; x < 16; x++) p.noiseRect(x, 6, 1, 1, [90, 62, 36], 0.05); p.noiseRect(7, 5, 2, 4, [240, 200, 60], 0.05); p.frame([100, 70, 40]); },
   base:       (p) => { p.noise([90, 90, 96], 0.1); p.frame([60, 60, 66]); },
 };
 const TILE_NAMES = Object.keys(TILE_PAINTERS);

@@ -3,7 +3,7 @@
 // Баланс меняем здесь, логику — в других файлах.
 // ============================================================
 
-const VERSION = 'v0.3';
+const VERSION = 'v0.4';
 const GAME_TITLE = 'Небесные кровати';
 
 // Размер мира в блоках (x — ширина, y — высота, z — длина)
@@ -18,7 +18,7 @@ const VOID_Y = -12;          // упал ниже — умер
 // height: высота блока (1 — полный кубик; кровать — половинка, лавка-сундук чуть ниже)
 const B = {
   AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOL_R: 4, WOOL_B: 5,
-  PLANKS: 6, HARD: 7, BED_R: 8, BED_B: 9, IRON_PAD: 10, GOLD_PAD: 11, SHOP: 12, BASE: 13,
+  PLANKS: 6, HARD: 7, BED_R: 8, BED_B: 9, IRON_PAD: 10, GOLD_PAD: 11, CHEST: 12, BASE: 13,
   BED_R_HEAD: 14, BED_B_HEAD: 15, // изголовье кровати (с подушкой); BED_R/BED_B — изножье
 };
 const BED_HEIGHT = 0.5625;
@@ -36,7 +36,7 @@ const BLOCKS = {
   [B.BED_B_HEAD]: { name: 'Кровать', tiles: ['bed_b_head', 'bed_b_side', 'planks'], time: 0.8, height: BED_HEIGHT },
   [B.IRON_PAD]: { name: 'Генератор',     tiles: ['iron_pad', 'stone', 'stone'] },
   [B.GOLD_PAD]: { name: 'Генератор',     tiles: ['gold_pad', 'stone', 'stone'] },
-  [B.SHOP]:     { name: 'Лавка',         tiles: ['shop_top', 'shop_side', 'planks'], height: 0.875 },
+  [B.CHEST]:    { name: 'Сундук',        tiles: ['chest_top', 'chest_side', 'planks'], height: 0.875 },
   [B.BASE]:     { name: 'Плита базы',    tiles: ['base', 'stone', 'stone'] },
 };
 
@@ -88,7 +88,18 @@ const SHOP = [
   { name: 'Яблоко (+8 ❤)',     cost: { gold: 3 },  give: { apple: 1 } },
 ];
 const APPLE_HEAL = 8;
-const SHOP_RADIUS = 4;  // как близко подойти к лавке
+const SHOP_RADIUS = 4;  // как близко подойти к торговцу (для клавиши B)
+
+// ---------- Сундук-хранилище на базе ----------
+// Что можно положить. Вещи в сундуке не пропадают, когда тебя убивают.
+const CHEST_ITEMS = [
+  { id: 'iron',   name: 'Железо' },
+  { id: 'gold',   name: 'Золото' },
+  { id: 'wool',   name: 'Шерсть' },
+  { id: 'planks', name: 'Доски' },
+  { id: 'hard',   name: 'Крепкий камень' },
+  { id: 'apple',  name: 'Яблоки' },
+];
 
 // ---------- Генераторы ресурсов ----------
 // every — раз в сколько секунд появляется 1 штука, max — сколько может лежать

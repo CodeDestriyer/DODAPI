@@ -7,7 +7,7 @@ const App = {
   started: false,
   canvas: null,
 
-  lock() { if (this.started && !Game.shopOpen && Game.phase !== 'end') this.canvas.requestPointerLock(); },
+  lock() { if (this.started && !Game.panelOpen() && Game.phase !== 'end') this.canvas.requestPointerLock(); },
 };
 
 function setupScene() {
@@ -107,6 +107,9 @@ function setupMenu() {
   $('fatalBtn').onclick = () => location.href = location.pathname;
   $('pause').onclick = () => App.lock();
   $('shopClose').onclick = () => UI.closeShop();
+  $('chestClose').onclick = () => UI.closeChest();
+  $('chestPutAll').onclick = () => Game.chestMoveAll(true);
+  $('chestTakeAll').onclick = () => Game.chestMoveAll(false);
 }
 
 function startGame(name, team) {
@@ -123,6 +126,10 @@ function setupKeys() {
   addEventListener('keydown', (e) => {
     if (!App.started || e.repeat) return;
     const digit = e.code.startsWith('Digit') ? Number(e.code.slice(5)) : 0;
+    if (Game.chestOpen) {
+      if (e.code === 'Escape' || e.code === 'KeyE') UI.closeChest();
+      return;
+    }
     if (Game.shopOpen) {
       if (digit >= 1 && digit <= SHOP.length) Game.buy(digit - 1);
       if (e.code === 'KeyB' || e.code === 'Escape') UI.closeShop();
@@ -150,7 +157,7 @@ function loop(now) {
     App.player.update(dt);
     Game.update(dt);
     UI.hint();
-    $('pause').hidden = Input.locked || Game.shopOpen || Game.phase === 'end' || !$('fatal').hidden;
+    $('pause').hidden = Input.locked || Game.panelOpen() || Game.phase === 'end' || !$('fatal').hidden;
   } else {
     // облёт карты за меню
     menuAngle += dt * 0.08;

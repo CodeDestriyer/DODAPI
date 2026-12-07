@@ -106,14 +106,15 @@ const UI = {
   // Подсказки внизу над хотбаром
   hint() {
     let t = '';
-    if (Game.alive && Game.phase !== 'end' && Game.nearShop()) t = '<b>ПКМ по сундуку</b> или <b>B</b> — лавка';
+    if (Game.alive && Game.phase !== 'end' && Game.nearShop()) t = '<b>ПКМ по торговцу</b> (или <b>B</b>) — лавка';
+    else if (Game.alive && Game.phase !== 'end' && Game.nearChest()) t = '<b>ПКМ по сундуку</b> — хранилище: его содержимое не пропадёт после смерти';
     if ($('hint').innerHTML !== t) $('hint').innerHTML = t;
   },
 
   // ---------- Магазин ----------
   openShop(force) {
     if (!Game.alive) return;
-    if (!force && !Game.nearShop()) { this.feed('Подойди к сундуку-лавке на своём острове (ПКМ по нему или B)'); return; }
+    if (!force && !Game.nearShop()) { this.feed('Подойди к торговцу на своём острове (ПКМ по нему или B)'); return; }
     Game.shopOpen = true;
     $('shop').hidden = false;
     $('shopMsg').textContent = '';
@@ -126,6 +127,33 @@ const UI = {
     App.lock();
   },
   shopMsg(t) { $('shopMsg').textContent = t; },
+
+  // ---------- Сундук-хранилище ----------
+  openChest() {
+    if (!Game.alive) return;
+    Game.chestOpen = true;
+    $('chest').hidden = false;
+    this.renderChest();
+    document.exitPointerLock();
+  },
+  closeChest() {
+    if (!Game.chestOpen) return;
+    Game.chestOpen = false;
+    $('chest').hidden = true;
+    App.lock();
+  },
+  // Таблица: слева — что у тебя, справа — что в сундуке. Клик переносит всё этого вида.
+  renderChest() {
+    const icon = (id) => id === 'iron' ? '⬜' : id === 'gold' ? '🟨' : id === 'apple' ? `<img src="${itemIconURL('apple', 0)}">`
+      : `<img src="${tileDataURL(App.atlas.canvas, id === 'wool' ? (Game.myTeam === 0 ? 'wool_r' : 'wool_b') : id)}">`;
+    $('chestList').innerHTML = CHEST_ITEMS.map((it) => `
+      <div class="crow">
+        <button data-id="${it.id}" data-to="1" ${Game.inv[it.id] ? '' : 'disabled'}>${Game.inv[it.id]} →</button>
+        <span class="cname">${icon(it.id)} ${it.name}</span>
+        <button data-id="${it.id}" data-to="0" ${Game.chest[it.id] ? '' : 'disabled'}>← ${Game.chest[it.id]}</button>
+      </div>`).join('');
+    $('chestList').querySelectorAll('button').forEach((b) => b.onclick = () => Game.chestMove(b.dataset.id, b.dataset.to === '1'));
+  },
 
   // ---------- Конец матча ----------
   showEnd(won, winner) {

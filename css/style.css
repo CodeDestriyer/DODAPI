@@ -15,7 +15,7 @@ h1 { font-size: 34px; color: #ffd84a; }
 .key { display: inline-block; min-width: 18px; padding: 0 4px; margin-right: 6px; background: #333; border: 1px solid #000; font-size: 12px; text-align: center; }
 
 /* ============ Меню ============ */
-#menu, #pause, #shop, #end, #fatal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 10; }
+#menu, #pause, #shop, #chest, #end, #fatal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 10; }
 #menu { background: linear-gradient(rgba(0,0,0,0.15), rgba(0,0,0,0.45)); }
 #menu .sub { color: #bbb; margin-bottom: 16px; font-size: 14px; }
 #menu label { display: block; margin-bottom: 12px; }
@@ -79,6 +79,17 @@ details p { margin: 6px 0; }
 #shopList .cost { margin-left: auto; color: #ffe27a; font-size: 14px; }
 #shopMsg { min-height: 22px; color: #ffcf6a; margin-bottom: 8px; }
 #end, #fatal { background: rgba(0,0,0,0.55); text-align: center; }
+#chest { background: rgba(0,0,0,0.4); }
+.chestHelp { color: #ccc; font-size: 14px; margin: 4px 0 10px; }
+#chestList { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 10px; }
+.crow { display: grid; grid-template-columns: 90px 1fr 90px; gap: 8px; align-items: center; margin-bottom: 6px; }
+.crow button { padding: 6px 4px; }
+.chead { color: #aaa; font-size: 13px; }
+.chestAll { display: flex; gap: 8px; justify-content: space-between; margin-bottom: 10px; }
+.chestAll button { flex: 1; }
+.chead span:last-child { text-align: right; }
+.cname { display: flex; align-items: center; gap: 6px; justify-content: center; }
+.cname img { width: 20px; height: 20px; image-rendering: pixelated; }
 #end h2 { font-size: 44px; }
 #againWait { color: #bbb; }
 

@@ -236,28 +236,29 @@ function itemFromCode(code) {
 }
 
 // ---------- Своя рука с предметом (вид от первого лица) ----------
-// Устройство: «плечо» (за правым нижним краем экрана) → рука тянется к центру →
-// в кулаке предмет. Удар = рука по дуге от плеча к прицелу + кисть рубит вниз.
+const HAND_Y = -0.37; // высота руки в кадре (меньше — ниже)
+
 class HeldItem {
   constructor(camera) {
-    this.shoulder = new THREE.Group();
-    this.shoulder.scale.setScalar(0.75);
-    camera.add(this.shoulder);
-    this.arm = new THREE.Group();                 // начало координат руки — кулак, рука идёт назад (+z) к плечу
-    this.arm.position.set(-0.29, 0.43, -0.49);
-    this.arm.rotation.set(0.7, 0.42, 0);
-    this.shoulder.add(this.arm);
+    this.root = new THREE.Group();
+    this.root.scale.setScalar(0.75);
+    camera.add(this.root);
+    // рука: кулак (кожа) + рукав цвета команды. Тянется из правого нижнего угла к центру.
+    this.arm = new THREE.Group();
+    this.root.add(this.arm);
     this.fist = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.36), new THREE.MeshBasicMaterial({ color: 0xd9a77f }));
     this.fist.position.z = 0.18;
     this.sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.23, 0.5), new THREE.MeshBasicMaterial({ color: 0x888888 }));
     this.sleeve.position.z = 0.6;
     this.arm.add(this.fist, this.sleeve);
-    this.wrist = new THREE.Group();               // кисть — ею рубим
-    this.wrist.position.set(0, 0.1, 0.02);
-    this.arm.add(this.wrist);
+    this.arm.rotation.set(0.35, 0.32, 0);
+    // предмет держим в кулаке
+    this.slot = new THREE.Group();
+    this.slot.position.set(0, 0.12, 0.02);
+    this.arm.add(this.slot);
     this.current = null;
     this.key = null;
-    this.swingT = 1;     // 0..1 — фаза взмаха (1 = покой)
+    this.swingT = 1;     // 0..1 — фаза взмаха
     this.bob = 0;
   }
 
@@ -267,30 +268,23 @@ class HeldItem {
     const key = JSON.stringify(what);
     if (key === this.key) return;
     this.key = key;
-    if (this.current) this.wrist.remove(this.current);
+    if (this.current) this.slot.remove(this.current);
     this.current = ItemMeshes.build(what);
-    if (what && what.kind === 'sword') this.current.rotation.set(-1.0, -0.15, 0.2); // клинок вверх-вперёд
-    if (what && what.kind === 'block') this.current.rotation.set(-0.45, 0.55, 0);
-    if (what && what.kind === 'apple') this.current.rotation.set(-0.45, 0.3, 0);
-    this.wrist.add(this.current);
+    if (what && what.kind === 'sword') this.current.rotation.set(-0.6, 0, 0.15);
+    if (what && what.kind === 'block') this.current.rotation.set(0, 0.6, 0);
+    this.slot.add(this.current);
   }
 
-  setVisible(v) { this.shoulder.visible = v; }
+  setVisible(v) { this.root.visible = v; }
 
-  swing() { if (this.swingT > 0.6) this.swingT = 0; }
+  swing() { this.swingT = 0; }
 
   update(dt, moveSpeed) {
-    this.swingT = Math.min(1, this.swingT + dt / 0.28);   // взмах длится 0.28 с
+    this.swingT = Math.min(1, this.swingT + dt * 4);
     this.bob += dt * moveSpeed * 2.2;
-    const p = this.swingT;
-    const fast = p < 1 ? Math.sin(Math.sqrt(p) * Math.PI) : 0;  // быстро вперёд, плавно назад
-    const arc = p < 1 ? Math.sin(p * Math.PI) : 0;
-    const lift = p < 1 ? Math.sin(Math.sqrt(p) * Math.PI * 2) : 0; // сначала замах вверх, потом вниз
-    const bobY = Math.abs(Math.sin(this.bob)) * 0.03, bobX = Math.sin(this.bob) * 0.02;
-    // плечо: дуга к прицелу и чуть вперёд
-    this.shoulder.position.set(0.62 + bobX - fast * 0.12, -0.62 + bobY + lift * 0.05, -0.35 - arc * 0.1);
-    this.shoulder.rotation.set(lift * 0.22, fast * 0.6, fast * 0.15);
-    // кисть рубит: клинок наклоняется вперёд-вниз
-    this.wrist.rotation.set(-fast * 1.1, 0, -fast * 0.3);
+    const s = Math.sin(this.swingT * Math.PI);
+    const bobY = Math.abs(Math.sin(this.bob)) * 0.035, bobX = Math.sin(this.bob) * 0.02;
+    this.root.position.set(0.4 + bobX - s * 0.2, HAND_Y + bobY + s * 0.05, -0.72 - s * 0.1);
+    this.root.rotation.set(-s * 0.7, s * 0.4, 0);
   }
 }

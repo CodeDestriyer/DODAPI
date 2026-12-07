@@ -132,10 +132,7 @@ class Avatar {
     this.legR.rotation.x = -Math.sin(this.walk) * amp;
     this.armL.rotation.x = -Math.sin(this.walk) * amp;
     this.swingT = Math.min(1, this.swingT + dt * 4);
-    // удар: рука взлетает вперёд-вверх и рубит наискосок к центру
-    const sw = this.swingT < 1 ? Math.sin(Math.sqrt(this.swingT) * Math.PI) : 0;
-    this.armR.rotation.x = Math.sin(this.walk) * amp * (1 - sw) - sw * 1.7;
-    this.armR.rotation.z = sw * 0.45;
+    this.armR.rotation.x = Math.sin(this.walk) * amp - Math.sin(this.swingT * Math.PI) * 1.6;
     this.body.position.y = this.sneak ? 1.02 : 1.1;
     this.body.rotation.x = this.sneak ? 0.35 : 0;
 
@@ -165,4 +162,65 @@ class Avatar {
   }
 
   dispose() { this.scene.remove(this.root); }
+}
+
+// ============================================================
+// ТОРГОВЕЦ — человечек-лавка на каждой базе (ПКМ по нему — магазин)
+// Длинный халат, шляпа, руки сложены на груди. Поворачивается к игроку.
+// ============================================================
+class Trader {
+  constructor(scene, pos, team) {
+    this.pos = new THREE.Vector3(pos.x, pos.y, pos.z);
+    this.root = new THREE.Group();
+    this.root.position.copy(this.pos);
+    const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
+    const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); this.root.add(m); return m; };
+    const robe = 0x2f5d3a, trim = TEAMS[team].color;
+    box(0.56, 1.2, 0.34, robe, 0, 0.6, 0);            // халат до земли
+    box(0.58, 0.08, 0.36, 0xc9a227, 0, 0.82, 0);      // пояс
+    box(0.12, 0.12, 0.04, 0xf2d04a, 0, 0.82, -0.19);  // пряжка-монета
+    box(0.5, 0.36, 0.3, robe, 0, 1.38, 0);            // плечи
+    box(0.62, 0.18, 0.2, robe, 0, 1.3, -0.2);         // руки сложены на груди
+    box(0.12, 0.14, 0.14, 0xe0b48a, -0.24, 1.3, -0.3);// кисти
+    box(0.12, 0.14, 0.14, 0xe0b48a, 0.24, 1.3, -0.3);
+    box(0.58, 0.06, 0.36, trim, 0, 1.2, 0);           // полоска цвета команды
+    this.head = new THREE.Group();
+    this.head.position.y = 1.56;
+    this.root.add(this.head);
+    const hb = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); this.head.add(m); };
+    hb(0.44, 0.44, 0.44, 0xe0b48a, 0, 0.22, 0);       // голова
+    hb(0.08, 0.06, 0.02, 0x222222, -0.1, 0.26, -0.225); // глаза
+    hb(0.08, 0.06, 0.02, 0x222222, 0.1, 0.26, -0.225);
+    hb(0.3, 0.12, 0.04, 0x8a6a4a, 0, 0.08, -0.23);    // усы-борода
+    hb(0.7, 0.05, 0.7, 0x6b4423, 0, 0.46, 0);         // поля шляпы
+    hb(0.42, 0.22, 0.42, 0x6b4423, 0, 0.58, 0);       // тулья
+    hb(0.44, 0.05, 0.44, 0xc9a227, 0, 0.5, 0);        // лента на шляпе
+    const tag = Avatar.prototype.makeNameTag('Торговец', '#ffd84a');
+    tag.position.y = 2.45;
+    this.root.add(tag);
+    this.t = Math.random() * 10;
+    scene.add(this.root);
+  }
+
+  // смотрит на игрока, если тот близко, и слегка «дышит»
+  update(dt, playerPos) {
+    this.t += dt;
+    const dx = playerPos.x - this.pos.x, dz = playerPos.z - this.pos.z;
+    if (dx * dx + dz * dz < 100) {
+      const want = Math.atan2(-dx, -dz);
+      let d = want - this.root.rotation.y;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.root.rotation.y += d * Math.min(1, dt * 4);
+    }
+    this.head.position.y = 1.56 + Math.sin(this.t * 2) * 0.01;
+  }
+
+  rayHit(origin, dir, maxDist) {
+    const p = this.pos, hw = 0.35;
+    const hit = new THREE.Ray(origin, dir).intersectBox(
+      new THREE.Box3(new THREE.Vector3(p.x - hw, p.y, p.z - hw), new THREE.Vector3(p.x + hw, p.y + 2.2, p.z + hw)), new THREE.Vector3());
+    if (!hit) return null;
+    const d = hit.distanceTo(origin);
+    return d <= maxDist ? d : null;
+  }
 }
