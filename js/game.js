@@ -52,13 +52,14 @@ const Game = {
     App.scene.add(this.highlight);
     // «призрак» — полупрозрачный блок там, куда встанет новый блок
     this.ghost = new THREE.Mesh(new THREE.BoxGeometry(1.002, 1.002, 1.002),
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.45, depthWrite: false }));
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: GHOST_OPACITY[0], depthWrite: false }));
     this.ghost.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
       new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 })));
     this.ghost.visible = false;
     this.ghostType = -1;
     App.scene.add(this.ghost);
     this.placeCd = 0;
+    this.fill = null;   // {key, t} — какой призрак сейчас «проявляем» и сколько секунд держим кнопку
     this.resetRound();
     this.phase = 'solo'; // пока ждём соперника — можно собрать монетки и потренироваться
     UI.hud();
@@ -210,18 +211,34 @@ const Game = {
         else { place = this.findBridgeCell(eye, dir); assist = !!place; } // смотрим в пустоту
       }
     }
-    if (place) this.showGhost(place, held.type);
+    // под клеткой пусто — это блок «в воздух» (мост, блок под собой): его надо проявлять, держа кнопку
+    const inAir = place && !W.solid(place.x, place.y - 1, place.z);
+    if (inAir) this.showGhost(place, held.type);
     if (hit && !assist) { this.highlight.visible = true; this.highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5); }
 
     // ЛКМ (и ПКМ) по торговцу или сундуку — открыть их
     if ((Input.mouseLeftPressed || Input.mouseRightPressed) && enemyDist === null && this.useStation(trader, hit)) return;
 
-    // поставить блок: ПКМ (зажал — ставит дальше сам), а в пустоту — ещё и ЛКМ
-    const wantPlace = Input.mouseRightPressed || (Input.mouseRight && this.placeCd <= 0) ||
-      (assist && (Input.mouseLeftPressed || (Input.mouseLeft && this.placeCd <= 0)));
-    if (place && wantPlace) {
-      if (this.placeAt(place.x, place.y, place.z, HOTBAR[this.slot])) this.placeCd = PLACE_REPEAT;
-      if (assist) return; // клик ушёл на постройку — не машем мечом в пустоту
+    if (inAir) {
+      // держим ПКМ (или ЛКМ по призраку в пустоте) — призрак наливается цветом и становится блоком
+      const holding = Input.mouseRight || (assist && Input.mouseLeft);
+      const key = place.x + ',' + place.y + ',' + place.z;
+      if (holding) {
+        if (!this.fill || this.fill.key !== key) this.fill = { key, t: 0 };
+        this.fill.t += dt;
+        const f = Math.min(1, this.fill.t / VOID_PLACE_TIME);
+        this.ghost.material.opacity = GHOST_OPACITY[0] + (GHOST_OPACITY[1] - GHOST_OPACITY[0]) * f;
+        UI.setBreak(f);
+        if (f >= 1) { this.placeAt(place.x, place.y, place.z, HOTBAR[this.slot]); this.fill = null; }
+        this.breaking = null;
+        return; // кнопка занята стройкой — не бьём и не ломаем
+      }
+      this.fill = null;
+    } else {
+      this.fill = null;
+      // блок на опору — сразу по ПКМ (зажал — ставит дальше сам)
+      if (place && (Input.mouseRightPressed || (Input.mouseRight && this.placeCd <= 0)))
+        if (this.placeAt(place.x, place.y, place.z, HOTBAR[this.slot])) this.placeCd = PLACE_REPEAT;
     }
 
     // ЛКМ — удар
@@ -291,6 +308,7 @@ const Game = {
       this.ghost.material.needsUpdate = true;
     }
     this.ghost.position.set(c.x + 0.5, c.y + 0.5, c.z + 0.5);
+    this.ghost.material.opacity = GHOST_OPACITY[0];
     this.ghost.visible = true;
   },
 
