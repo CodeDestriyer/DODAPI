@@ -7,6 +7,7 @@ const Input = {
   keys: new Set(),
   mouseLeft: false,
   mouseLeftPressed: false,  // нажали в этом кадре
+  mouseRight: false,
   mouseRightPressed: false,
   locked: false,            // мышь «захвачена» игрой
   dx: 0, dy: 0,             // движение мыши за кадр
@@ -17,13 +18,13 @@ const Input = {
       this.keys.add(e.code);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
-    addEventListener('blur', () => { this.keys.clear(); this.mouseLeft = false; });
+    addEventListener('blur', () => { this.keys.clear(); this.mouseLeft = this.mouseRight = false; });
     canvas.addEventListener('mousedown', (e) => {
       if (!this.locked) return;
       if (e.button === 0) { this.mouseLeft = true; this.mouseLeftPressed = true; }
-      if (e.button === 2) this.mouseRightPressed = true;
+      if (e.button === 2) { this.mouseRight = true; this.mouseRightPressed = true; }
     });
-    addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseLeft = false; });
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseLeft = false; if (e.button === 2) this.mouseRight = false; });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('mousemove', (e) => {
       if (!this.locked) return;
@@ -31,7 +32,7 @@ const Input = {
     });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas;
-      if (!this.locked) { this.mouseLeft = false; this.keys.clear(); }
+      if (!this.locked) { this.mouseLeft = this.mouseRight = false; this.keys.clear(); }
     });
   },
   down(code) { return this.keys.has(code); },

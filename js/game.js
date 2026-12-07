@@ -50,6 +50,15 @@ const Game = {
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
       new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6 }));
     App.scene.add(this.highlight);
+    // «призрак» — полупрозрачный блок там, куда встанет новый блок
+    this.ghost = new THREE.Mesh(new THREE.BoxGeometry(1.002, 1.002, 1.002),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.45, depthWrite: false }));
+    this.ghost.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 })));
+    this.ghost.visible = false;
+    this.ghostType = -1;
+    App.scene.add(this.ghost);
+    this.placeCd = 0;
     this.resetRound();
     this.phase = 'solo'; // пока ждём соперника — можно собрать монетки и потренироваться
     UI.hud();
@@ -165,6 +174,8 @@ const Game = {
   interact(dt) {
     const P = App.player, W = App.world;
     this.highlight.visible = false;
+    this.ghost.visible = false;
+    this.placeCd = Math.max(0, this.placeCd - dt);
     const held = this.heldItem();
     P.hand.show(held);
     P.hand.setVisible(this.alive);
@@ -181,10 +192,37 @@ const Game = {
       if (d !== null && d < traderDist && (!hit || d < hit.dist)) { trader = i; traderDist = d; }
     });
 
-    if (hit) { this.highlight.visible = true; this.highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5); }
+    // куда встанет блок: к блоку под прицелом, а если прицел смотрит в пустоту —
+    // в ближайшую пустую клетку рядом с блоками (мост вперёд, блок под собой)
+    let place = null, assist = false;
+    if (held && held.kind === 'block' && enemyDist === null && trader < 0) {
+      const footY = Math.floor(P.pos.y + 0.01);
+      let fromHit = null;
+      if (hit) {
+        const c = { x: hit.x + hit.nx, y: hit.y + hit.ny, z: hit.z + hit.nz };
+        if (this.canPlaceAt(c.x, c.y, c.z)) fromHit = c;
+      }
+      if (fromHit && fromHit.y < footY) place = fromHit;              // к боку блока ниже ног — обычный мост
+      else {
+        const ahead = this.findBridgeAhead(dir);                       // смотрим вниз у края — продолжение моста
+        if (ahead) { place = ahead; assist = true; }
+        else if (fromHit) place = fromHit;                             // обычная стройка
+        else { place = this.findBridgeCell(eye, dir); assist = !!place; } // смотрим в пустоту
+      }
+    }
+    if (place) this.showGhost(place, held.type);
+    if (hit && !assist) { this.highlight.visible = true; this.highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5); }
 
     // ЛКМ (и ПКМ) по торговцу или сундуку — открыть их
     if ((Input.mouseLeftPressed || Input.mouseRightPressed) && enemyDist === null && this.useStation(trader, hit)) return;
+
+    // поставить блок: ПКМ (зажал — ставит дальше сам), а в пустоту — ещё и ЛКМ
+    const wantPlace = Input.mouseRightPressed || (Input.mouseRight && this.placeCd <= 0) ||
+      (assist && (Input.mouseLeftPressed || (Input.mouseLeft && this.placeCd <= 0)));
+    if (place && wantPlace) {
+      if (this.placeAt(place.x, place.y, place.z, HOTBAR[this.slot])) this.placeCd = PLACE_REPEAT;
+      if (assist) return; // клик ушёл на постройку — не машем мечом в пустоту
+    }
 
     // ЛКМ — удар
     if (Input.mouseLeftPressed) {
@@ -204,12 +242,56 @@ const Game = {
       if (this.breaking.t >= need) { this.breakBlock(hit.x, hit.y, hit.z); this.breaking = null; UI.setBreak(0); }
     } else { this.breaking = null; UI.setBreak(0); }
 
-    // ПКМ — поставить блок / съесть яблоко
-    if (Input.mouseRightPressed) {
-      const item = HOTBAR[this.slot];
-      if (item === 'apple') this.eatApple();
-      else if (item !== 'sword' && hit) this.placeBlock(hit, item);
+    // ПКМ — съесть яблоко
+    if (Input.mouseRightPressed && HOTBAR[this.slot] === 'apple') this.eatApple();
+  },
+
+  // Есть ли у клетки сосед-блок (ставить можно только «прилепив» к другому блоку)
+  touchesBlock(x, y, z) {
+    const W = App.world;
+    return W.solid(x + 1, y, z) || W.solid(x - 1, y, z) || W.solid(x, y + 1, z) ||
+           W.solid(x, y - 1, z) || W.solid(x, y, z + 1) || W.solid(x, y, z - 1);
+  },
+
+  // Мост вперёд: если смотрим вниз, ищем пустую клетку на уровне под ногами
+  // по направлению взгляда (или прямо под собой, если смотрим строго вниз)
+  findBridgeAhead(dir) {
+    if (dir.y > -0.35) return null;
+    const p = App.player.pos, y = Math.floor(p.y + 0.01) - 1;
+    const len = Math.hypot(dir.x, dir.z);
+    const hx = len > 0.05 ? dir.x / len : 0, hz = len > 0.05 ? dir.z / len : 0;
+    for (let k = 0; k <= 2.5; k += 0.1) {
+      const x = Math.floor(p.x + hx * k), z = Math.floor(p.z + hz * k);
+      if (this.canPlaceAt(x, y, z) && this.touchesBlock(x, y, z)) return { x, y, z };
     }
+    return null;
+  },
+
+  // Ищем клетку для моста: идём по лучу взгляда и берём пустую клетку, у которой есть сосед-блок.
+  // Сначала — клетки ниже уровня ног (это и есть мост / блок под собой), иначе любую подходящую.
+  findBridgeCell(eye, dir) {
+    const footY = Math.floor(App.player.pos.y + 0.01);
+    let first = null, seen = '';
+    for (let t = 0.3; t <= PLAYER.reach; t += 0.05) {
+      const x = Math.floor(eye.x + dir.x * t), y = Math.floor(eye.y + dir.y * t), z = Math.floor(eye.z + dir.z * t);
+      const key = x + ',' + y + ',' + z;
+      if (key === seen) continue;
+      seen = key;
+      if (!this.canPlaceAt(x, y, z) || !this.touchesBlock(x, y, z)) continue;
+      if (y < footY) return { x, y, z };
+      if (!first) first = { x, y, z };
+    }
+    return first;
+  },
+
+  showGhost(c, type) {
+    if (this.ghostType !== type) {
+      this.ghostType = type;
+      this.ghost.material.map = ItemMeshes.tileMaterial(BLOCKS[type].tiles[1]).map;
+      this.ghost.material.needsUpdate = true;
+    }
+    this.ghost.position.set(c.x + 0.5, c.y + 0.5, c.z + 0.5);
+    this.ghost.visible = true;
   },
 
   // Клик по торговцу (магазин) или сундуку (хранилище). true — клик «потрачен» на них
@@ -269,28 +351,35 @@ const Game = {
     UI.hud();
   },
 
-  placeBlock(hit, item) {
-    if (this.inv[item] <= 0) return;
-    const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
+  // Можно ли поставить блок в клетку (x,y,z)?
+  canPlaceAt(x, y, z) {
     const W = App.world, P = App.player;
-    if (!W.inside(x, y, z) || W.get(x, y, z) !== B.AIR) return;
-    if (y >= BUILD_LIMIT) { UI.feed('Выше строить нельзя'); return; }
+    if (!W.inside(x, y, z) || W.get(x, y, z) !== B.AIR || y >= BUILD_LIMIT) return false;
     // нельзя поставить блок внутрь себя или соперника
     const hw = PLAYER.width / 2;
     if (x + 1 > P.pos.x - hw && x < P.pos.x + hw && z + 1 > P.pos.z - hw && z < P.pos.z + hw &&
-        y + 1 > P.pos.y && y < P.pos.y + PLAYER.height) return;
-    if (this.remote && this.remoteAlive && this.remote.occupies(x, y, z)) return;
-    for (const s of MAP.shops) if (Math.floor(s.x) === x && Math.floor(s.z) === z && y >= s.y && y < s.y + 2) return; // в торговца нельзя
+        y + 1 > P.pos.y && y < P.pos.y + PLAYER.height) return false;
+    if (this.remote && this.remoteAlive && this.remote.occupies(x, y, z)) return false;
+    for (const s of MAP.shops) if (Math.floor(s.x) === x && Math.floor(s.z) === z && y >= s.y && y < s.y + 2) return false; // в торговца нельзя
     // нельзя закрывать генераторы
-    for (const g of this.gens) if (g.x === x && g.z === z && (y === g.y || y === g.y + 1)) return;
+    for (const g of this.gens) if (g.x === x && g.z === z && (y === g.y || y === g.y + 1)) return false;
+    return true;
+  },
 
+  // Поставить блок из ячейки item ('wool' / 'planks' / 'hard'). true — поставили
+  placeAt(x, y, z, item) {
+    if (!(this.inv[item] > 0) || !this.canPlaceAt(x, y, z)) return false;
     const type = this.blockOf(item);
-    W.set(x, y, z, type, true);
+    App.world.set(x, y, z, type, true);
     this.inv[item]--;
-    P.hand.swing();
+    App.player.hand.swing();
     Net.send({ t: 'block', x, y, z, b: type });
     UI.hud();
+    return true;
   },
+
+  // старый способ: поставить к грани блока, в который попал луч
+  placeBlock(hit, item) { return this.placeAt(hit.x + hit.nx, hit.y + hit.ny, hit.z + hit.nz, item); },
 
   eatApple() {
     if (this.inv.apple <= 0 || this.hp >= PLAYER.maxHp) return;
