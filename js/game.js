@@ -40,6 +40,7 @@ const Game = {
   init(name, team) {
     this.myName = name;
     this.myTeam = team;
+    App.player.hand.setTeam(team);
     this.makeGenVisuals();
     this.highlight = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
@@ -142,7 +143,7 @@ const Game = {
     if (this.sendT <= 0 && Net.peers.size) {
       this.sendT = 1 / NET_SEND_RATE;
       const r = (v) => Math.round(v * 100) / 100;
-      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking });
+      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, held: itemCode(this.heldItem()) });
     }
     if (Net.isHost && this.gensChanged && (this.gensSendT -= dt) <= 0) {
       this.gensSendT = 0.25; this.gensChanged = false;
@@ -159,7 +160,8 @@ const Game = {
     const P = App.player, W = App.world;
     this.highlight.visible = false;
     const held = this.heldItem();
-    P.hand.show(this.alive ? held : null);
+    P.hand.show(held);
+    P.hand.setVisible(this.alive);
     if (!this.canAct()) { this.breaking = null; UI.setBreak(0); return; }
 
     const eye = P.eyePos(), dir = P.lookDir();

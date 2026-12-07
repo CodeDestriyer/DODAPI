@@ -14,20 +14,34 @@ class Avatar {
     const box = (w, h, d, c) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
     const shirt = TEAMS[team].color;
 
-    // ноги и руки крепим за «плечо/бедро», чтобы ими махать
-    const limb = (x, y, w, h, color) => {
+    // ноги и руки крепим за «плечо/бедро», чтобы ими махать.
+    // Рука = рукав цвета команды + кисть цвета кожи (так руки видно на фоне тела)
+    const limb = (x, y, w, h, color, skinPart) => {
       const pivot = new THREE.Group();
       pivot.position.set(x, y, 0);
-      const m = box(w, h, w, color);
-      m.position.y = -h / 2;
+      const top = h * (1 - skinPart);
+      const m = box(w, top, w, color);
+      m.position.y = -top / 2;
       pivot.add(m);
+      if (skinPart) {
+        const hand = box(w * 0.92, h * skinPart, w * 0.92, 0xe0b48a);
+        hand.position.y = -top - (h * skinPart) / 2;
+        pivot.add(hand);
+      }
       this.root.add(pivot);
       return pivot;
     };
-    this.legL = limb(-0.13, 0.75, 0.24, 0.75, 0x3b3b55);
-    this.legR = limb(0.13, 0.75, 0.24, 0.75, 0x3b3b55);
-    this.armL = limb(-0.37, 1.45, 0.22, 0.7, shirt);
-    this.armR = limb(0.37, 1.45, 0.22, 0.7, shirt);
+    const sleeve = new THREE.Color(shirt).multiplyScalar(0.75).getHex(); // рукав чуть темнее тела
+    this.legL = limb(-0.13, 0.75, 0.24, 0.75, 0x3b3b55, 0);
+    this.legR = limb(0.13, 0.75, 0.24, 0.75, 0x3b3b55, 0);
+    this.armL = limb(-0.38, 1.45, 0.22, 0.72, sleeve, 0.45);
+    this.armR = limb(0.38, 1.45, 0.22, 0.72, sleeve, 0.45);
+    // предмет в правой руке
+    this.heldSlot = new THREE.Group();
+    this.heldSlot.position.set(0, -0.66, -0.08);
+    this.heldSlot.scale.setScalar(0.75);
+    this.armR.add(this.heldSlot);
+    this.heldCode = null;
 
     this.body = box(0.5, 0.7, 0.26, shirt);
     this.body.position.y = 1.1;
@@ -81,7 +95,18 @@ class Avatar {
     this.targetYaw = st.yaw;
     this.head.rotation.x = st.pitch * 0.8;
     this.sneak = st.sneak;
+    this.setHeld(st.held || '');
     if (this.lastPos.lengthSq() === 0) { this.root.position.copy(this.target); this.lastPos.copy(this.target); }
+  }
+
+  setHeld(code) {
+    if (code === this.heldCode) return;
+    this.heldCode = code;
+    this.heldSlot.clear();
+    const what = itemFromCode(code);
+    const m = ItemMeshes.build(what);
+    if (what && what.kind === 'sword') m.rotation.x = -Math.PI / 2; // клинок вперёд
+    this.heldSlot.add(m);
   }
 
   swing() { this.swingT = 0; }

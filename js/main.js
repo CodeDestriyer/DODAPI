@@ -109,6 +109,12 @@ function setupMenu() {
   $('shopClose').onclick = () => UI.closeShop();
 }
 
+// Ctrl — присед, а Ctrl+W браузер всегда закрывает вкладку, и запретить это нельзя.
+// Поэтому во время игры браузер сначала спросит «Покинуть сайт?» — можно нажать «Остаться».
+addEventListener('beforeunload', (e) => {
+  if (App.started && $('fatal').hidden) { e.preventDefault(); e.returnValue = ''; }
+});
+
 function startGame(name, team) {
   $('menu').hidden = true;
   $('hud').hidden = false;

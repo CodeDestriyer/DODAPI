@@ -13,7 +13,9 @@ const Input = {
 
   init(canvas) {
     addEventListener('keydown', (e) => {
-      if (e.code === 'Tab') e.preventDefault();
+      // Ctrl — присед. Не даём браузеру сделать закладку (Ctrl+D), сохранить страницу (Ctrl+S) и т.п.
+      // Ctrl+W браузер запретить не даёт — от него защищает вопрос «Покинуть сайт?» (main.js)
+      if (e.code === 'Tab' || (this.locked && (e.ctrlKey || e.code === 'Space'))) e.preventDefault();
       this.keys.add(e.code);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -48,6 +50,7 @@ class LocalPlayer {
     this.yaw = 0; this.pitch = 0;
     this.onGround = false;
     this.sneaking = false;
+    this.sprinting = false;
     this.frozen = false;   // во время отсчёта и после смерти
     this.hand = new HeldItem(camera);
   }
@@ -118,11 +121,13 @@ class LocalPlayer {
         if (Input.down('KeyA')) fx -= 1;
         if (Input.down('KeyD')) fx += 1;
       }
-      this.sneaking = Input.locked && (Input.down('ShiftLeft') || Input.down('ShiftRight'));
+      // Ctrl — присесть, Shift — бежать (бежим только вперёд и не приседая)
+      this.sneaking = Input.locked && (Input.down('ControlLeft') || Input.down('ControlRight'));
+      this.sprinting = Input.locked && !this.sneaking && fz < 0 && (Input.down('ShiftLeft') || Input.down('ShiftRight'));
       const len = Math.hypot(fx, fz) || 1;
       fx /= len; fz /= len;
       const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
-      const speed = this.sneaking ? PLAYER.sneak : PLAYER.walk;
+      const speed = this.sneaking ? PLAYER.sneak : this.sprinting ? PLAYER.sprint : PLAYER.walk;
       const wx = (fx * cos + fz * sin) * speed;
       const wz = (-fx * sin + fz * cos) * speed;
       // на земле слушаемся сразу, в воздухе — слабо (поэтому отбрасывание после удара работает)
@@ -151,6 +156,12 @@ class LocalPlayer {
     const eye = this.sneaking ? PLAYER.eyeSneak : PLAYER.eye;
     this.camera.position.set(this.pos.x, this.pos.y + eye, this.pos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    if (this.frozen) this.sprinting = false;
+    const fov = this.sprinting ? PLAYER.fovSprint : PLAYER.fov;
+    if (Math.abs(this.camera.fov - fov) > 0.05) {
+      this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 8);
+      this.camera.updateProjectionMatrix();
+    }
     this.hand.update(dt, Math.hypot(this.vel.x, this.vel.z) * (this.onGround ? 1 : 0));
   }
 
@@ -158,20 +169,10 @@ class LocalPlayer {
   lookDir() { return new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion); }
 }
 
-// ---------- Предмет в руке (вид от первого лица) ----------
-class HeldItem {
-  constructor(camera) {
-    this.root = new THREE.Group();
-    this.root.position.set(0.56, -0.5, -0.95);
-    this.root.scale.setScalar(0.62);
-    camera.add(this.root);
-    this.current = null;
-    this.key = '';
-    this.swingT = 1;     // 0..1 — фаза взмаха
-    this.bob = 0;
-    this.tileMats = {};
-  }
 
+// ---------- 3D-модели предметов (общие для своей руки и для соперника) ----------
+const ItemMeshes = {
+  tileMats: {},
   tileMaterial(tileName) {
     if (!this.tileMats[tileName]) {
       const c = document.createElement('canvas');
@@ -183,40 +184,87 @@ class HeldItem {
       this.tileMats[tileName] = new THREE.MeshBasicMaterial({ map: tex });
     }
     return this.tileMats[tileName];
+  },
+  // what: {kind:'sword', tier} | {kind:'block', type} | {kind:'apple'} | null
+  build(what) {
+    const g = new THREE.Group();
+    if (!what) return g;
+    const basic = (c) => new THREE.MeshBasicMaterial({ color: c });
+    if (what.kind === 'block') {
+      const def = BLOCKS[what.type];
+      const mats = [1, 1, 0, 2, 1, 1].map((s) => this.tileMaterial(def.tiles[s]));
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), mats));
+    } else if (what.kind === 'sword') {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 0.04), basic(SWORDS[what.tier].color));
+      blade.position.y = 0.36;
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.04), basic(SWORDS[what.tier].color));
+      tip.position.y = 0.7;
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.07), basic(0x5a3b1e));
+      guard.position.y = 0.04;
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06), basic(0x6b4423));
+      handle.position.y = -0.08;
+      g.add(blade, tip, guard, handle);
+    } else if (what.kind === 'apple') {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), basic(0xd43030));
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.05), basic(0x3a8a2a));
+      leaf.position.y = 0.16;
+      g.add(m, leaf);
+    }
+    return g;
+  },
+};
+
+// Короткая запись предмета для сети: 's1' меч, 'b4' блок, 'a' яблоко, '' пусто
+function itemCode(what) {
+  if (!what) return '';
+  return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : 'a';
+}
+function itemFromCode(code) {
+  if (!code) return null;
+  if (code[0] === 's') return { kind: 'sword', tier: +code.slice(1) };
+  if (code[0] === 'b') return { kind: 'block', type: +code.slice(1) };
+  return { kind: 'apple' };
+}
+
+// ---------- Своя рука с предметом (вид от первого лица) ----------
+class HeldItem {
+  constructor(camera) {
+    this.root = new THREE.Group();
+    this.root.scale.setScalar(0.75);
+    camera.add(this.root);
+    // рука: кулак (кожа) + рукав цвета команды. Тянется из правого нижнего угла к центру.
+    this.arm = new THREE.Group();
+    this.root.add(this.arm);
+    this.fist = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.36), new THREE.MeshBasicMaterial({ color: 0xd9a77f }));
+    this.fist.position.z = 0.18;
+    this.sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.23, 0.5), new THREE.MeshBasicMaterial({ color: 0x888888 }));
+    this.sleeve.position.z = 0.6;
+    this.arm.add(this.fist, this.sleeve);
+    this.arm.rotation.set(0.35, 0.32, 0);
+    // предмет держим в кулаке
+    this.slot = new THREE.Group();
+    this.slot.position.set(0, 0.12, 0.02);
+    this.arm.add(this.slot);
+    this.current = null;
+    this.key = null;
+    this.swingT = 1;     // 0..1 — фаза взмаха
+    this.bob = 0;
   }
 
-  // what: {kind:'sword', tier} | {kind:'block', type} | {kind:'apple'} | null
+  setTeam(team) { this.sleeve.material.color.setHex(TEAMS[team].color); }
+
   show(what) {
     const key = JSON.stringify(what);
     if (key === this.key) return;
     this.key = key;
-    if (this.current) this.root.remove(this.current);
-    this.current = null;
-    if (!what) return;
-    const g = new THREE.Group();
-    if (what.kind === 'block') {
-      const def = BLOCKS[what.type];
-      const mats = [1, 1, 0, 2, 1, 1].map((s) => this.tileMaterial(def.tiles[s]));
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), mats);
-      m.rotation.set(0.2, 0.7, 0);
-      g.add(m);
-    } else if (what.kind === 'sword') {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.03), new THREE.MeshBasicMaterial({ color: SWORDS[what.tier].color }));
-      blade.position.y = 0.28;
-      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.04, 0.05), new THREE.MeshBasicMaterial({ color: 0x5a3b1e }));
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.05), new THREE.MeshBasicMaterial({ color: 0x6b4423 }));
-      handle.position.y = -0.09;
-      g.add(blade, guard, handle);
-      g.rotation.set(-0.5, 0.3, -0.35);
-    } else if (what.kind === 'apple') {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), new THREE.MeshBasicMaterial({ color: 0xd43030 }));
-      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.04), new THREE.MeshBasicMaterial({ color: 0x3a8a2a }));
-      leaf.position.y = 0.12;
-      g.add(m, leaf);
-    }
-    this.current = g;
-    this.root.add(g);
+    if (this.current) this.slot.remove(this.current);
+    this.current = ItemMeshes.build(what);
+    if (what && what.kind === 'sword') this.current.rotation.set(-0.6, 0, 0.15);
+    if (what && what.kind === 'block') this.current.rotation.set(0, 0.6, 0);
+    this.slot.add(this.current);
   }
+
+  setVisible(v) { this.root.visible = v; }
 
   swing() { this.swingT = 0; }
 
@@ -224,7 +272,8 @@ class HeldItem {
     this.swingT = Math.min(1, this.swingT + dt * 4);
     this.bob += dt * moveSpeed * 2.2;
     const s = Math.sin(this.swingT * Math.PI);
-    this.root.position.set(0.56 - s * 0.18, -0.5 + Math.abs(Math.sin(this.bob)) * 0.03 - s * 0.05, -0.95 - s * 0.15);
-    this.root.rotation.set(-s * 0.9, 0, 0);
+    const bobY = Math.abs(Math.sin(this.bob)) * 0.035, bobX = Math.sin(this.bob) * 0.02;
+    this.root.position.set(0.4 + bobX - s * 0.2, -0.3 + bobY + s * 0.05, -0.72 - s * 0.1);
+    this.root.rotation.set(-s * 0.7, s * 0.4, 0);
   }
 }
