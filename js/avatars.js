@@ -132,7 +132,10 @@ class Avatar {
     this.legR.rotation.x = -Math.sin(this.walk) * amp;
     this.armL.rotation.x = -Math.sin(this.walk) * amp;
     this.swingT = Math.min(1, this.swingT + dt * 4);
-    this.armR.rotation.x = Math.sin(this.walk) * amp - Math.sin(this.swingT * Math.PI) * 1.6;
+    // удар: рука взлетает вперёд-вверх и рубит наискосок к центру
+    const sw = this.swingT < 1 ? Math.sin(Math.sqrt(this.swingT) * Math.PI) : 0;
+    this.armR.rotation.x = Math.sin(this.walk) * amp * (1 - sw) - sw * 1.7;
+    this.armR.rotation.z = sw * 0.45;
     this.body.position.y = this.sneak ? 1.02 : 1.1;
     this.body.rotation.x = this.sneak ? 0.35 : 0;
 

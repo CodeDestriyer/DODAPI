@@ -16,6 +16,25 @@ const FACES = [
 const FACE_UV = [[0, 0], [1, 0], [1, 1], [0, 1]];
 const AO_LEVELS = [0.45, 0.62, 0.8, 1.0]; // затенение в углах (как в настоящих воксельных играх)
 
+function blockHeight(t) { return t === B.AIR ? 0 : (BLOCKS[t].height || 1); }
+
+// Пересечение луча с коробкой: {dist, n:[нормаль грани]} или null
+function rayBox(o, d, x0, y0, z0, x1, y1, z1) {
+  let tmin = -Infinity, tmax = Infinity, n = null;
+  const lo = [x0, y0, z0], hi = [x1, y1, z1], O = [o.x, o.y, o.z], D = [d.x, d.y, d.z];
+  for (let a = 0; a < 3; a++) {
+    if (Math.abs(D[a]) < 1e-9) { if (O[a] < lo[a] || O[a] > hi[a]) return null; continue; }
+    let t1 = (lo[a] - O[a]) / D[a], t2 = (hi[a] - O[a]) / D[a];
+    let sign = -1;
+    if (t1 > t2) { [t1, t2] = [t2, t1]; sign = 1; }
+    if (t1 > tmin) { tmin = t1; n = [0, 0, 0]; n[a] = sign; }
+    tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return null;
+  }
+  if (tmax < 0 || !n) return null;
+  return { dist: Math.max(0, tmin), n };
+}
+
 class World {
   constructor(scene, atlas) {
     this.scene = scene;
@@ -34,6 +53,8 @@ class World {
   get(x, y, z) { return this.inside(x, y, z) ? this.data[this.idx(x, y, z)] : B.AIR; }
   isPlaced(x, y, z) { return this.inside(x, y, z) && this.placed[this.idx(x, y, z)] === 1; }
   solid(x, y, z) { return this.get(x, y, z) !== B.AIR; }
+  // Полный ли это кубик? (кровать и лавка ниже — они не закрывают соседей и не дают тени)
+  full(x, y, z) { const t = this.get(x, y, z); return t !== B.AIR && blockHeight(t) === 1; }
 
   // Поставить блок. placed=true — его поставил игрок.
   set(x, y, z, type, placed = false) {
@@ -87,9 +108,12 @@ class World {
           const t = this.data[this.idx(x, y, z)];
           if (t === B.AIR) continue;
           const def = BLOCKS[t];
+          const h = blockHeight(t);
           for (const f of FACES) {
             const nx = x + f.n[0], ny = y + f.n[1], nz = z + f.n[2];
-            if (this.solid(nx, ny, nz)) continue; // грань закрыта соседом — не рисуем
+            // грань закрыта полным соседом — не рисуем (верх невысокого блока видно всегда)
+            if (this.full(nx, ny, nz) && !(f.n[1] === 1 && h < 1)) continue;
+            const isSide = f.n[1] === 0;
 
             const tile = TILE_INDEX[def.tiles[f.side]];
             const u0 = (tile + eps) / atlasW, u1 = (tile + 1 - eps) / atlasW;
@@ -101,17 +125,19 @@ class World {
 
             for (let k = 0; k < 4; k++) {
               const c = f.c[k];
-              pos.push(x + c[0], y + c[1], z + c[2]);
-              uv.push(FACE_UV[k][0] ? u1 : u0, FACE_UV[k][1] ? 1 - eps : eps);
+              pos.push(x + c[0], y + c[1] * h, z + c[2]);
+              // у невысокого блока на боках берём нижнюю часть картинки, а не сплющиваем её
+              const vTop = isSide ? h : 1;
+              uv.push(FACE_UV[k][0] ? u1 : u0, FACE_UV[k][1] ? vTop - eps : eps);
               // затенение угла: смотрим на 3 соседних блока возле этого угла
               const o = [nx, ny, nz];
               const s1 = c[t1] ? 1 : -1, s2 = c[t2] ? 1 : -1;
               const a = [...o]; a[t1] += s1;
               const b = [...o]; b[t2] += s2;
               const d = [...o]; d[t1] += s1; d[t2] += s2;
-              const side1 = this.solid(a[0], a[1], a[2]) ? 1 : 0;
-              const side2 = this.solid(b[0], b[1], b[2]) ? 1 : 0;
-              const corner = this.solid(d[0], d[1], d[2]) ? 1 : 0;
+              const side1 = this.full(a[0], a[1], a[2]) ? 1 : 0;
+              const side2 = this.full(b[0], b[1], b[2]) ? 1 : 0;
+              const corner = this.full(d[0], d[1], d[2]) ? 1 : 0;
               const level = side1 && side2 ? 0 : 3 - (side1 + side2 + corner);
               ao.push(level);
               const light = f.light * AO_LEVELS[level];
@@ -150,7 +176,12 @@ class World {
     let tMaxZ = stepZ > 0 ? (z + 1 - origin.z) * tDeltaZ : stepZ < 0 ? (origin.z - z) * tDeltaZ : Infinity;
     let nx = 0, ny = 0, nz = 0, t = 0;
     while (t <= maxDist) {
-      if (this.solid(x, y, z)) return { x, y, z, nx, ny, nz, dist: t };
+      if (this.solid(x, y, z)) {
+        const h = blockHeight(this.get(x, y, z));
+        if (h === 1) return { x, y, z, nx, ny, nz, dist: t };
+        const hit = rayBox(origin, dir, x, y, z, x + 1, y + h, z + 1); // невысокий блок: луч мог пройти над ним
+        if (hit && hit.dist <= maxDist) return { x, y, z, nx: hit.n[0], ny: hit.n[1], nz: hit.n[2], dist: hit.dist };
+      }
       if (tMaxX < tMaxY && tMaxX < tMaxZ) { x += stepX; t = tMaxX; tMaxX += tDeltaX; nx = -stepX; ny = 0; nz = 0; }
       else if (tMaxY < tMaxZ) { y += stepY; t = tMaxY; tMaxY += tDeltaY; nx = 0; ny = -stepY; nz = 0; }
       else { z += stepZ; t = tMaxZ; tMaxZ += tDeltaZ; nx = 0; ny = 0; nz = -stepZ; }

@@ -13,9 +13,7 @@ const Input = {
 
   init(canvas) {
     addEventListener('keydown', (e) => {
-      // Ctrl — присед. Не даём браузеру сделать закладку (Ctrl+D), сохранить страницу (Ctrl+S) и т.п.
-      // Ctrl+W браузер запретить не даёт — от него защищает вопрос «Покинуть сайт?» (main.js)
-      if (e.code === 'Tab' || (this.locked && (e.ctrlKey || e.code === 'Space'))) e.preventDefault();
+      if (e.code === 'Tab' || (this.locked && e.code === 'Space')) e.preventDefault();
       this.keys.add(e.code);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -61,47 +59,58 @@ class LocalPlayer {
     this.yaw = s.yaw; this.pitch = 0;
   }
 
-  // Пересекается ли тело игрока (коробка 0.6×1.8) с каким-нибудь блоком?
+  // Пересекается ли тело игрока (коробка 0.6×1.8) с блоками?
+  // Возвращает null или {top, bottom} — верх самого высокого и низ самого низкого мешающего блока
+  // (у кровати верх — на половине блока)
   collides(px, py, pz) {
-    const hw = PLAYER.width / 2;
-    const x0 = Math.floor(px - hw), x1 = Math.floor(px + hw);
-    const y0 = Math.floor(py), y1 = Math.floor(py + PLAYER.height - 0.001);
-    const z0 = Math.floor(pz - hw), z1 = Math.floor(pz + hw);
-    for (let y = y0; y <= y1; y++)
-      for (let z = z0; z <= z1; z++)
-        for (let x = x0; x <= x1; x++) if (this.world.solid(x, y, z)) return true;
-    return false;
+    const hw = PLAYER.width / 2, H = PLAYER.height;
+    let res = null;
+    for (let y = Math.floor(py); y <= Math.floor(py + H - 0.001); y++)
+      for (let z = Math.floor(pz - hw); z <= Math.floor(pz + hw); z++)
+        for (let x = Math.floor(px - hw); x <= Math.floor(px + hw); x++) {
+          const h = blockHeight(this.world.get(x, y, z));
+          if (!h || py >= y + h || py + H <= y) continue;
+          if (!res) res = { top: y + h, bottom: y };
+          else { res.top = Math.max(res.top, y + h); res.bottom = Math.min(res.bottom, y); }
+        }
+    return res;
   }
 
-  // Есть ли пол прямо под ногами (для «крадучись не падаем с края»)
+  // Есть ли пол прямо под ногами (для «присел — не падаем с края»)
   groundBelow(px, py, pz) {
     const hw = PLAYER.width / 2;
     const y = Math.floor(py - 0.05);
     for (let z = Math.floor(pz - hw); z <= Math.floor(pz + hw); z++)
-      for (let x = Math.floor(px - hw); x <= Math.floor(px + hw); x++) if (this.world.solid(x, y, z)) return true;
+      for (let x = Math.floor(px - hw); x <= Math.floor(px + hw); x++) {
+        const h = blockHeight(this.world.get(x, y, z));
+        if (h && y + h >= py - 0.06) return true;
+      }
     return false;
   }
 
   // Сдвинуть по одной оси и упереться в блоки
   moveAxis(axis, d) {
     if (!d) return;
-    const hw = PLAYER.width / 2, h = PLAYER.height, p = this.pos;
+    const hw = PLAYER.width / 2, H = PLAYER.height, p = this.pos;
     const before = p[axis];
     p[axis] += d;
-    if (!this.collides(p.x, p.y, p.z)) {
-      // крадёмся по краю — не даём сойти в пустоту
+    const hit = this.collides(p.x, p.y, p.z);
+    if (!hit) {
+      // присели у края — не даём сойти в пустоту
       if (this.sneaking && this.onGround && axis !== 'y' && !this.groundBelow(p.x, p.y, p.z)) p[axis] = before;
       return;
     }
     if (axis === 'y') {
-      if (d < 0) { p.y = Math.floor(p.y) + 1; this.onGround = true; }
-      else p.y = Math.floor(p.y + h) - h - 0.001;
+      if (d < 0) { p.y = hit.top; this.onGround = true; }
+      else p.y = hit.bottom - H - 0.001;
       this.vel.y = 0;
-    } else {
-      p[axis] = d > 0 ? Math.floor(p[axis] + hw) - hw - 0.001 : Math.floor(p[axis] - hw) + 1 + hw + 0.001;
-      this.vel[axis] = 0;
-      if (this.collides(p.x, p.y, p.z)) p[axis] = before; // на всякий случай
+      return;
     }
+    // невысокое препятствие (кровать) — просто перешагиваем
+    if (this.onGround && hit.top - p.y <= 0.6 && !this.collides(p.x, hit.top + 0.001, p.z)) { p.y = hit.top + 0.001; return; }
+    p[axis] = d > 0 ? Math.floor(p[axis] + hw) - hw - 0.001 : Math.floor(p[axis] - hw) + 1 + hw + 0.001;
+    this.vel[axis] = 0;
+    if (this.collides(p.x, p.y, p.z)) p[axis] = before; // на всякий случай
   }
 
   update(dt) {
@@ -121,8 +130,8 @@ class LocalPlayer {
         if (Input.down('KeyA')) fx -= 1;
         if (Input.down('KeyD')) fx += 1;
       }
-      // Ctrl — присесть, Shift — бежать (бежим только вперёд и не приседая)
-      this.sneaking = Input.locked && (Input.down('ControlLeft') || Input.down('ControlRight'));
+      // C — присесть, Shift — бежать (бежим только вперёд и не приседая)
+      this.sneaking = Input.locked && Input.down('KeyC');
       this.sprinting = Input.locked && !this.sneaking && fz < 0 && (Input.down('ShiftLeft') || Input.down('ShiftRight'));
       const len = Math.hypot(fx, fz) || 1;
       fx /= len; fz /= len;
@@ -227,27 +236,28 @@ function itemFromCode(code) {
 }
 
 // ---------- Своя рука с предметом (вид от первого лица) ----------
+// Устройство: «плечо» (за правым нижним краем экрана) → рука тянется к центру →
+// в кулаке предмет. Удар = рука по дуге от плеча к прицелу + кисть рубит вниз.
 class HeldItem {
   constructor(camera) {
-    this.root = new THREE.Group();
-    this.root.scale.setScalar(0.75);
-    camera.add(this.root);
-    // рука: кулак (кожа) + рукав цвета команды. Тянется из правого нижнего угла к центру.
-    this.arm = new THREE.Group();
-    this.root.add(this.arm);
+    this.shoulder = new THREE.Group();
+    this.shoulder.scale.setScalar(0.75);
+    camera.add(this.shoulder);
+    this.arm = new THREE.Group();                 // начало координат руки — кулак, рука идёт назад (+z) к плечу
+    this.arm.position.set(-0.29, 0.43, -0.49);
+    this.arm.rotation.set(0.7, 0.42, 0);
+    this.shoulder.add(this.arm);
     this.fist = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.36), new THREE.MeshBasicMaterial({ color: 0xd9a77f }));
     this.fist.position.z = 0.18;
     this.sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.23, 0.5), new THREE.MeshBasicMaterial({ color: 0x888888 }));
     this.sleeve.position.z = 0.6;
     this.arm.add(this.fist, this.sleeve);
-    this.arm.rotation.set(0.35, 0.32, 0);
-    // предмет держим в кулаке
-    this.slot = new THREE.Group();
-    this.slot.position.set(0, 0.12, 0.02);
-    this.arm.add(this.slot);
+    this.wrist = new THREE.Group();               // кисть — ею рубим
+    this.wrist.position.set(0, 0.1, 0.02);
+    this.arm.add(this.wrist);
     this.current = null;
     this.key = null;
-    this.swingT = 1;     // 0..1 — фаза взмаха
+    this.swingT = 1;     // 0..1 — фаза взмаха (1 = покой)
     this.bob = 0;
   }
 
@@ -257,23 +267,30 @@ class HeldItem {
     const key = JSON.stringify(what);
     if (key === this.key) return;
     this.key = key;
-    if (this.current) this.slot.remove(this.current);
+    if (this.current) this.wrist.remove(this.current);
     this.current = ItemMeshes.build(what);
-    if (what && what.kind === 'sword') this.current.rotation.set(-0.6, 0, 0.15);
-    if (what && what.kind === 'block') this.current.rotation.set(0, 0.6, 0);
-    this.slot.add(this.current);
+    if (what && what.kind === 'sword') this.current.rotation.set(-1.0, -0.15, 0.2); // клинок вверх-вперёд
+    if (what && what.kind === 'block') this.current.rotation.set(-0.45, 0.55, 0);
+    if (what && what.kind === 'apple') this.current.rotation.set(-0.45, 0.3, 0);
+    this.wrist.add(this.current);
   }
 
-  setVisible(v) { this.root.visible = v; }
+  setVisible(v) { this.shoulder.visible = v; }
 
-  swing() { this.swingT = 0; }
+  swing() { if (this.swingT > 0.6) this.swingT = 0; }
 
   update(dt, moveSpeed) {
-    this.swingT = Math.min(1, this.swingT + dt * 4);
+    this.swingT = Math.min(1, this.swingT + dt / 0.28);   // взмах длится 0.28 с
     this.bob += dt * moveSpeed * 2.2;
-    const s = Math.sin(this.swingT * Math.PI);
-    const bobY = Math.abs(Math.sin(this.bob)) * 0.035, bobX = Math.sin(this.bob) * 0.02;
-    this.root.position.set(0.4 + bobX - s * 0.2, -0.3 + bobY + s * 0.05, -0.72 - s * 0.1);
-    this.root.rotation.set(-s * 0.7, s * 0.4, 0);
+    const p = this.swingT;
+    const fast = p < 1 ? Math.sin(Math.sqrt(p) * Math.PI) : 0;  // быстро вперёд, плавно назад
+    const arc = p < 1 ? Math.sin(p * Math.PI) : 0;
+    const lift = p < 1 ? Math.sin(Math.sqrt(p) * Math.PI * 2) : 0; // сначала замах вверх, потом вниз
+    const bobY = Math.abs(Math.sin(this.bob)) * 0.03, bobX = Math.sin(this.bob) * 0.02;
+    // плечо: дуга к прицелу и чуть вперёд
+    this.shoulder.position.set(0.62 + bobX - fast * 0.12, -0.62 + bobY + lift * 0.05, -0.35 - arc * 0.1);
+    this.shoulder.rotation.set(lift * 0.22, fast * 0.6, fast * 0.15);
+    // кисть рубит: клинок наклоняется вперёд-вниз
+    this.wrist.rotation.set(-fast * 1.1, 0, -fast * 0.3);
   }
 }

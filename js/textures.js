@@ -32,14 +32,19 @@ const TILE_PAINTERS = {
   wool_b:     (p) => { p.noise([52, 90, 200], 0.1); p.weave(); },
   planks:     (p) => p.planks([168, 128, 78]),
   hard:       (p) => { p.noise([222, 216, 160], 0.12); p.blobs([196, 190, 132], 6); },
-  bed_r_top:  (p) => { p.noise([200, 45, 45], 0.08); p.noiseRect(0, 0, 16, 5, [240, 240, 240], 0.05); },
-  bed_r_side: (p) => { p.planks([150, 110, 66]); p.noiseRect(0, 0, 16, 9, [200, 45, 45], 0.08); },
-  bed_b_top:  (p) => { p.noise([45, 85, 200], 0.08); p.noiseRect(0, 0, 16, 5, [240, 240, 240], 0.05); },
-  bed_b_side: (p) => { p.planks([150, 110, 66]); p.noiseRect(0, 0, 16, 9, [45, 85, 200], 0.08); },
+  // Кровать — половинка блока. Верх: изголовье с подушкой и изножье с отворотом одеяла.
+  // У красной подушка сверху картинки, у синей (она зеркальная) — снизу.
+  bed_r_head: (p) => p.bedTop([200, 45, 45], 'top'),
+  bed_r_foot: (p) => p.bedTop([200, 45, 45], null),
+  bed_b_head: (p) => p.bedTop([45, 85, 200], 'bottom'),
+  bed_b_foot: (p) => p.bedTop([45, 85, 200], null),
+  // Бок: видна нижняя часть картинки (ряды 7–15): одеяло, под ним деревянная рама с ножками
+  bed_r_side: (p) => p.bedSide([200, 45, 45]),
+  bed_b_side: (p) => p.bedSide([45, 85, 200]),
   iron_pad:   (p) => { p.noise([200, 200, 205], 0.08); p.frame([150, 150, 156]); },
   gold_pad:   (p) => { p.noise([235, 196, 60], 0.1); p.frame([190, 150, 30]); },
   shop_top:   (p) => { p.planks([150, 110, 66]); p.frame([100, 70, 40]); },
-  shop_side:  (p) => { p.planks([150, 110, 66]); p.noiseRect(6, 5, 4, 5, [240, 200, 60], 0.05); p.frame([100, 70, 40]); },
+  shop_side:  (p) => { p.planks([150, 110, 66]); for (let x = 0; x < 16; x++) p.noiseRect(x, 6, 1, 1, [90, 62, 36], 0.05); p.noiseRect(7, 5, 2, 4, [240, 200, 60], 0.05); p.frame([100, 70, 40]); },
   base:       (p) => { p.noise([90, 90, 96], 0.1); p.frame([60, 60, 66]); },
 };
 const TILE_NAMES = Object.keys(TILE_PAINTERS);
@@ -85,6 +90,23 @@ function buildAtlas() {
           for (let y = row * 4; y < row * 4 + 3; y++) px(x, y, shade(rgb, 0.75));
         }
       },
+      bedTop(rgb, pillow) {
+        p.noise(rgb, 0.07);
+        for (let i = 0; i < 16; i++) { px(0, i, shade(rgb, 0.7)); px(15, i, shade(rgb, 0.7)); } // края одеяла
+        if (pillow) {
+          const y0 = pillow === 'top' ? 1 : 9;
+          p.noiseRect(2, y0, 12, 6, [238, 238, 232], 0.04);
+          for (let x = 2; x < 14; x++) px(x, pillow === 'top' ? y0 + 6 : y0 - 1, shade(rgb, 0.75)); // складка у подушки
+        }
+      },
+      bedSide(rgb) {
+        p.noise(rgb, 0.07);
+        for (let x = 0; x < 16; x++) px(x, 7, shade(rgb, 1.15));            // верхний край одеяла
+        p.noiseRect(0, 12, 16, 2, [120, 84, 48], 0.08);                     // рама
+        p.noiseRect(0, 14, 3, 2, [96, 66, 36], 0.08);                        // ножки
+        p.noiseRect(13, 14, 3, 2, [96, 66, 36], 0.08);
+        ctx.clearRect(ox + 3, 14, 10, 2); p.noiseRect(3, 14, 10, 2, [70, 50, 30], 0.05); // тень под кроватью
+      },
       frame(rgb) {
         for (let i = 0; i < 16; i++) { px(i, 0, shade(rgb, 1)); px(i, 15, shade(rgb, 1)); px(0, i, shade(rgb, 1)); px(15, i, shade(rgb, 1)); }
       },
@@ -106,4 +128,45 @@ function tileDataURL(atlasCanvas, tileName) {
   c.width = c.height = TILE;
   c.getContext('2d').drawImage(atlasCanvas, TILE_INDEX[tileName] * TILE, 0, TILE, TILE, 0, 0, TILE, TILE);
   return c.toDataURL();
+}
+
+// Пиксельные иконки предметов для хотбара (того же цвета, что и 3D-модель в руке)
+const _iconCache = {};
+function itemIconURL(kind, tier) {
+  const key = kind + tier;
+  if (_iconCache[key]) return _iconCache[key];
+  const c = document.createElement('canvas');
+  c.width = c.height = 16;
+  const ctx = c.getContext('2d');
+  const px = (x, y, color) => { ctx.fillStyle = color; ctx.fillRect(x, y, 1, 1); };
+  const hex = (n, k = 1) => { const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255; return shade([r, g, b], k); };
+  if (kind === 'sword') {
+    // меч рисуем «толстыми линиями» по диагонали, потом обводим тёмным контуром
+    const blade = SWORDS[tier].color;
+    const seg = (x, y, ax, ay, bx, by) => { // расстояние от точки до отрезка
+      const dx = bx - ax, dy = by - ay;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+    };
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const cx = x + 0.5, cy = y + 0.5;
+      if (seg(cx, cy, 6, 10, 13.5, 2.5) < 1.25) px(x, y, hex(blade, cx - cy > 3.5 ? 0.75 : 1.08)); // клинок с бликом
+      else if (seg(cx, cy, 3, 8, 8, 13) < 0.8) px(x, y, '#5a3b1e');                                // гарда
+      else if (seg(cx, cy, 2.2, 13.8, 5.5, 10.5) < 0.85) px(x, y, '#8a5a2c');                       // рукоять
+    }
+    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0 && d[(y * 16 + x) * 4] !== 26;
+    const outline = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
+      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
+    for (const [x, y] of outline) px(x, y, 'rgb(26,20,16)');
+  } else if (kind === 'apple') {
+    for (let y = 4; y < 15; y++) for (let x = 2; x < 14; x++) {
+      const dx = x - 7.5, dy = y - 9.2;
+      if (dx * dx / 34 + dy * dy / 30 < 1) px(x, y, shade([212, 40, 40], 0.85 + 0.25 * (dx < -1 && dy < -1 ? 1 : 0.4)));
+    }
+    px(5, 6, '#ff8a8a'); px(5, 7, '#ff8a8a');
+    px(8, 2, '#5a3a1a'); px(8, 3, '#5a3a1a'); px(9, 1, '#3a8a2a'); px(10, 1, '#3a8a2a'); px(10, 2, '#2e7022');
+  }
+  return (_iconCache[key] = c.toDataURL());
 }

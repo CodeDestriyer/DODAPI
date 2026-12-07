@@ -3,7 +3,7 @@
 // Баланс меняем здесь, логику — в других файлах.
 // ============================================================
 
-const VERSION = 'v0.2';
+const VERSION = 'v0.3';
 const GAME_TITLE = 'Небесные кровати';
 
 // Размер мира в блоках (x — ширина, y — высота, z — длина)
@@ -15,10 +15,13 @@ const VOID_Y = -12;          // упал ниже — умер
 // ---------- Типы блоков ----------
 // tiles: [верх, бока, низ] — номера картинок в атласе (textures.js)
 // time: сколько секунд ломать (null = нельзя сломать)
+// height: высота блока (1 — полный кубик; кровать — половинка, лавка-сундук чуть ниже)
 const B = {
   AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOL_R: 4, WOOL_B: 5,
   PLANKS: 6, HARD: 7, BED_R: 8, BED_B: 9, IRON_PAD: 10, GOLD_PAD: 11, SHOP: 12, BASE: 13,
+  BED_R_HEAD: 14, BED_B_HEAD: 15, // изголовье кровати (с подушкой); BED_R/BED_B — изножье
 };
+const BED_HEIGHT = 0.5625;
 const BLOCKS = {
   [B.GRASS]:    { name: 'Трава',         tiles: ['grass_top', 'grass_side', 'dirt'] },
   [B.DIRT]:     { name: 'Земля',         tiles: ['dirt', 'dirt', 'dirt'] },
@@ -27,11 +30,13 @@ const BLOCKS = {
   [B.WOOL_B]:   { name: 'Шерсть',        tiles: ['wool_b', 'wool_b', 'wool_b'], time: 0.3 },
   [B.PLANKS]:   { name: 'Доски',         tiles: ['planks', 'planks', 'planks'], time: 1.2 },
   [B.HARD]:     { name: 'Крепкий камень',tiles: ['hard', 'hard', 'hard'], time: 2.5 },
-  [B.BED_R]:    { name: 'Кровать',       tiles: ['bed_r_top', 'bed_r_side', 'planks'], time: 0.8 },
-  [B.BED_B]:    { name: 'Кровать',       tiles: ['bed_b_top', 'bed_b_side', 'planks'], time: 0.8 },
+  [B.BED_R]:      { name: 'Кровать', tiles: ['bed_r_foot', 'bed_r_side', 'planks'], time: 0.8, height: BED_HEIGHT },
+  [B.BED_B]:      { name: 'Кровать', tiles: ['bed_b_foot', 'bed_b_side', 'planks'], time: 0.8, height: BED_HEIGHT },
+  [B.BED_R_HEAD]: { name: 'Кровать', tiles: ['bed_r_head', 'bed_r_side', 'planks'], time: 0.8, height: BED_HEIGHT },
+  [B.BED_B_HEAD]: { name: 'Кровать', tiles: ['bed_b_head', 'bed_b_side', 'planks'], time: 0.8, height: BED_HEIGHT },
   [B.IRON_PAD]: { name: 'Генератор',     tiles: ['iron_pad', 'stone', 'stone'] },
   [B.GOLD_PAD]: { name: 'Генератор',     tiles: ['gold_pad', 'stone', 'stone'] },
-  [B.SHOP]:     { name: 'Лавка',         tiles: ['shop_top', 'shop_side', 'planks'] },
+  [B.SHOP]:     { name: 'Лавка',         tiles: ['shop_top', 'shop_side', 'planks'], height: 0.875 },
   [B.BASE]:     { name: 'Плита базы',    tiles: ['base', 'stone', 'stone'] },
 };
 
@@ -40,13 +45,17 @@ const TEAMS = [
   { name: 'Красные', css: '#ff5a5a', color: 0xd83a3a, wool: B.WOOL_R, bed: B.BED_R },
   { name: 'Синие',   css: '#5a8cff', color: 0x3a62d8, wool: B.WOOL_B, bed: B.BED_B },
 ];
+// Чья это кровать? 0 / 1, или -1 если блок не кровать
+function bedTeam(t) {
+  return t === B.BED_R || t === B.BED_R_HEAD ? 0 : t === B.BED_B || t === B.BED_B_HEAD ? 1 : -1;
+}
 
 // ---------- Игрок ----------
 const PLAYER = {
   width: 0.6, height: 1.8, eye: 1.62, eyeSneak: 1.45,
   walk: 4.6,          // блоков в секунду
   sprint: 6.3,        // бег (Shift)
-  sneak: 1.6,         // присед (Ctrl) — медленно, но с края не упадёшь
+  sneak: 1.6,         // присед (C) — медленно, но с края не упадёшь
   fov: 75, fovSprint: 84, // угол обзора; при беге чуть шире — ощущение скорости
   jump: 8.4,          // начальная скорость прыжка
   gravity: 28,

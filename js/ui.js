@@ -52,8 +52,8 @@ const UI = {
       const s = slots[i];
       s.classList.toggle('sel', i === Game.slot);
       const ico = s.querySelector('.ico'), cnt = s.querySelector('.cnt');
-      if (item === 'sword') { ico.innerHTML = '🗡️'; ico.title = SWORDS[inv.sword].name; cnt.textContent = ['', 'кам', 'жел'][inv.sword]; }
-      else if (item === 'apple') { ico.innerHTML = inv.apple ? '🍎' : ''; cnt.textContent = inv.apple || ''; }
+      if (item === 'sword') { ico.innerHTML = `<img src="${itemIconURL('sword', inv.sword)}">`; ico.title = SWORDS[inv.sword].name; cnt.textContent = ''; }
+      else if (item === 'apple') { ico.innerHTML = inv.apple ? `<img src="${itemIconURL('apple', 0)}">` : ''; cnt.textContent = inv.apple || ''; }
       else {
         const src = this.icons[item]();
         ico.innerHTML = inv[item] ? `<img src="${src}">` : '';
@@ -106,13 +106,14 @@ const UI = {
   // Подсказки внизу над хотбаром
   hint() {
     let t = '';
-    if (Game.alive && Game.phase !== 'end' && Game.nearShop()) t = '<b>B</b> — магазин';
+    if (Game.alive && Game.phase !== 'end' && Game.nearShop()) t = '<b>ПКМ по сундуку</b> или <b>B</b> — лавка';
     if ($('hint').innerHTML !== t) $('hint').innerHTML = t;
   },
 
   // ---------- Магазин ----------
-  openShop() {
-    if (!Game.nearShop() || !Game.alive) { this.feed('Магазин — у лавки на своём острове'); return; }
+  openShop(force) {
+    if (!Game.alive) return;
+    if (!force && !Game.nearShop()) { this.feed('Подойди к сундуку-лавке на своём острове (ПКМ по нему или B)'); return; }
     Game.shopOpen = true;
     $('shop').hidden = false;
     $('shopMsg').textContent = '';

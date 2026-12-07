@@ -27,6 +27,7 @@ function buildMap(world) {
     let t2 = type;
     if (type === B.WOOL_R) t2 = B.WOOL_B;
     if (type === B.BED_R) t2 = B.BED_B;
+    if (type === B.BED_R_HEAD) t2 = B.BED_B_HEAD;
     world.set(x, y, mirrorZ(z), t2);
   };
 
@@ -57,7 +58,7 @@ function buildMap(world) {
   // лавка сбоку
   setBoth(MX - 5, TOP + 1, 10, B.SHOP);
   // кровать — между возрождением и краем, который смотрит на центр
-  setBoth(MX, TOP + 1, 14, B.BED_R);
+  setBoth(MX, TOP + 1, 14, B.BED_R_HEAD); // подушка — со стороны возрождения
   setBoth(MX, TOP + 1, 15, B.BED_R);
 
   // ----- Центр -----

@@ -189,9 +189,15 @@ const Game = {
       if (this.breaking.t >= need) { this.breakBlock(hit.x, hit.y, hit.z); this.breaking = null; UI.setBreak(0); }
     } else { this.breaking = null; UI.setBreak(0); }
 
-    // ПКМ — поставить блок / съесть яблоко
+    // ПКМ — открыть лавку (если смотрим на сундук) / поставить блок / съесть яблоко
     if (Input.mouseRightPressed) {
       const item = HOTBAR[this.slot];
+      if (hit && W.get(hit.x, hit.y, hit.z) === B.SHOP) {
+        const own = MAP.shops[this.myTeam];
+        if (own.x === hit.x && own.y === hit.y && own.z === hit.z) UI.openShop(true);
+        else UI.feed('Это лавка соперника — торговать можно только у своей');
+        return;
+      }
       if (item === 'apple') this.eatApple();
       else if (item !== 'sword' && hit) this.placeBlock(hit, item);
     }
@@ -210,9 +216,8 @@ const Game = {
   },
 
   canBreak(x, y, z, tell) {
-    const t = App.world.get(x, y, z);
-    if (t === B.BED_R || t === B.BED_B) {
-      const team = t === B.BED_R ? 0 : 1;
+    const team = bedTeam(App.world.get(x, y, z));
+    if (team >= 0) {
       if (team === this.myTeam) { if (tell) UI.feed('Это твоя кровать — её надо защищать!'); return false; }
       return true;
     }
@@ -220,9 +225,8 @@ const Game = {
   },
 
   breakBlock(x, y, z) {
-    const t = App.world.get(x, y, z);
-    if (t === B.BED_R || t === B.BED_B) {
-      const team = t === B.BED_R ? 0 : 1;
+    const team = bedTeam(App.world.get(x, y, z));
+    if (team >= 0) {
       this.destroyBed(team, true);
       Net.send({ t: 'bed', team });
       return;
