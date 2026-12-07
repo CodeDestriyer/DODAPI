@@ -3,7 +3,7 @@
 // Баланс меняем здесь, логику — в других файлах.
 // ============================================================
 
-const VERSION = 'v0.4';
+const VERSION = 'v0.5';
 const GAME_TITLE = 'Небесные кровати';
 
 // Размер мира в блоках (x — ширина, y — высота, z — длина)
@@ -18,7 +18,7 @@ const VOID_Y = -12;          // упал ниже — умер
 // height: высота блока (1 — полный кубик; кровать — половинка, лавка-сундук чуть ниже)
 const B = {
   AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOL_R: 4, WOOL_B: 5,
-  PLANKS: 6, HARD: 7, BED_R: 8, BED_B: 9, IRON_PAD: 10, GOLD_PAD: 11, CHEST: 12, BASE: 13,
+  PLANKS: 6, HARD: 7, BED_R: 8, BED_B: 9, GOLD_PAD: 11, CHEST: 12, BASE: 13, // 10 — был железный генератор, номер не занимаем
   BED_R_HEAD: 14, BED_B_HEAD: 15, // изголовье кровати (с подушкой); BED_R/BED_B — изножье
 };
 const BED_HEIGHT = 0.5625;
@@ -34,7 +34,6 @@ const BLOCKS = {
   [B.BED_B]:      { name: 'Кровать', tiles: ['bed_b_foot', 'bed_b_side', 'planks'], time: 0.8, height: BED_HEIGHT },
   [B.BED_R_HEAD]: { name: 'Кровать', tiles: ['bed_r_head', 'bed_r_side', 'planks'], time: 0.8, height: BED_HEIGHT },
   [B.BED_B_HEAD]: { name: 'Кровать', tiles: ['bed_b_head', 'bed_b_side', 'planks'], time: 0.8, height: BED_HEIGHT },
-  [B.IRON_PAD]: { name: 'Генератор',     tiles: ['iron_pad', 'stone', 'stone'] },
   [B.GOLD_PAD]: { name: 'Генератор',     tiles: ['gold_pad', 'stone', 'stone'] },
   [B.CHEST]:    { name: 'Сундук',        tiles: ['chest_top', 'chest_side', 'planks'], height: 0.875 },
   [B.BASE]:     { name: 'Плита базы',    tiles: ['base', 'stone', 'stone'] },
@@ -62,6 +61,7 @@ const PLAYER = {
   reach: 4.5,         // как далеко ставим/ломаем блоки
   hitReach: 3.4,      // как далеко бьём
   hitCooldown: 0.45,  // секунд между ударами
+  fistDmg: 1,         // удар пустой рукой (половинка сердца)
   knockback: 7,
   maxHp: 20,
   regenEvery: 2.5,    // +1 здоровья каждые N секунд, если тебя не били 5 секунд
@@ -75,17 +75,20 @@ const SWORDS = [
   { name: 'Железный меч',   dmg: 7, color: 0xe8e8e8 },
 ];
 
+// inv.sword = -1 — меча нет, бьём кулаком (PLAYER.fistDmg)
 // Ячейки хотбара (клавиши 1–5)
 const HOTBAR = ['sword', 'wool', 'planks', 'hard', 'apple'];
 
 // ---------- Магазин ----------
 const SHOP = [
-  { name: 'Шерсть ×16',        cost: { iron: 4 },  give: { wool: 16 } },
-  { name: 'Доски ×16',         cost: { gold: 4 },  give: { planks: 16 } },
-  { name: 'Крепкий камень ×12',cost: { iron: 24 }, give: { hard: 12 } },
-  { name: 'Каменный меч',      cost: { iron: 10 }, sword: 1 },
-  { name: 'Железный меч',      cost: { gold: 7 },  sword: 2 },
-  { name: 'Яблоко (+8 ❤)',     cost: { gold: 3 },  give: { apple: 1 } },
+// Единственная валюта — золотые монетки (coin). Появляешься с пустыми руками — всё покупается.
+  { name: 'Деревянный меч',    cost: { coin: 6 },  sword: 0 },
+  { name: 'Шерсть ×16',        cost: { coin: 4 },  give: { wool: 16 } },
+  { name: 'Каменный меч',      cost: { coin: 16 }, sword: 1 },
+  { name: 'Доски ×16',         cost: { coin: 12 }, give: { planks: 16 } },
+  { name: 'Железный меч',      cost: { coin: 40 }, sword: 2 },
+  { name: 'Крепкий камень ×12',cost: { coin: 24 }, give: { hard: 12 } },
+  { name: 'Яблоко (+8 ❤)',     cost: { coin: 10 }, give: { apple: 1 } },
 ];
 const APPLE_HEAL = 8;
 const SHOP_RADIUS = 4;  // как близко подойти к торговцу (для клавиши B)
@@ -93,8 +96,7 @@ const SHOP_RADIUS = 4;  // как близко подойти к торговц�
 // ---------- Сундук-хранилище на базе ----------
 // Что можно положить. Вещи в сундуке не пропадают, когда тебя убивают.
 const CHEST_ITEMS = [
-  { id: 'iron',   name: 'Железо' },
-  { id: 'gold',   name: 'Золото' },
+  { id: 'coin',   name: 'Монетки' },
   { id: 'wool',   name: 'Шерсть' },
   { id: 'planks', name: 'Доски' },
   { id: 'hard',   name: 'Крепкий камень' },
@@ -104,9 +106,8 @@ const CHEST_ITEMS = [
 // ---------- Генераторы ресурсов ----------
 // every — раз в сколько секунд появляется 1 штука, max — сколько может лежать
 const GEN_TYPES = {
-  base_iron:   { res: 'iron', every: 1.2, max: 48 },
-  base_gold:   { res: 'gold', every: 7,   max: 12 },
-  center_gold: { res: 'gold', every: 3,   max: 16 },
+  base_coin:   { res: 'coin', every: 1.5, max: 48 },  // на своей базе
+  center_coin: { res: 'coin', every: 0.6, max: 32 },  // в центре — быстрее, но там опасно
 };
 const PICKUP_RADIUS = 1.6;
 

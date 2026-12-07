@@ -41,7 +41,6 @@ const TILE_PAINTERS = {
   // Бок: видна нижняя часть картинки (ряды 7–15): одеяло, под ним деревянная рама с ножками
   bed_r_side: (p) => p.bedSide([200, 45, 45]),
   bed_b_side: (p) => p.bedSide([45, 85, 200]),
-  iron_pad:   (p) => { p.noise([200, 200, 205], 0.08); p.frame([150, 150, 156]); },
   gold_pad:   (p) => { p.noise([235, 196, 60], 0.1); p.frame([190, 150, 30]); },
   chest_top:  (p) => { p.planks([150, 110, 66]); p.frame([100, 70, 40]); },
   chest_side: (p) => { p.planks([150, 110, 66]); for (let x = 0; x < 16; x++) p.noiseRect(x, 6, 1, 1, [90, 62, 36], 0.05); p.noiseRect(7, 5, 2, 4, [240, 200, 60], 0.05); p.frame([100, 70, 40]); },
@@ -160,6 +159,14 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(26,20,16)');
+  } else if (kind === 'coin') {
+    // золотая монетка с ободком и бликом
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const d = Math.hypot(x + 0.5 - 8, y + 0.5 - 8);
+      if (d < 7.4) px(x, y, d > 6.2 ? '#9a6a10' : d > 5 ? '#e0a820' : '#f6cc3a');
+    }
+    for (let y = 5; y < 11; y++) { px(7, y, '#c48a14'); px(8, y, '#c48a14'); }  // насечка в центре
+    px(5, 4, '#fff3b0'); px(4, 5, '#fff3b0'); px(4, 6, '#fff3b0');              // блик
   } else if (kind === 'apple') {
     for (let y = 4; y < 15; y++) for (let x = 2; x < 14; x++) {
       const dx = x - 7.5, dy = y - 9.2;

@@ -29,7 +29,7 @@ const UI = {
     list.innerHTML = '';
     SHOP.forEach((it, i) => {
       const b = document.createElement('button');
-      const cost = Object.entries(it.cost).map(([r, n]) => `${n} ${r === 'iron' ? '⬜ жел.' : '🟨 зол.'}`).join(', ');
+      const cost = `${it.cost.coin} <img class="coin" src="${itemIconURL('coin', 0)}">`;
       b.innerHTML = `<span class="key">${i + 1}</span> ${it.name} <span class="cost">${cost}</span>`;
       b.onclick = () => Game.buy(i);
       list.appendChild(b);
@@ -45,14 +45,14 @@ const UI = {
     let h = '';
     for (let i = 0; i < PLAYER.maxHp / 2; i++) h += hp >= (i + 1) * 2 ? '<i class="full">♥</i>' : hp === i * 2 + 1 ? '<i class="half">♥</i>' : '<i>♥</i>';
     $('hearts').innerHTML = h;
-    $('res').innerHTML = `<span class="iron">⬜ ${inv.iron}</span><span class="gold">🟨 ${inv.gold}</span>`;
+    $('res').innerHTML = `<img class="coin" src="${itemIconURL('coin', 0)}"> ${inv.coin}`;
 
     const slots = $('hotbar').children;
     HOTBAR.forEach((item, i) => {
       const s = slots[i];
       s.classList.toggle('sel', i === Game.slot);
       const ico = s.querySelector('.ico'), cnt = s.querySelector('.cnt');
-      if (item === 'sword') { ico.innerHTML = `<img src="${itemIconURL('sword', inv.sword)}">`; ico.title = SWORDS[inv.sword].name; cnt.textContent = ''; }
+      if (item === 'sword') { ico.innerHTML = inv.sword >= 0 ? `<img src="${itemIconURL('sword', inv.sword)}">` : ''; ico.title = inv.sword >= 0 ? SWORDS[inv.sword].name : 'Пустая рука'; cnt.textContent = ''; }
       else if (item === 'apple') { ico.innerHTML = inv.apple ? `<img src="${itemIconURL('apple', 0)}">` : ''; cnt.textContent = inv.apple || ''; }
       else {
         const src = this.icons[item]();
@@ -64,7 +64,7 @@ const UI = {
     const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${Game.beds[t] ? '🛏️ цела' : '❌ сломана'}</span>`;
     $('beds').innerHTML = bed(0) + bed(1);
     const s = $('sword');
-    s.textContent = HOTBAR[Game.slot] === 'sword' ? SWORDS[inv.sword].name : '';
+    s.textContent = HOTBAR[Game.slot] === 'sword' ? (inv.sword >= 0 ? SWORDS[inv.sword].name : 'Кулак — меч купи у торговца') : '';
   },
 
   // Лента событий справа сверху
@@ -106,15 +106,15 @@ const UI = {
   // Подсказки внизу над хотбаром
   hint() {
     let t = '';
-    if (Game.alive && Game.phase !== 'end' && Game.nearShop()) t = '<b>ПКМ по торговцу</b> (или <b>B</b>) — лавка';
-    else if (Game.alive && Game.phase !== 'end' && Game.nearChest()) t = '<b>ПКМ по сундуку</b> — хранилище: его содержимое не пропадёт после смерти';
+    if (Game.alive && Game.phase !== 'end' && Game.nearShop()) t = '<b>Клик по торговцу</b> (или <b>B</b>) — лавка';
+    else if (Game.alive && Game.phase !== 'end' && Game.nearChest()) t = '<b>Клик по сундуку</b> — хранилище: его содержимое не пропадёт после смерти';
     if ($('hint').innerHTML !== t) $('hint').innerHTML = t;
   },
 
   // ---------- Магазин ----------
   openShop(force) {
     if (!Game.alive) return;
-    if (!force && !Game.nearShop()) { this.feed('Подойди к торговцу на своём острове (ПКМ по нему или B)'); return; }
+    if (!force && !Game.nearShop()) { this.feed('Подойди к торговцу на своём острове (клик по нему или B)'); return; }
     Game.shopOpen = true;
     $('shop').hidden = false;
     $('shopMsg').textContent = '';
@@ -144,7 +144,7 @@ const UI = {
   },
   // Таблица: слева — что у тебя, справа — что в сундуке. Клик переносит всё этого вида.
   renderChest() {
-    const icon = (id) => id === 'iron' ? '⬜' : id === 'gold' ? '🟨' : id === 'apple' ? `<img src="${itemIconURL('apple', 0)}">`
+    const icon = (id) => id === 'coin' ? `<img src="${itemIconURL('coin', 0)}">` : id === 'apple' ? `<img src="${itemIconURL('apple', 0)}">`
       : `<img src="${tileDataURL(App.atlas.canvas, id === 'wool' ? (Game.myTeam === 0 ? 'wool_r' : 'wool_b') : id)}">`;
     $('chestList').innerHTML = CHEST_ITEMS.map((it) => `
       <div class="crow">

@@ -53,9 +53,8 @@ function buildMap(world) {
 
   // площадка возрождения 3×3
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) setBoth(MX + dx, TOP, 10 + dz, B.BASE);
-  // генераторы у дальнего края базы
-  setBoth(MX - 2, TOP, 6, B.IRON_PAD);
-  setBoth(MX + 2, TOP, 6, B.GOLD_PAD);
+  // генератор монеток у дальнего края базы
+  setBoth(MX, TOP, 6, B.GOLD_PAD);
   // слева от возрождения стоит торговец (его рисует game.js), справа — сундук-хранилище
   setBoth(MX + 5, TOP + 1, 10, B.CHEST);
   // кровать — между возрождением и краем, который смотрит на центр
@@ -87,10 +86,8 @@ function buildMap(world) {
     { x: MX + 5, y: TOP + 1, z: mirrorZ(10) },
   ];
   MAP.gens = [
-    { type: 'base_iron', team: 0, x: MX - 2, y: TOP + 1, z: 6 },
-    { type: 'base_gold', team: 0, x: MX + 2, y: TOP + 1, z: 6 },
-    { type: 'base_iron', team: 1, x: MX - 2, y: TOP + 1, z: mirrorZ(6) },
-    { type: 'base_gold', team: 1, x: MX + 2, y: TOP + 1, z: mirrorZ(6) },
-    { type: 'center_gold', team: -1, x: MX, y: TOP + 1, z: 48 },
+    { type: 'base_coin', team: 0, x: MX, y: TOP + 1, z: 6 },
+    { type: 'base_coin', team: 1, x: MX, y: TOP + 1, z: mirrorZ(6) },
+    { type: 'center_coin', team: -1, x: MX, y: TOP + 1, z: 48 },
   ];
 }

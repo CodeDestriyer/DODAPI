@@ -61,7 +61,7 @@ details p { margin: 6px 0; }
 #hearts i { font-style: normal; font-size: 20px; color: #3a1515; text-shadow: 1px 1px 0 #000; margin-right: 1px; }
 #hearts i.full { color: #ff3030; }
 #hearts i.half { background: linear-gradient(90deg, #ff3030 50%, #3a1515 50%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-#res { display: flex; gap: 12px; font-weight: bold; text-shadow: 1px 1px 0 #000; }
+#res { display: flex; gap: 6px; align-items: center; font-weight: bold; text-shadow: 1px 1px 0 #000; }
 #hotbar { display: flex; gap: 2px; background: rgba(0,0,0,0.45); padding: 3px; pointer-events: auto; }
 .slot { position: relative; width: 52px; height: 52px; border: 3px solid #555; background: rgba(60,60,60,0.6); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .slot.sel { border-color: #fff; }
@@ -76,7 +76,8 @@ details p { margin: 6px 0; }
 #shop { background: rgba(0,0,0,0.4); }
 #shopList { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
 #shopList button { text-align: left; display: flex; align-items: center; }
-#shopList .cost { margin-left: auto; color: #ffe27a; font-size: 14px; }
+#shopList .cost { margin-left: auto; color: #ffe27a; font-size: 14px; display: flex; align-items: center; gap: 4px; }
+img.coin { width: 18px; height: 18px; image-rendering: pixelated; vertical-align: middle; }
 #shopMsg { min-height: 22px; color: #ffcf6a; margin-bottom: 8px; }
 #end, #fatal { background: rgba(0,0,0,0.55); text-align: center; }
 #chest { background: rgba(0,0,0,0.4); }

@@ -51,13 +51,11 @@ const Game = {
       new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6 }));
     App.scene.add(this.highlight);
     this.resetRound();
-    this.phase = 'solo';
-    // в тренировке даём шерсть, чтобы было что строить
-    this.inv.wool = 64;
+    this.phase = 'solo'; // пока ждём соперника — можно собрать монетки и потренироваться
     UI.hud();
   },
 
-  newInventory() { return { sword: 0, wool: 0, planks: 0, hard: 0, apple: 0, iron: 0, gold: 0 }; },
+  newInventory() { return { sword: -1, wool: 0, planks: 0, hard: 0, apple: 0, coin: 0 }; }, // пустые руки
 
   resetRound() {
     buildMap(App.world);
@@ -185,6 +183,9 @@ const Game = {
 
     if (hit) { this.highlight.visible = true; this.highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5); }
 
+    // ЛКМ (и ПКМ) по торговцу или сундуку — открыть их
+    if ((Input.mouseLeftPressed || Input.mouseRightPressed) && enemyDist === null && this.useStation(trader, hit)) return;
+
     // ЛКМ — удар
     if (Input.mouseLeftPressed) {
       P.hand.swing();
@@ -203,28 +204,33 @@ const Game = {
       if (this.breaking.t >= need) { this.breakBlock(hit.x, hit.y, hit.z); this.breaking = null; UI.setBreak(0); }
     } else { this.breaking = null; UI.setBreak(0); }
 
-    // ПКМ — торговец (магазин) / сундук (хранилище) / поставить блок / съесть яблоко
+    // ПКМ — поставить блок / съесть яблоко
     if (Input.mouseRightPressed) {
       const item = HOTBAR[this.slot];
-      if (trader >= 0) {
-        if (trader === this.myTeam) UI.openShop(true);
-        else UI.feed('Это торговец соперника — торгуй у своего');
-        return;
-      }
-      if (hit && W.get(hit.x, hit.y, hit.z) === B.CHEST) {
-        const own = MAP.chests[this.myTeam];
-        if (own.x === hit.x && own.y === hit.y && own.z === hit.z) UI.openChest();
-        else UI.feed('Это сундук соперника');
-        return;
-      }
       if (item === 'apple') this.eatApple();
       else if (item !== 'sword' && hit) this.placeBlock(hit, item);
     }
   },
 
+  // Клик по торговцу (магазин) или сундуку (хранилище). true — клик «потрачен» на них
+  useStation(trader, hit) {
+    if (trader >= 0) {
+      if (trader === this.myTeam) UI.openShop(true);
+      else UI.feed('Это торговец соперника — торгуй у своего');
+      return true;
+    }
+    if (hit && App.world.get(hit.x, hit.y, hit.z) === B.CHEST) {
+      const own = MAP.chests[this.myTeam];
+      if (own.x === hit.x && own.y === hit.y && own.z === hit.z) UI.openChest();
+      else UI.feed('Это сундук соперника');
+      return true;
+    }
+    return false;
+  },
+
   heldItem() {
     const item = HOTBAR[this.slot];
-    if (item === 'sword') return { kind: 'sword', tier: this.inv.sword };
+    if (item === 'sword') return this.inv.sword >= 0 ? { kind: 'sword', tier: this.inv.sword } : null;
     if (this.inv[item] <= 0) return null;
     if (item === 'apple') return { kind: 'apple' };
     return { kind: 'block', type: this.blockOf(item) };
@@ -296,7 +302,7 @@ const Game = {
 
   attack(dir) {
     const P = App.player;
-    let dmg = SWORDS[this.inv.sword].dmg;
+    let dmg = this.inv.sword >= 0 ? SWORDS[this.inv.sword].dmg : PLAYER.fistDmg;
     const crit = !P.onGround && P.vel.y < -1;  // удар в падении — критический
     if (crit) dmg = Math.round(dmg * 1.5);
     const h = new THREE.Vector3(dir.x, 0, dir.z).normalize().multiplyScalar(PLAYER.knockback);
@@ -322,7 +328,7 @@ const Game = {
   die(byEnemy, how) {
     if (!this.alive) return;
     this.alive = false;
-    const loot = { iron: this.inv.iron, gold: this.inv.gold };
+    const loot = { coin: this.inv.coin };
     const final = !this.beds[this.myTeam];
     this.inv = this.newInventory();
     this.hp = PLAYER.maxHp;
@@ -342,7 +348,7 @@ const Game = {
       if (Net.isHost) this.endMatch(this.enemyTeam());
     } else {
       this.respawnT = PLAYER.respawnTime;
-      UI.feed(`Ты ${how}.` + (byEnemy && (loot.iron || loot.gold) ? ' Твои ресурсы забрал соперник.' : ''));
+      UI.feed(`Ты ${how}.` + (byEnemy && loot.coin ? ' Твои монетки забрал соперник.' : ''));
     }
     UI.hud();
   },
@@ -386,8 +392,9 @@ const Game = {
 
   makeGenVisuals() {
     this.genVis = MAP.gens.map((g) => {
-      const color = GEN_TYPES[g.type].res === 'iron' ? 0xdedede : 0xf2c230;
-      const cube = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.3 }));
+      // монетка: плоский золотой цилиндр, крутится над генератором
+      const cube = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 16), new THREE.MeshLambertMaterial({ color: 0xf2c230, emissive: 0xf2c230, emissiveIntensity: 0.35 }));
+      cube.rotation.x = Math.PI / 2;
       cube.position.set(g.x + 0.5, g.y + 0.6, g.z + 0.5);
       App.scene.add(cube);
       const label = UI.textSprite('');
@@ -496,9 +503,9 @@ const Game = {
       case 'dead':
         this.remoteAlive = false;
         if (this.remote) this.remote.setVisible(false);
-        if (m.loot) { this.inv.iron += m.loot.iron; this.inv.gold += m.loot.gold; }
+        if (m.loot && m.loot.coin) this.inv.coin += m.loot.coin;
         UI.feed(m.byEnemy
-          ? `${this.remoteName} ${m.how === 'убит' ? 'сражён' : 'сброшен в пустоту'} тобой!` + (m.loot && (m.loot.iron || m.loot.gold) ? ` +${m.loot.iron} жел. +${m.loot.gold} зол.` : '')
+          ? `${this.remoteName} ${m.how === 'убит' ? 'сражён' : 'сброшен в пустоту'} тобой!` + (m.loot && m.loot.coin ? ` +${m.loot.coin} 🪙` : '')
           : `${this.remoteName}: ${m.how}`);
         if (m.final) { UI.feed(`${this.remoteName} выбывает!`); if (Net.isHost) this.endMatch(this.myTeam); }
         UI.hud();
