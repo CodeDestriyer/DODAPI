@@ -1,513 +1,491 @@
-// =====================================================================
-//  game.js — правила игры в РЕАЛЬНОМ ВРЕМЕНИ (с паузой).
-//  Время идёт игровыми часами. Каждый игровой час вызывается tickHour():
-//  дивизии двигаются, идут бои, капают ПП, обучаются новые войска.
-//  Здесь нет ничего про отрисовку — только логика.
-// =====================================================================
+// ============================================================
+// game.js — ПРАВИЛА ИГРЫ
+// Кровати, смерть и возрождение, удары, ресурсы, магазин,
+// генераторы, победа + обмен сообщениями по сети.
+//
+// Кто что решает:
+//  • каждый игрок сам двигает себя, сам ставит/ломает блоки и сам
+//    считает своё здоровье (а сопернику сообщает, что случилось);
+//  • хост (создатель комнаты) считает генераторы и объявляет победу.
+// ============================================================
 
-const MAP = buildMap();
-const LAND_IDS = Object.keys(MAP).filter(id => isLand(MAP[id]));
+const Game = {
+  phase: 'solo',      // 'solo' — один в комнате (тренировка), 'countdown', 'play', 'end'
+  myTeam: 0,
+  myName: 'Игрок',
+  hp: PLAYER.maxHp,
+  inv: null,
+  slot: 0,
+  alive: true,
+  eliminated: false,
+  respawnT: 0,
+  beds: [true, true],
+  gens: [],
+  remote: null,        // Avatar соперника
+  remoteName: '',
+  remoteAlive: true,
+  countdownT: 0,
+  winner: -1,
+  breaking: null,      // {x,y,z,t} — какой блок сейчас ломаем
+  hitCd: 0,
+  lastHitAt: -999,     // когда нас последний раз ударили (для засчитывания убийства от падения)
+  regenT: 0,
+  sendT: 0,
+  gensSendT: 0, gensChanged: false,
+  pickT: [],
+  shopOpen: false,
+  time: 0,
 
-const START_DATE = new Date(2022, 1, 24, 4, 0); // 24 февраля 2022, 04:00
-const MAX_HOURS = 2 * 365 * 24;                 // 2 года
-const SURRENDER_AT = 0.55;                      // при потере 55% победных очков — капитуляция
-const KM_PER_PX = 1.11;                         // 100 px карты = 1° широты ≈ 111 км
+  // ---------- Запуск ----------
+  init(name, team) {
+    this.myName = name;
+    this.myTeam = team;
+    this.makeGenVisuals();
+    this.highlight = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
+      new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6 }));
+    App.scene.add(this.highlight);
+    this.resetRound();
+    this.phase = 'solo';
+    // в тренировке даём шерсть, чтобы было что строить
+    this.inv.wool = 64;
+    UI.hud();
+  },
 
-// Скорость игры: сколько игровых часов проходит за 1 реальную секунду
-const SPEEDS = [0, 1, 3, 6, 12, 24];
+  newInventory() { return { sword: 0, wool: 0, planks: 0, hard: 0, apple: 0, iron: 0, gold: 0 }; },
 
-const TERRAIN = {
-  plain:    { name: 'Равнина', def: 1.0,  tankPenalty: 1.0,  move: 1.0 },
-  forest:   { name: 'Лес',     def: 1.25, tankPenalty: 0.7,  move: 0.8 },
-  marsh:    { name: 'Болота',  def: 1.3,  tankPenalty: 0.6,  move: 0.6 },
-  hills:    { name: 'Холмы',   def: 1.2,  tankPenalty: 0.85, move: 0.85 },
-  urban:    { name: 'Город',   def: 1.4,  tankPenalty: 0.6,  move: 0.9 },
-  mountain: { name: 'Горы',    def: 1.5,  tankPenalty: 0.5,  move: 0.6 },
-};
+  resetRound() {
+    buildMap(App.world);
+    this.beds = [true, true];
+    this.gens = MAP.gens.map((g) => ({ ...g, ...GEN_TYPES[g.type], count: 0, t: 0 }));
+    this.pickT = this.gens.map(() => 0);
+    this.inv = this.newInventory();
+    this.hp = PLAYER.maxHp;
+    this.alive = true; this.eliminated = false; this.remoteAlive = true;
+    this.winner = -1;
+    this.breaking = null;
+    App.player.spawnAt(MAP.spawns[this.myTeam]);
+    if (this.remote) { this.remote.setVisible(true); this.remote.lastPos.set(0, 0, 0); }
+  },
 
-let G = null; // текущее состояние игры
+  // Хост и гость вызывают это одновременно по сообщению 'start'
+  startMatch() {
+    this.resetRound();
+    this.phase = 'countdown';
+    this.countdownT = COUNTDOWN;
+    App.player.frozen = true;
+    UI.closeShop();
+    UI.hideEnd();
+    UI.feed('Матч начинается! Защити свою кровать и сломай чужую.');
+    UI.hud();
+  },
 
-function enemyOf(side) { return side === 'UA' ? 'RU' : 'UA'; }
+  endMatch(winner) {
+    if (this.phase === 'end') return;
+    this.phase = 'end';
+    this.winner = winner;
+    App.player.frozen = true;
+    if (Net.isHost) Net.send({ t: 'win', team: winner });
+    UI.showEnd(winner === this.myTeam, winner);
+  },
 
-function newGame(player) {
-  G = {
-    version: VERSION,
-    player,
-    hour: 0,
-    ctrl: {},
-    units: [],
-    queue: [],          // обучение новых дивизий
-    nextId: 1,
-    pp: { UA: 40, RU: 40 },
-    log: [],
-    over: null,
-  };
-  G.gar = {};          // ополчение в провинциях: 0..100
-  for (const id of LAND_IDS) { G.ctrl[id] = MAP[id].side; G.gar[id] = 100; }
-  G.startLoss = { UA: lossShare('UA'), RU: lossShare('RU') };
-  for (const side of ['UA', 'RU']) {
-    for (const [lat, lon, type, count] of START_UNITS[side]) {
-      const prov = nearestProvince(MAP, lat, lon, p => p.side === side);
-      for (let i = 0; i < count; i++) addUnit(side, type, prov);
+  enemyTeam() { return 1 - this.myTeam; },
+
+  // ---------- Каждый кадр ----------
+  update(dt) {
+    this.time += dt;
+    const P = App.player;
+    this.hitCd = Math.max(0, this.hitCd - dt);
+
+    if (this.phase === 'countdown') {
+      const before = Math.ceil(this.countdownT);
+      this.countdownT -= dt;
+      if (Math.ceil(this.countdownT) !== before && this.countdownT > 0) UI.center(String(Math.ceil(this.countdownT)), 0.9);
+      if (this.countdownT <= 0) { this.phase = 'play'; P.frozen = false; UI.center('В БОЙ!', 1.2); }
     }
-  }
-  log(`Игра началась. Вы играете за: ${SIDES[player].name}. Пробел — пауза.`, 'info');
-  return G;
-}
 
-function addUnit(side, type, prov) {
-  const u = {
-    id: G.nextId++, side, type, prov,
-    str: 100,          // численность, %
-    org: 100,          // организация (боеспособность в бою), %
-    path: [],          // маршрут: список провинций
-    progress: 0,       // 0..1 — сколько пройдено до path[0]
-    battle: null,      // провинция, которую атакует
-    retreating: false,
-    still: 0,          // сколько часов стоит на месте (для окопов)
-    dug: 0,
-    groupSpeed: 0,     // если ведём группу — все идут со скоростью самого медленного
-  };
-  G.units.push(u);
-  return u;
-}
-
-function log(text, kind) {
-  G.log.unshift({ hour: G.hour, text, kind: kind || '' });
-  if (G.log.length > 80) G.log.length = 80;
-}
-
-// ---------------- Запросы к состоянию ----------------
-
-function unitsIn(prov, side) {
-  return G.units.filter(u => u.prov === prov && (!side || u.side === side));
-}
-
-// Кто держит оборону в провинции (все, кроме отступающих)
-function defendersOf(prov) {
-  const side = G.ctrl[prov];
-  // атакующие из этой провинции тоже её обороняют (они ещё не ушли)
-  return G.units.filter(u => u.prov === prov && u.side === side && !u.retreating);
-}
-
-// Ополчение / тероборона: даже пустую провинцию надо брать с боем.
-// На своей земле оно сильнее (особенно в крупных городах и столицах).
-function garrisonPower(prov) {
-  const p = MAP[prov];
-  const side = G.ctrl[prov];
-  if (p.core !== side) return 1;
-  return 3 + p.vp * 0.25 + (p.capital === side ? 8 : 0);
-}
-
-function garrisonUp(prov) { return G.gar[prov] > 5; }
-
-function isIdle(u) { return !u.path.length && !u.battle && !u.retreating; }
-
-function gameDate(hour) {
-  return new Date(START_DATE.getTime() + hour * 3600 * 1000);
-}
-
-function formatDate(d) {
-  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
-}
-
-function formatDateTime(d) {
-  return formatDate(d) + ', ' + String(d.getHours()).padStart(2, '0') + ':00';
-}
-
-function seasonMod(hour) {
-  const m = gameDate(hour).getMonth();
-  if (m === 11 || m === 0 || m === 1) return { k: 0.85, move: 0.8, name: 'Зима', note: 'атака −15%, марш −20%' };
-  if (m === 2 || m === 3 || m === 9 || m === 10) return { k: 0.9, move: 0.7, name: 'Распутица', note: 'атака −10%, марш −30%' };
-  return { k: 1.0, move: 1.0, name: 'Лето', note: 'без штрафов' };
-}
-
-// Доход ПП в неделю
-function income(side) {
-  let pp = BASE_INCOME[side];
-  for (const id of LAND_IDS) if (G.ctrl[id] === side) pp += MAP[id].ind || 0;
-  return pp;
-}
-
-function lossShare(side) {
-  let total = 0, lost = 0;
-  for (const id of LAND_IDS) {
-    const p = MAP[id];
-    if (p.core !== side) continue;
-    total += p.vp;
-    if (G.ctrl[id] !== side) lost += p.vp;
-  }
-  return total ? lost / total : 0;
-}
-
-function neighbors(prov) { return MAP[prov].adj; }
-
-function distKm(a, b) {
-  return Math.hypot(MAP[a].x - MAP[b].x, MAP[a].y - MAP[b].y) * KM_PER_PX;
-}
-
-// ---------------- Маршруты ----------------
-
-// Кратчайший путь (по километрам) от from до to. Можно идти и по вражеской
-// земле — её захватывают по дороге. Возвращает список провинций без from.
-function findPath(from, to, side) {
-  if (from === to) return [];
-  const dist = { [from]: 0 };
-  const prev = {};
-  const open = [from];
-  const done = new Set();
-  while (open.length) {
-    open.sort((a, b) => dist[a] - dist[b]);
-    const cur = open.shift();
-    if (cur === to) break;
-    if (done.has(cur)) continue;
-    done.add(cur);
-    for (const n of neighbors(cur)) {
-      const k = G.ctrl[n] === side ? 1 : 2.5; // по чужой земле «дороже»
-      const d = dist[cur] + distKm(cur, n) * k;
-      if (dist[n] === undefined || d < dist[n]) {
-        dist[n] = d;
-        prev[n] = cur;
-        open.push(n);
+    // смерть и возрождение
+    if (!this.alive && !this.eliminated && this.phase === 'play') {
+      this.respawnT -= dt;
+      UI.setRespawn(Math.ceil(this.respawnT));
+      if (this.respawnT <= 0) {
+        if (this.beds[this.myTeam]) this.respawn();
+        else { // кровать сломали, пока мы ждали возрождения — выбываем
+          this.eliminated = true;
+          UI.setRespawn(0);
+          UI.center('ТЫ ВЫБЫЛ', 3);
+          Net.send({ t: 'dead', final: true, byEnemy: false, loot: null, how: 'не смог возродиться — кровати нет' });
+          if (Net.isHost) this.endMatch(this.enemyTeam());
+        }
       }
     }
-  }
-  if (dist[to] === undefined) return null;
-  const path = [];
-  for (let c = to; c !== from; c = prev[c]) path.unshift(c);
-  return path;
-}
 
-// Приказ группе дивизий идти в провинцию target
-function orderMove(units, target) {
-  if (!units.length || G.over) return false;
-  let ok = false;
-  // скорость группы — по самому медленному
-  const slowest = Math.min(...units.map(u => UNIT_TYPES[u.type].speed));
-  for (const u of units) {
-    if (u.retreating) continue;
-    // если уже идёт — сначала дойдёт до ближайшей провинции
-    const startFrom = u.progress > 0 && u.path.length ? u.path[0] : u.prov;
-    const p = findPath(startFrom, target, u.side);
-    if (p === null) continue;
-    if (u.battle && u.battle !== (p[0] || startFrom)) u.battle = null;
-    u.path = (startFrom !== u.prov) ? [startFrom, ...p] : p;
-    if (!u.path.length) u.progress = 0;
-    u.groupSpeed = units.length > 1 ? slowest : 0;
-    ok = true;
-  }
-  return ok;
-}
-
-function stopUnits(units) {
-  for (const u of units) {
-    if (u.retreating) continue;
-    u.battle = null;
-    if (u.progress > 0 && u.path.length) {
-      // возвращаемся назад, в свою провинцию
-      u.path = [];
-      u.progress = 0;
-    } else {
-      u.path = [];
+    // падение в пустоту
+    if (this.alive && P.pos.y < VOID_Y) {
+      if (this.phase === 'play') this.die(this.time - this.lastHitAt < 10, 'упал в пустоту');
+      else P.spawnAt(MAP.spawns[this.myTeam]);
     }
-  }
-}
 
-// ---------------- Бой ----------------
-
-function unitAttack(u, targetProv) {
-  const t = UNIT_TYPES[u.type];
-  let a = t.atk * u.str / 100;
-  if (u.type === 'tank') a *= TERRAIN[MAP[targetProv].t].tankPenalty;
-  if (MAP._isRiver(u.prov, targetProv)) a *= 0.7;
-  return a;
-}
-
-function unitDefense(u) {
-  const t = UNIT_TYPES[u.type];
-  return t.def * u.str / 100 * (1 + 0.1 * u.dug);
-}
-
-// Силы сторон (без случайности) — для подсказок и ИИ
-function estimateBattle(attackers, targetProv) {
-  const defSide = G.ctrl[targetProv];
-  const defenders = defendersOf(targetProv);
-  let ap = 0;
-  for (const u of attackers) ap += unitAttack(u, targetProv) * (0.4 + 0.6 * u.org / 100);
-  ap *= seasonMod(G.hour).k;
-  let dp = 0;
-  for (const u of defenders) dp += unitDefense(u) * (0.4 + 0.6 * u.org / 100);
-  dp += garrisonPower(targetProv) * G.gar[targetProv] / 100;
-  dp *= TERRAIN[MAP[targetProv].t].def * DEFENSE_BONUS[defSide];
-  return { ap, dp, defenders };
-}
-
-// Все идущие бои: { провинция: [атакующие] }
-function activeBattles() {
-  const b = {};
-  for (const u of G.units) if (u.battle) (b[u.battle] = b[u.battle] || []).push(u);
-  return b;
-}
-
-// Один час боя за провинцию
-function battleHour(prov, attackers) {
-  const est = estimateBattle(attackers, prov);
-  const defenders = est.defenders;
-  if (!defenders.length && !garrisonUp(prov)) {
-    // защитников нет — атакующие просто идут дальше
-    for (const u of attackers) u.battle = null;
-    return;
-  }
-  const ap = Math.max(est.ap * (0.85 + Math.random() * 0.3), 0.05);
-  const dp = Math.max(est.dp * (0.85 + Math.random() * 0.3), 0.05);
-  const defLoss = 2.4 * Math.pow(ap / dp, 0.7);
-  const atkLoss = 2.4 * Math.pow(dp / ap, 0.7);
-  for (const u of defenders) { u.org -= defLoss; u.str -= defLoss * 0.18; u.still = 0; }
-  G.gar[prov] = Math.max(0, G.gar[prov] - defLoss * (defenders.length ? 0.6 : 1.3));
-  G.garHit = G.garHit || {};
-  G.garHit[prov] = G.hour;
-  for (const u of attackers) { u.org -= atkLoss; u.str -= atkLoss * 0.18; }
-
-  // Сломавшиеся защитники отступают
-  let destroyed = 0, retreated = 0;
-  for (const u of defenders) {
-    if (u.str <= 0) { destroyed++; continue; }
-    if (u.org > 5) continue;
-    const back = retreatTarget(u, attackers);
-    if (back) {
-      u.path = [back]; u.progress = 0; u.retreating = true; u.dug = 0; u.battle = null;
-      u.org = Math.max(u.org, 0);
-      retreated++;
-    } else {
-      u.str = 0; destroyed++; // окружены
+    // медленное лечение
+    if (this.alive && this.hp < PLAYER.maxHp && this.time - this.lastHitAt > 5) {
+      this.regenT += dt;
+      if (this.regenT >= PLAYER.regenEvery) { this.regenT = 0; this.hp++; UI.hud(); }
     }
-  }
-  // Сломавшиеся атакующие прекращают наступление
-  for (const u of attackers) {
-    if (u.org <= 5 && u.str > 0) {
-      u.battle = null; u.path = []; u.progress = 0;
+
+    this.interact(dt);
+    if (Net.isHost && this.phase !== 'end' && this.phase !== 'countdown') this.runGenerators(dt);
+    this.pickup();
+    this.updateGenVisuals(dt);
+
+    // сеть: шлём свою позицию
+    this.sendT -= dt;
+    if (this.sendT <= 0 && Net.peers.size) {
+      this.sendT = 1 / NET_SEND_RATE;
+      const r = (v) => Math.round(v * 100) / 100;
+      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking });
     }
-  }
-  const atkSide = attackers[0].side;
-  const dead = removeDead();
-  if (destroyed) {
-    log(`${MAP[prov].n}: уничтожено дивизий ${SIDES[G.ctrl[prov]].gen}: ${destroyed}.`, G.ctrl[prov] === G.player ? 'bad' : 'good');
-  }
-  if (!defendersOf(prov).length && !garrisonUp(prov)) {
-    // Оборона прорвана — атакующие входят в провинцию
-    for (const u of attackers) if (u.str > 0 && u.battle === prov) u.battle = null;
-    log(`${SIDES[atkSide].name}: оборона в районе «${MAP[prov].n}» прорвана.`, atkSide === G.player ? 'good' : 'bad');
-  } else if (!attackers.some(u => u.battle === prov && u.str > 0)) {
-    log(`Атака ${SIDES[atkSide].gen} на «${MAP[prov].n}» захлебнулась.`, atkSide === G.player ? 'bad' : 'good');
-  }
-  return dead;
-}
-
-function removeDead() {
-  const before = G.units.length;
-  G.units = G.units.filter(u => u.str > 0);
-  return before - G.units.length;
-}
-
-function retreatTarget(u, attackers) {
-  const from = new Set(attackers.map(a => a.prov));
-  const options = neighbors(u.prov).filter(p => G.ctrl[p] === u.side && !from.has(p));
-  if (!options.length) return null;
-  options.sort((a, b) => unitsIn(b, u.side).length - unitsIn(a, u.side).length);
-  return options[0];
-}
-
-function capture(prov, side) {
-  if (G.ctrl[prov] === side) return;
-  const was = G.ctrl[prov];
-  G.ctrl[prov] = side;
-  G.gar[prov] = 0;
-  // Вражеские части, которые просто стояли/шли через эту провинцию, отходят
-  for (const u of G.units) {
-    if (u.prov === prov && u.side === was && !u.retreating) {
-      const back = neighbors(prov).find(p => G.ctrl[p] === was);
-      if (back) { u.path = [back]; u.progress = 0; u.retreating = true; u.battle = null; }
-      else u.str = 0;
+    if (Net.isHost && this.gensChanged && (this.gensSendT -= dt) <= 0) {
+      this.gensSendT = 0.25; this.gensChanged = false;
+      Net.send({ t: 'gens', c: this.gens.map((g) => g.count) });
     }
-  }
-  removeDead();
-  if (MAP[prov].vp >= 6 || MAP[prov].capital) {
-    log(`${SIDES[side].name} взяла ${MAP[prov].n}.`, side === G.player ? 'good' : 'bad');
-  }
-  G.mapDirty = true;
-}
+    Net.checkTimeouts();
+    if (this.remote) this.remote.update(dt);
+  },
 
-// ---------------- Движение ----------------
+  // ---------- Удары, стройка, поломка ----------
+  canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.shopOpen; },
 
-function moveHour(u) {
-  u.dp = 0;
-  if (!u.path.length || u.battle) return;
-  const next = u.path[0];
-  const enemyThere = G.ctrl[next] !== u.side && (defendersOf(next).length > 0 || garrisonUp(next));
-  if (enemyThere && !u.retreating) {
-    // упёрлись во врага — начинаем бой
-    u.battle = next;
-    u.progress = Math.min(u.progress, 0.15);
-    return;
-  }
-  let speed = u.groupSpeed || UNIT_TYPES[u.type].speed;            // км/ч
-  speed *= TERRAIN[MAP[next].t].move * seasonMod(G.hour).move;
-  if (G.ctrl[next] !== u.side) speed *= 0.5;                        // по чужой земле — осторожно
-  if (u.retreating) speed *= 1.2;
-  u.dp = speed / Math.max(distKm(u.prov, next), 10);
-  u.progress += u.dp;
-  u.still = 0; u.dug = 0;
-  if (u.progress >= 1) {
-    u.prov = next;
-    u.path.shift();
-    u.progress = 0;
-    if (G.ctrl[next] !== u.side) capture(next, u.side);
-    if (!u.path.length) { u.retreating = false; u.groupSpeed = 0; }
-  }
-}
+  interact(dt) {
+    const P = App.player, W = App.world;
+    this.highlight.visible = false;
+    const held = this.heldItem();
+    P.hand.show(this.alive ? held : null);
+    if (!this.canAct()) { this.breaking = null; UI.setBreak(0); return; }
 
-// ---------------- Производство ----------------
+    const eye = P.eyePos(), dir = P.lookDir();
+    const hit = W.raycast(eye, dir, PLAYER.reach);
+    let enemyDist = this.remote && this.remoteAlive && this.remote.visible ? this.remote.rayHit(eye, dir, PLAYER.hitReach) : null;
+    if (enemyDist !== null && hit && hit.dist < enemyDist) enemyDist = null; // блок ближе — бьём блок
 
-function canRecruit(side, prov, type) {
-  return !G.over && G.ctrl[prov] === side && (MAP[prov].ind || 0) > 0
-    && G.pp[side] >= UNIT_TYPES[type].cost;
-}
+    if (hit) { this.highlight.visible = true; this.highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5); }
 
-function recruit(side, prov, type) {
-  if (!canRecruit(side, prov, type)) return null;
-  G.pp[side] -= UNIT_TYPES[type].cost;
-  const q = { side, type, prov, left: UNIT_TYPES[type].train * 24, total: UNIT_TYPES[type].train * 24 };
-  G.queue.push(q);
-  return q;
-}
-
-function queueHour() {
-  for (const q of G.queue) q.left--;
-  const ready = G.queue.filter(q => q.left <= 0);
-  G.queue = G.queue.filter(q => q.left > 0);
-  for (const q of ready) {
-    let prov = q.prov;
-    if (G.ctrl[prov] !== q.side) {
-      prov = LAND_IDS.find(id => MAP[id].capital === q.side && G.ctrl[id] === q.side)
-        || LAND_IDS.find(id => G.ctrl[id] === q.side);
+    // ЛКМ — удар
+    if (Input.mouseLeftPressed) {
+      P.hand.swing();
+      Net.send({ t: 'swing' });
+      if (enemyDist !== null && this.hitCd <= 0) this.attack(dir);
     }
-    if (!prov) continue;
-    addUnit(q.side, q.type, prov);
-    if (q.side === G.player) log(`Дивизия готова: ${UNIT_TYPES[q.type].name} (${MAP[prov].n}).`, 'info');
-  }
-}
 
-// ---------------- Главный час ----------------
+    // зажатая ЛКМ — ломаем блок
+    if (Input.mouseLeft && enemyDist === null && hit && this.canBreak(hit.x, hit.y, hit.z, Input.mouseLeftPressed)) {
+      const b = this.breaking;
+      if (!b || b.x !== hit.x || b.y !== hit.y || b.z !== hit.z) this.breaking = { x: hit.x, y: hit.y, z: hit.z, t: 0 };
+      const need = BLOCKS[W.get(hit.x, hit.y, hit.z)].time;
+      this.breaking.t += dt;
+      if (Math.random() < dt * 4) P.hand.swing();
+      UI.setBreak(this.breaking.t / need);
+      if (this.breaking.t >= need) { this.breakBlock(hit.x, hit.y, hit.z); this.breaking = null; UI.setBreak(0); }
+    } else { this.breaking = null; UI.setBreak(0); }
 
-function tickHour() {
-  if (G.over) return;
-  G.hour++;
-
-  // ИИ думает два раза в сутки
-  if (G.hour % 12 === 0) runAI(enemyOf(G.player));
-
-  // Движение
-  for (const u of G.units) moveHour(u);
-
-  // Бои
-  const battles = activeBattles();
-  for (const prov in battles) {
-    const atk = battles[prov].filter(u => u.str > 0 && u.battle === prov);
-    if (atk.length) battleHour(prov, atk);
-  }
-
-  // Восстановление и окопы
-  for (const u of G.units) {
-    const own = G.ctrl[u.prov] === u.side;
-    if (!u.battle && !defendersUnderAttack(u)) {
-      u.org = Math.min(100, u.org + (u.path.length ? 0.5 : 2));
-      if (own && !u.path.length) u.str = Math.min(100, u.str + 0.08);
+    // ПКМ — поставить блок / съесть яблоко
+    if (Input.mouseRightPressed) {
+      const item = HOTBAR[this.slot];
+      if (item === 'apple') this.eatApple();
+      else if (item !== 'sword' && hit) this.placeBlock(hit, item);
     }
-    if (isIdle(u)) {
-      u.still++;
-      u.dug = Math.min(3, Math.floor(u.still / 48));
-    }
-  }
+  },
 
-  // Ополчение восстанавливается, если его не атакуют
-  // (пока к провинции идут враги — ополчение не собирается заново)
-  const threatened = new Set();
-  for (const u of G.units) if (u.path.length && G.ctrl[u.path[0]] !== u.side) threatened.add(u.path[0]);
-  for (const id of LAND_IDS) {
-    if (G.gar[id] < 100 && !threatened.has(id) && !(G.garHit && G.garHit[id] === G.hour)) G.gar[id] = Math.min(100, G.gar[id] + 0.4);
-  }
+  heldItem() {
+    const item = HOTBAR[this.slot];
+    if (item === 'sword') return { kind: 'sword', tier: this.inv.sword };
+    if (this.inv[item] <= 0) return null;
+    if (item === 'apple') return { kind: 'apple' };
+    return { kind: 'block', type: this.blockOf(item) };
+  },
 
-  // Экономика: доход за неделю делим на часы
-  for (const side of ['UA', 'RU']) G.pp[side] += income(side) / 168;
-  queueHour();
+  blockOf(item) {
+    return item === 'wool' ? TEAMS[this.myTeam].wool : item === 'planks' ? B.PLANKS : B.HARD;
+  },
 
-  if (G.hour % 24 === 0) checkVictory();
-  if (G.hour >= MAX_HOURS) finishByTime();
-}
-
-const _battleCache = { hour: -1, set: new Set() };
-function defendersUnderAttack(u) {
-  if (_battleCache.hour !== G.hour) {
-    _battleCache.hour = G.hour;
-    _battleCache.set = new Set(Object.keys(activeBattles()));
-  }
-  return _battleCache.set.has(u.prov) && u.side === G.ctrl[u.prov];
-}
-
-function checkVictory() {
-  if (G.over) return true;
-  for (const side of ['UA', 'RU']) {
-    if (lossShare(side) >= SURRENDER_AT) {
-      const w = enemyOf(side);
-      G.over = { winner: w, reason: `${SIDES[side].name} капитулировала: потеряно больше ${Math.round(SURRENDER_AT * 100)}% важных территорий.` };
-      log(G.over.reason, w === G.player ? 'good' : 'bad');
+  canBreak(x, y, z, tell) {
+    const t = App.world.get(x, y, z);
+    if (t === B.BED_R || t === B.BED_B) {
+      const team = t === B.BED_R ? 0 : 1;
+      if (team === this.myTeam) { if (tell) UI.feed('Это твоя кровать — её надо защищать!'); return false; }
       return true;
     }
-  }
-  if (LAND_IDS.every(id => MAP[id].core !== 'UA' || G.ctrl[id] === 'UA')) {
-    G.over = { winner: 'UA', reason: 'Украина вернула контроль над всеми своими территориями.' };
-    log(G.over.reason, G.player === 'UA' ? 'good' : 'bad');
-    return true;
-  }
-  for (const side of ['UA', 'RU']) {
-    if (!G.units.some(u => u.side === side) && !G.queue.some(q => q.side === side) && G.pp[side] < UNIT_TYPES.inf.cost) {
-      G.over = { winner: enemyOf(side), reason: `У стороны «${SIDES[side].name}» не осталось армии.` };
-      return true;
+    return App.world.isPlaced(x, y, z); // ломать можно только то, что поставили игроки
+  },
+
+  breakBlock(x, y, z) {
+    const t = App.world.get(x, y, z);
+    if (t === B.BED_R || t === B.BED_B) {
+      const team = t === B.BED_R ? 0 : 1;
+      this.destroyBed(team, true);
+      Net.send({ t: 'bed', team });
+      return;
     }
-  }
-  return false;
-}
+    App.world.set(x, y, z, B.AIR);
+    Net.send({ t: 'block', x, y, z, b: 0 });
+  },
 
-function finishByTime() {
-  const ua = lossShare('UA'), ru = lossShare('RU');
-  const winner = (ua - G.startLoss.UA) <= (ru - G.startLoss.RU) ? 'UA' : 'RU';
-  G.over = {
-    winner,
-    reason: `Прошло 2 года. Перемирие. Украина потеряла ${Math.round(ua * 100)}% очков, Россия — ${Math.round(ru * 100)}%.`,
-  };
-  log(G.over.reason, 'info');
-}
+  destroyBed(team, byMe) {
+    if (!this.beds[team]) return;
+    this.beds[team] = false;
+    for (const [x, y, z] of MAP.beds[team]) App.world.set(x, y, z, B.AIR);
+    if (team === this.myTeam) { UI.center('ТВОЯ КРОВАТЬ РАЗРУШЕНА!', 2.5); UI.feed('Твоя кровать разрушена — больше не возродишься!'); }
+    else UI.feed(byMe ? 'Ты сломал вражескую кровать! Добей соперника.' : `Кровать команды «${TEAMS[team].name}» разрушена`);
+    UI.hud();
+  },
 
-// ---------------- Сохранение ----------------
+  placeBlock(hit, item) {
+    if (this.inv[item] <= 0) return;
+    const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
+    const W = App.world, P = App.player;
+    if (!W.inside(x, y, z) || W.get(x, y, z) !== B.AIR) return;
+    if (y >= BUILD_LIMIT) { UI.feed('Выше строить нельзя'); return; }
+    // нельзя поставить блок внутрь себя или соперника
+    const hw = PLAYER.width / 2;
+    if (x + 1 > P.pos.x - hw && x < P.pos.x + hw && z + 1 > P.pos.z - hw && z < P.pos.z + hw &&
+        y + 1 > P.pos.y && y < P.pos.y + PLAYER.height) return;
+    if (this.remote && this.remoteAlive && this.remote.occupies(x, y, z)) return;
+    // нельзя закрывать генераторы
+    for (const g of this.gens) if (g.x === x && g.z === z && (y === g.y || y === g.y + 1)) return;
 
-const SAVE_KEY = 'frontline_save_rt1';
+    const type = this.blockOf(item);
+    W.set(x, y, z, type, true);
+    this.inv[item]--;
+    P.hand.swing();
+    Net.send({ t: 'block', x, y, z, b: type });
+    UI.hud();
+  },
 
-function saveGame() {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) { /* нет доступа — не страшно */ }
-}
+  eatApple() {
+    if (this.inv.apple <= 0 || this.hp >= PLAYER.maxHp) return;
+    this.inv.apple--;
+    this.hp = Math.min(PLAYER.maxHp, this.hp + APPLE_HEAL);
+    App.player.hand.swing();
+    UI.hud();
+  },
 
-function loadGame() {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return null;
-    const g = JSON.parse(raw);
-    if (!g || !g.ctrl || !g.units || g.hour === undefined) return null;
-    if (Object.keys(g.ctrl).some(id => !MAP[id])) { clearSave(); return null; }
-    G = g;
-    return G;
-  } catch (e) { return null; }
-}
+  attack(dir) {
+    const P = App.player;
+    let dmg = SWORDS[this.inv.sword].dmg;
+    const crit = !P.onGround && P.vel.y < -1;  // удар в падении — критический
+    if (crit) dmg = Math.round(dmg * 1.5);
+    const h = new THREE.Vector3(dir.x, 0, dir.z).normalize().multiplyScalar(PLAYER.knockback);
+    Net.send({ t: 'hit', dmg, kx: h.x, ky: 5.5, kz: h.z, crit });
+    this.hitCd = PLAYER.hitCooldown;
+    this.remote.hurt();
+    if (crit) UI.feed('Критический удар!');
+  },
 
-function clearSave() {
-  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ничего */ }
+  // По нам попали
+  takeHit(m) {
+    if (!this.alive || this.phase !== 'play') return;
+    this.hp -= m.dmg;
+    this.lastHitAt = this.time;
+    const v = App.player.vel;
+    v.x = m.kx; v.z = m.kz; v.y = m.ky;
+    App.player.onGround = false;
+    UI.flashDamage();
+    UI.hud();
+    if (this.hp <= 0) this.die(true, 'убит');
+  },
+
+  die(byEnemy, how) {
+    if (!this.alive) return;
+    this.alive = false;
+    const loot = { iron: this.inv.iron, gold: this.inv.gold };
+    const final = !this.beds[this.myTeam];
+    this.inv = this.newInventory();
+    this.hp = PLAYER.maxHp;
+    this.breaking = null;
+    UI.closeShop();
+    Net.send({ t: 'dead', final, byEnemy, loot: byEnemy ? loot : null, how });
+    // камера — над своей базой
+    const s = MAP.spawns[this.myTeam];
+    App.player.spawnAt({ x: s.x, y: s.y + 8, z: s.z, yaw: s.yaw });
+    App.player.pitch = -0.6;
+    App.player.frozen = true;
+    if (final) {
+      this.eliminated = true;
+      UI.center('ТЫ ВЫБЫЛ', 3);
+      UI.feed(`Ты ${how}. Кровати нет — ты выбываешь.`);
+      if (Net.isHost) this.endMatch(this.enemyTeam());
+    } else {
+      this.respawnT = PLAYER.respawnTime;
+      UI.feed(`Ты ${how}.` + (byEnemy && (loot.iron || loot.gold) ? ' Твои ресурсы забрал соперник.' : ''));
+    }
+    UI.hud();
+  },
+
+  respawn() {
+    this.alive = true;
+    this.hp = PLAYER.maxHp;
+    App.player.spawnAt(MAP.spawns[this.myTeam]);
+    App.player.frozen = false;
+    UI.setRespawn(0);
+    Net.send({ t: 'respawn' });
+    UI.hud();
+  },
+
+  // ---------- Генераторы ----------
+  runGenerators(dt) {
+    for (const g of this.gens) {
+      if (g.count >= g.max) continue;
+      g.t += dt;
+      if (g.t >= g.every) { g.t = 0; g.count++; this.gensChanged = true; }
+    }
+  },
+
+  pickup() {
+    if (!this.alive || this.phase === 'countdown' || this.phase === 'end') return;
+    const p = App.player.pos;
+    this.gens.forEach((g, i) => {
+      if (g.count <= 0) return;
+      const dx = p.x - (g.x + 0.5), dz = p.z - (g.z + 0.5);
+      if (Math.hypot(dx, dz) > PICKUP_RADIUS || Math.abs(p.y - g.y) > 1.5) return;
+      if (Net.isHost) {
+        this.inv[g.res] += g.count;
+        g.count = 0; this.gensChanged = true;
+        UI.hud();
+      } else if (this.time - this.pickT[i] > 0.5) {
+        this.pickT[i] = this.time;
+        Net.send({ t: 'pick', g: i });
+      }
+    });
+  },
+
+  makeGenVisuals() {
+    this.genVis = MAP.gens.map((g) => {
+      const color = GEN_TYPES[g.type].res === 'iron' ? 0xdedede : 0xf2c230;
+      const cube = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.3 }));
+      cube.position.set(g.x + 0.5, g.y + 0.6, g.z + 0.5);
+      App.scene.add(cube);
+      const label = UI.textSprite('');
+      label.position.set(g.x + 0.5, g.y + 1.25, g.z + 0.5);
+      App.scene.add(label);
+      return { cube, label, shown: -1 };
+    });
+  },
+
+  updateGenVisuals(dt) {
+    this.gens.forEach((g, i) => {
+      const v = this.genVis[i];
+      v.cube.visible = g.count > 0;
+      v.cube.rotation.y += dt * 2;
+      v.cube.position.y = g.y + 0.6 + Math.sin(this.time * 2 + i) * 0.08;
+      if (v.shown !== g.count) { v.shown = g.count; UI.setTextSprite(v.label, g.count > 0 ? `×${g.count}` : ''); }
+    });
+  },
+
+  // ---------- Магазин ----------
+  nearShop() {
+    const s = MAP.shops[this.myTeam], p = App.player.pos;
+    return Math.hypot(p.x - (s.x + 0.5), p.z - (s.z + 0.5)) < SHOP_RADIUS && Math.abs(p.y - s.y) < 2;
+  },
+
+  buy(i) {
+    const item = SHOP[i];
+    if (!item || !this.alive) return;
+    for (const r in item.cost) if (this.inv[r] < item.cost[r]) { UI.shopMsg('Не хватает ресурсов'); return; }
+    if (item.sword !== undefined && this.inv.sword >= item.sword) { UI.shopMsg('У тебя уже меч не хуже'); return; }
+    for (const r in item.cost) this.inv[r] -= item.cost[r];
+    if (item.give) for (const r in item.give) this.inv[r] += item.give[r];
+    if (item.sword !== undefined) { this.inv.sword = item.sword; this.slot = 0; }
+    UI.shopMsg('Куплено: ' + item.name);
+    UI.hud();
+  },
+
+  // ---------- Сообщения по сети ----------
+  onPeerJoin(id) {
+    // к хосту подключился гость — ждём от него 'hello'
+  },
+
+  onPeerLeave(id) {
+    if (Net.isHost) {
+      UI.feed(`${this.remoteName || 'Соперник'} отключился`);
+      if (this.remote) { this.remote.dispose(); this.remote = null; }
+      this.phase = 'solo';
+      App.player.frozen = false;
+      this.alive = true; this.eliminated = false;
+      UI.hideEnd();
+      UI.setRespawn(0);
+      UI.lobby(`Код комнаты: <b>${Net.code}</b> — ждём соперника…`);
+      UI.hud();
+    } else {
+      UI.fatal('Хост вышел из игры или связь пропала.');
+    }
+  },
+
+  onMessage(from, m) {
+    switch (m.t) {
+      case 'hello': // гость представился (видит только хост)
+        this.remoteName = m.name;
+        if (this.remote) this.remote.dispose();
+        this.remote = new Avatar(App.scene, m.name, 1);
+        UI.lobby(`Код комнаты: <b>${Net.code}</b> — против тебя: <b>${escapeHtml(m.name)}</b>`);
+        Net.send({ t: 'start', hostName: this.myName });
+        this.startMatch();
+        break;
+      case 'start': // хост начал матч (видит только гость)
+        if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, 0); }
+        UI.lobby(`Комната <b>${Net.code}</b> — против тебя: <b>${escapeHtml(this.remoteName)}</b>`);
+        this.startMatch();
+        break;
+      case 'pos':
+        if (this.remote) this.remote.setState(m);
+        break;
+      case 'swing':
+        if (this.remote) this.remote.swing();
+        break;
+      case 'block':
+        if (m.b === 0) App.world.set(m.x, m.y, m.z, B.AIR);
+        else App.world.set(m.x, m.y, m.z, m.b, true);
+        if (this.breaking && this.breaking.x === m.x && this.breaking.y === m.y && this.breaking.z === m.z) this.breaking = null;
+        break;
+      case 'bed':
+        this.destroyBed(m.team, false);
+        break;
+      case 'hit':
+        this.takeHit(m);
+        break;
+      case 'dead':
+        this.remoteAlive = false;
+        if (this.remote) this.remote.setVisible(false);
+        if (m.loot) { this.inv.iron += m.loot.iron; this.inv.gold += m.loot.gold; }
+        UI.feed(m.byEnemy
+          ? `${this.remoteName} ${m.how === 'убит' ? 'сражён' : 'сброшен в пустоту'} тобой!` + (m.loot && (m.loot.iron || m.loot.gold) ? ` +${m.loot.iron} жел. +${m.loot.gold} зол.` : '')
+          : `${this.remoteName}: ${m.how}`);
+        if (m.final) { UI.feed(`${this.remoteName} выбывает!`); if (Net.isHost) this.endMatch(this.myTeam); }
+        UI.hud();
+        break;
+      case 'respawn':
+        this.remoteAlive = true;
+        if (this.remote) this.remote.setVisible(true);
+        break;
+      case 'gens':
+        m.c.forEach((c, i) => { if (this.gens[i]) this.gens[i].count = c; });
+        break;
+      case 'pick': { // гость подобрал ресурсы (видит только хост)
+        const g = this.gens[m.g];
+        if (!g || g.count <= 0) return;
+        Net.send({ t: 'got', res: g.res, n: g.count });
+        g.count = 0; this.gensChanged = true; this.gensSendT = 0;
+        break;
+      }
+      case 'got':
+        this.inv[m.res] += m.n;
+        UI.hud();
+        break;
+      case 'win':
+        this.endMatch(m.team);
+        break;
+    }
+  },
+};
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }

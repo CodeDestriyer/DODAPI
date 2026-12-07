@@ -1,0 +1,173 @@
+// ============================================================
+// main.js — ЗАПУСК: 3D-сцена, меню, клавиши, главный цикл
+// ============================================================
+
+const App = {
+  scene: null, camera: null, renderer: null, atlas: null, world: null, player: null,
+  started: false,
+  canvas: null,
+
+  lock() { if (this.started && !Game.shopOpen && Game.phase !== 'end') this.canvas.requestPointerLock(); },
+};
+
+function setupScene() {
+  const canvas = $('game');
+  App.canvas = canvas;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  App.renderer = renderer;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x8cc4f0);
+  scene.fog = new THREE.Fog(0x8cc4f0, 45, 120);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 2.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+  sun.position.set(0.5, 1, 0.3);
+  scene.add(sun);
+  App.scene = scene;
+
+  const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 300);
+  scene.add(camera); // камера в сцене — чтобы был виден предмет в руке
+  App.camera = camera;
+
+  // облака — просто плоские белые коробки высоко в небе
+  const rnd = mulberry32(7);
+  const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, fog: false });
+  for (let i = 0; i < 18; i++) {
+    const c = new THREE.Mesh(new THREE.BoxGeometry(6 + rnd() * 12, 1.5, 4 + rnd() * 10), cloudMat);
+    c.position.set(-40 + rnd() * 130, 46 + rnd() * 6, -30 + rnd() * 160);
+    scene.add(c);
+  }
+
+  App.atlas = buildAtlas();
+  App.world = new World(scene, App.atlas);
+  App.player = new LocalPlayer(App.world, camera);
+
+  const resize = () => {
+    renderer.setSize(innerWidth, innerHeight, false);
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+  };
+  addEventListener('resize', resize);
+  resize();
+
+  // пока в меню — показываем красивый облёт карты
+  buildMap(App.world);
+}
+
+// ---------- Меню ----------
+function setupMenu() {
+  $('version').textContent = VERSION;
+  document.title = GAME_TITLE;
+  $('name').value = localStorage.getItem('nk_name') || 'Игрок' + ((Math.random() * 900 + 100) | 0);
+  const params = new URLSearchParams(location.search);
+  if (params.get('join')) $('code').value = params.get('join').toUpperCase();
+  if (params.has('local')) $('modeLocal').checked = true;
+
+  const mode = () => ($('modeLocal').checked ? 'local' : 'online');
+  const name = () => { const n = $('name').value.trim().slice(0, 14) || 'Игрок'; localStorage.setItem('nk_name', n); return n; };
+  const busy = (text) => { $('status').textContent = text; $('create').disabled = $('join').disabled = !!text; };
+
+  Net.on('error', (text) => {
+    if (App.started) UI.fatal(text);
+    else { busy(''); $('status').textContent = text; }
+  });
+  Net.on('message', (from, m) => Game.onMessage(from, m));
+  Net.on('join', (id) => Game.onPeerJoin(id));
+  Net.on('leave', (id) => Game.onPeerLeave(id));
+
+  $('create').onclick = () => {
+    if (mode() === 'online' && typeof Peer === 'undefined') { $('status').textContent = 'Не загрузилась библиотека PeerJS.'; return; }
+    busy('Создаю комнату…');
+    const n = name();
+    Net.on('ready', (code) => {
+      startGame(n, 0);
+      const link = location.origin + location.pathname + '?join=' + code + (mode() === 'local' ? '&local' : '');
+      UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
+      $('copyLink').onclick = () => { navigator.clipboard.writeText(link); UI.feed('Ссылка скопирована — отправь её другу'); };
+      UI.feed('Пока никого нет — можно потренироваться строить.');
+    });
+    Net.host(mode());
+  };
+
+  $('join').onclick = () => {
+    const code = $('code').value.trim();
+    if (code.length < 4) { $('status').textContent = 'Введи код комнаты'; return; }
+    busy('Подключаюсь…');
+    const n = name();
+    Net.on('ready', () => {
+      startGame(n, 1);
+      UI.lobby('Подключено, ждём начала…');
+      Net.send({ t: 'hello', name: n });
+    });
+    Net.join(mode(), code);
+  };
+
+  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName }); Game.startMatch(); App.lock(); };
+  $('fatalBtn').onclick = () => location.href = location.pathname;
+  $('pause').onclick = () => App.lock();
+  $('shopClose').onclick = () => UI.closeShop();
+}
+
+function startGame(name, team) {
+  $('menu').hidden = true;
+  $('hud').hidden = false;
+  App.started = true;
+  UI.init();
+  Game.init(name, team);
+  App.lock();
+}
+
+// ---------- Клавиши-действия ----------
+function setupKeys() {
+  addEventListener('keydown', (e) => {
+    if (!App.started || e.repeat) return;
+    const digit = e.code.startsWith('Digit') ? Number(e.code.slice(5)) : 0;
+    if (Game.shopOpen) {
+      if (digit >= 1 && digit <= SHOP.length) Game.buy(digit - 1);
+      if (e.code === 'KeyB' || e.code === 'Escape') UI.closeShop();
+      return;
+    }
+    if (digit >= 1 && digit <= HOTBAR.length) { Game.slot = digit - 1; UI.hud(); }
+    if (e.code === 'KeyB' && Input.locked) UI.openShop();
+  });
+  addEventListener('wheel', (e) => {
+    if (!Input.locked) return;
+    Game.slot = (Game.slot + (e.deltaY > 0 ? 1 : HOTBAR.length - 1)) % HOTBAR.length;
+    UI.hud();
+  }, { passive: true });
+}
+
+// ---------- Главный цикл ----------
+let lastT = performance.now();
+let menuAngle = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+
+  if (App.started) {
+    App.player.update(dt);
+    Game.update(dt);
+    UI.hint();
+    $('pause').hidden = Input.locked || Game.shopOpen || Game.phase === 'end' || !$('fatal').hidden;
+  } else {
+    // облёт карты за меню
+    menuAngle += dt * 0.08;
+    App.camera.position.set(24 + Math.sin(menuAngle) * 40, 34, 48 + Math.cos(menuAngle) * 55);
+    App.camera.lookAt(24, 18, 48);
+  }
+  App.world.update();
+  Input.endFrame();
+  App.renderer.render(App.scene, App.camera);
+}
+
+setupScene();
+Input.init(App.canvas);
+setupMenu();
+setupKeys();
+requestAnimationFrame(loop);
+console.log(`${GAME_TITLE} ${VERSION} загружена`);
+
+// для отладки из консоли браузера (F12): DBG.Game, DBG.App …
+window.DBG = { App, Game, Net, Input };

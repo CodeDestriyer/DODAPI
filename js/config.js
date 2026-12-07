@@ -1,0 +1,95 @@
+// ============================================================
+// config.js — ВСЕ ЧИСЛА И НАСТРОЙКИ ИГРЫ
+// Баланс меняем здесь, логику — в других файлах.
+// ============================================================
+
+const VERSION = 'v0.1';
+const GAME_TITLE = 'Небесные кровати';
+
+// Размер мира в блоках (x — ширина, y — высота, z — длина)
+const WORLD = { X: 48, Y: 40, Z: 96 };
+const CHUNK = 16;            // мир режется на куски 16×16×16 для быстрой перерисовки
+const BUILD_LIMIT = 34;      // выше этой высоты строить нельзя
+const VOID_Y = -12;          // упал ниже — умер
+
+// ---------- Типы блоков ----------
+// tiles: [верх, бока, низ] — номера картинок в атласе (textures.js)
+// time: сколько секунд ломать (null = нельзя сломать)
+const B = {
+  AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOL_R: 4, WOOL_B: 5,
+  PLANKS: 6, HARD: 7, BED_R: 8, BED_B: 9, IRON_PAD: 10, GOLD_PAD: 11, SHOP: 12, BASE: 13,
+};
+const BLOCKS = {
+  [B.GRASS]:    { name: 'Трава',         tiles: ['grass_top', 'grass_side', 'dirt'] },
+  [B.DIRT]:     { name: 'Земля',         tiles: ['dirt', 'dirt', 'dirt'] },
+  [B.STONE]:    { name: 'Скала',         tiles: ['stone', 'stone', 'stone'] },
+  [B.WOOL_R]:   { name: 'Шерсть',        tiles: ['wool_r', 'wool_r', 'wool_r'], time: 0.3 },
+  [B.WOOL_B]:   { name: 'Шерсть',        tiles: ['wool_b', 'wool_b', 'wool_b'], time: 0.3 },
+  [B.PLANKS]:   { name: 'Доски',         tiles: ['planks', 'planks', 'planks'], time: 1.2 },
+  [B.HARD]:     { name: 'Крепкий камень',tiles: ['hard', 'hard', 'hard'], time: 2.5 },
+  [B.BED_R]:    { name: 'Кровать',       tiles: ['bed_r_top', 'bed_r_side', 'planks'], time: 0.8 },
+  [B.BED_B]:    { name: 'Кровать',       tiles: ['bed_b_top', 'bed_b_side', 'planks'], time: 0.8 },
+  [B.IRON_PAD]: { name: 'Генератор',     tiles: ['iron_pad', 'stone', 'stone'] },
+  [B.GOLD_PAD]: { name: 'Генератор',     tiles: ['gold_pad', 'stone', 'stone'] },
+  [B.SHOP]:     { name: 'Лавка',         tiles: ['shop_top', 'shop_side', 'planks'] },
+  [B.BASE]:     { name: 'Плита базы',    tiles: ['base', 'stone', 'stone'] },
+};
+
+// ---------- Команды ----------
+const TEAMS = [
+  { name: 'Красные', css: '#ff5a5a', color: 0xd83a3a, wool: B.WOOL_R, bed: B.BED_R },
+  { name: 'Синие',   css: '#5a8cff', color: 0x3a62d8, wool: B.WOOL_B, bed: B.BED_B },
+];
+
+// ---------- Игрок ----------
+const PLAYER = {
+  width: 0.6, height: 1.8, eye: 1.62, eyeSneak: 1.45,
+  walk: 4.6,          // блоков в секунду
+  sneak: 1.6,
+  jump: 8.4,          // начальная скорость прыжка
+  gravity: 28,
+  reach: 4.5,         // как далеко ставим/ломаем блоки
+  hitReach: 3.4,      // как далеко бьём
+  hitCooldown: 0.45,  // секунд между ударами
+  knockback: 7,
+  maxHp: 20,
+  regenEvery: 2.5,    // +1 здоровья каждые N секунд, если тебя не били 5 секунд
+  respawnTime: 4,
+};
+
+// ---------- Мечи (урон в половинках сердца) ----------
+const SWORDS = [
+  { name: 'Деревянный меч', dmg: 4, color: 0x9a6b3a },
+  { name: 'Каменный меч',   dmg: 5, color: 0x8a8a8a },
+  { name: 'Железный меч',   dmg: 7, color: 0xe8e8e8 },
+];
+
+// Ячейки хотбара (клавиши 1–5)
+const HOTBAR = ['sword', 'wool', 'planks', 'hard', 'apple'];
+
+// ---------- Магазин ----------
+const SHOP = [
+  { name: 'Шерсть ×16',        cost: { iron: 4 },  give: { wool: 16 } },
+  { name: 'Доски ×16',         cost: { gold: 4 },  give: { planks: 16 } },
+  { name: 'Крепкий камень ×12',cost: { iron: 24 }, give: { hard: 12 } },
+  { name: 'Каменный меч',      cost: { iron: 10 }, sword: 1 },
+  { name: 'Железный меч',      cost: { gold: 7 },  sword: 2 },
+  { name: 'Яблоко (+8 ❤)',     cost: { gold: 3 },  give: { apple: 1 } },
+];
+const APPLE_HEAL = 8;
+const SHOP_RADIUS = 4;  // как близко подойти к лавке
+
+// ---------- Генераторы ресурсов ----------
+// every — раз в сколько секунд появляется 1 штука, max — сколько может лежать
+const GEN_TYPES = {
+  base_iron:   { res: 'iron', every: 1.2, max: 48 },
+  base_gold:   { res: 'gold', every: 7,   max: 12 },
+  center_gold: { res: 'gold', every: 3,   max: 16 },
+};
+const PICKUP_RADIUS = 1.6;
+
+// ---------- Сеть ----------
+const NET_PREFIX = 'nebkrov-v1-';   // приставка к коду комнаты на сервере PeerJS
+const NET_SEND_RATE = 15;           // сколько раз в секунду отправляем свою позицию
+const NET_TIMEOUT = 8;              // секунд тишины = игрок отключился
+const COUNTDOWN = 5;                // отсчёт перед началом матча
