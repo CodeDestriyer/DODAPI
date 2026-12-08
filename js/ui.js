@@ -24,16 +24,6 @@ const UI = {
       d.onclick = () => { Game.slot = i; this.hud(); };
       bar.appendChild(d);
     });
-    // магазин
-    const list = $('shopList');
-    list.innerHTML = '';
-    SHOP.forEach((it, i) => {
-      const b = document.createElement('button');
-      const cost = `${it.cost.coin} <img class="coin" src="${itemIconURL('coin', 0)}">`;
-      b.innerHTML = `<span class="key">${i + 1}</span> ${it.name} <span class="cost">${cost}</span>`;
-      b.onclick = () => Game.buy(i);
-      list.appendChild(b);
-    });
   },
 
   // Обновить нижнюю панель и кровати
@@ -46,6 +36,7 @@ const UI = {
     for (let i = 0; i < PLAYER.maxHp / 2; i++) h += hp >= (i + 1) * 2 ? '<i class="full">♥</i>' : hp === i * 2 + 1 ? '<i class="half">♥</i>' : '<i>♥</i>';
     $('hearts').innerHTML = h;
     $('res').innerHTML = `<img class="coin" src="${itemIconURL('coin', 0)}"> ${inv.coin}`;
+    this.updateShop(); // монетки могли прийти, пока лавка открыта
 
     const slots = $('hotbar').children;
     HOTBAR.forEach((item, i) => {
@@ -117,6 +108,7 @@ const UI = {
     if (!force && !Game.nearShop()) { this.feed('Подойди к торговцу на своём острове (клик по нему или B)'); return; }
     Game.shopOpen = true;
     if (Game.traders[Game.myTeam]) Game.traders[Game.myTeam].react('open'); // торговец кивает: «Чего желаешь?»
+    this.buildShop();
     $('shop').hidden = false;
     $('shopMsg').textContent = '';
     document.exitPointerLock();
@@ -128,6 +120,66 @@ const UI = {
     App.lock();
   },
   shopMsg(t) { $('shopMsg').textContent = t; },
+
+  // картинка товара: блоки — кубиком, мечи/яблоко — пиксельной иконкой
+  shopIcon(it) {
+    if (it.icon === 'sword') return itemIconURL('sword', it.tier);
+    if (it.icon === 'apple') return itemIconURL('apple', 0);
+    const tile = it.icon === 'wool' ? (Game.myTeam === 1 ? 'wool_b' : 'wool_r') : it.icon;
+    return blockIconURL(tile, tile);
+  },
+
+  // Плитки лавки (строим при каждом открытии — цвет шерсти зависит от команды)
+  buildShop() {
+    $('shopTitle').textContent = 'Лавка: ' + TRADERS[Game.myTeam].name;
+    const list = $('shopList');
+    list.innerHTML = '';
+    SHOP.forEach((it, i) => {
+      const b = document.createElement('button');
+      b.className = 'tile';
+      b.innerHTML = `<span class="num">${i + 1}</span><img class="tico" src="${this.shopIcon(it)}">` +
+        (it.count ? `<span class="tcnt">${it.count}</span>` : '') +
+        `<span class="tname">${it.name}</span><span class="tprice"></span>`;
+      // покупаем сразу при нажатии (не ждём, пока кнопку отпустят) — так быстрее
+      b.onpointerdown = (e) => { if (e.button === 0) Game.buy(i); };
+      b.onpointerenter = () => { $('shopInfo').textContent = it.desc || ''; };
+      list.appendChild(b);
+    });
+    $('shopInfo').textContent = 'Наведи на товар — расскажу, что это.';
+    this.updateShop();
+  },
+
+  // Что по карману, что уже есть — перекрашиваем плитки
+  updateShop() {
+    if (!Game.shopOpen) return;
+    const inv = Game.inv, coinImg = `<img src="${itemIconURL('coin', 0)}">`;
+    $('shopCoins').innerHTML = `${coinImg} ${inv.coin}`;
+    [...$('shopList').children].forEach((b, i) => {
+      const it = SHOP[i];
+      const owned = it.sword !== undefined && inv.sword >= it.sword;
+      const poor = !owned && Object.keys(it.cost).some((r) => inv[r] < it.cost[r]);
+      b.classList.toggle('owned', owned);
+      b.classList.toggle('poor', poor);
+      b.querySelector('.tprice').innerHTML = owned ? '✔ есть' : `${coinImg} ${it.cost.coin} <i class="lock">🔒</i>`;
+    });
+  },
+
+  // Отклик плитки на покупку: ok — вспышка и «+16», иначе — тряска
+  shopResult(i, ok) {
+    const b = $('shopList').children[i];
+    if (!b) return;
+    b.classList.remove('okFlash', 'noFlash');
+    void b.offsetWidth; // перезапуск анимации
+    b.classList.add(ok ? 'okFlash' : 'noFlash');
+    if (ok) {
+      const plus = document.createElement('span');
+      plus.className = 'plus';
+      plus.textContent = SHOP[i].count ? '+' + SHOP[i].count : '+1';
+      b.appendChild(plus);
+      setTimeout(() => plus.remove(), 700);
+    }
+    this.updateShop();
+  },
 
   // ---------- Сундук-хранилище ----------
   openChest() {

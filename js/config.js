@@ -3,7 +3,7 @@
 // Баланс меняем здесь, логику — в других файлах.
 // ============================================================
 
-const VERSION = 'v0.8';
+const VERSION = 'v0.9';
 const GAME_TITLE = 'Небесные кровати';
 
 // Размер мира в блоках (x — ширина, y — высота, z — длина)
@@ -90,17 +90,19 @@ const SWORDS = [
 const HOTBAR = ['sword', 'wool', 'planks', 'hard', 'apple'];
 
 // ---------- Магазин ----------
-const SHOP = [
 // Единственная валюта — золотые монетки (coin). Появляешься с пустыми руками — всё покупается.
-  { name: 'Деревянный меч',    cost: { coin: 6 },  sword: 0 },
-  { name: 'Шерсть ×16',        cost: { coin: 4 },  give: { wool: 16 } },
-  { name: 'Каменный меч',      cost: { coin: 16 }, sword: 1 },
-  { name: 'Доски ×16',         cost: { coin: 12 }, give: { planks: 16 } },
-  { name: 'Железный меч',      cost: { coin: 40 }, sword: 2 },
-  { name: 'Крепкий камень ×12',cost: { coin: 24 }, give: { hard: 12 } },
-  { name: 'Яблоко (+8 ❤)',     cost: { coin: 10 }, give: { apple: 1 } },
+// Порядок = номер клавиши (1–7) в лавке. icon — какую картинку рисовать, count — цифра на плитке,
+// desc — подсказка внизу лавки, когда наводишь мышку.
+const APPLE_HEAL = 8;  // сколько здоровья даёт яблоко (в половинках сердца)
+const SHOP = [
+  { name: 'Шерсть',         icon: 'wool',   count: 16, cost: { coin: 4 },  give: { wool: 16 },  desc: 'Дешёвый блок для мостов. Ломается быстро.' },
+  { name: 'Деревянный меч', icon: 'sword',  tier: 0,   cost: { coin: 6 },  sword: 0, desc: `Урон ${SWORDS[0].dmg / 2} ❤. Куда лучше кулака!` },
+  { name: 'Каменный меч',   icon: 'sword',  tier: 1,   cost: { coin: 16 }, sword: 1, desc: `Урон ${SWORDS[1].dmg / 2} ❤.` },
+  { name: 'Железный меч',   icon: 'sword',  tier: 2,   cost: { coin: 40 }, sword: 2, desc: `Урон ${SWORDS[2].dmg / 2} ❤. Самый сильный.` },
+  { name: 'Доски',          icon: 'planks', count: 16, cost: { coin: 12 }, give: { planks: 16 }, desc: 'Ломаются дольше шерсти — для укрытий.' },
+  { name: 'Крепкий камень', icon: 'hard',   count: 12, cost: { coin: 24 }, give: { hard: 12 },   desc: 'Очень прочный — обложи им кровать.' },
+  { name: 'Яблоко',         icon: 'apple',  cost: { coin: 10 }, give: { apple: 1 }, desc: `+${APPLE_HEAL / 2} ❤ здоровья. ПКМ с яблоком в руке — съесть.` },
 ];
-const APPLE_HEAL = 8;
 const PLACE_REPEAT = 0.2;    // секунд между блоками на опоре, если держать ПКМ
 const VOID_PLACE_TIME = 0.5; // сколько секунд держать кнопку, чтобы блок «проявился» там, где под ним пусто
 const GHOST_OPACITY = [0.12, 0.7]; // прозрачность призрака: в начале и перед тем, как он станет блоком

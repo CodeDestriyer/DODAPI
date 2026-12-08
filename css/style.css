@@ -74,11 +74,49 @@ details p { margin: 6px 0; }
 #pause { background: rgba(0,0,0,0.35); cursor: pointer; text-align: center; }
 #pause p { color: #ccc; line-height: 1.6; }
 #shop { background: rgba(0,0,0,0.4); }
-#shopList { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
-#shopList button { text-align: left; display: flex; align-items: center; }
-#shopList .cost { margin-left: auto; color: #ffe27a; font-size: 14px; display: flex; align-items: center; gap: 4px; }
+/* Лавка: крупные плитки, чтобы покупать с одного клика */
+.shopPanel { max-width: 760px; padding: 16px 18px; background: rgba(20, 22, 30, 0.97); }
+.shopHead { display: flex; align-items: center; justify-content: space-between; }
+.shopHead h2 { margin: 0; }
+#shopCoins { display: flex; align-items: center; gap: 8px; font-size: 26px; font-weight: bold; color: #ffd84a;
+  background: #14161e; border: 2px solid #000; padding: 4px 14px; text-shadow: 2px 2px 0 #000; }
+#shopCoins img { width: 28px; height: 28px; image-rendering: pixelated; }
+#shopList { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0 10px; }
+.tile { position: relative; display: flex; flex-direction: column; align-items: center; padding: 8px 6px 0; height: 168px;
+  background: #3b5a3e; border: 3px solid #0e1a10; box-shadow: inset 0 -3px 0 #2a432d, inset 0 3px 0 #557d59;
+  transition: transform 0.06s, filter 0.1s; overflow: hidden; }
+.tile:hover { background: #4a7250; transform: translateY(-2px); }
+.tile:active { transform: translateY(1px) scale(0.98); }
+.tile .num { position: absolute; top: 4px; left: 4px; min-width: 24px; padding: 1px 5px; background: #1b1d26; border: 2px solid #000;
+  font-size: 15px; font-weight: bold; color: #fff; }
+.tile .tico { width: 72px; height: 72px; image-rendering: pixelated; margin-top: 6px; filter: drop-shadow(3px 3px 0 rgba(0,0,0,0.45)); }
+.tile .tcnt { position: absolute; top: 72px; right: 22px; font-size: 20px; font-weight: bold; text-shadow: 2px 2px 0 #000; }
+.tile .tname { font-weight: bold; font-size: 16px; margin-top: 6px; text-shadow: 2px 2px 0 #000; white-space: nowrap; }
+.tile .tprice { position: absolute; left: 0; right: 0; bottom: 0; height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  background: #1b1d26; font-size: 20px; font-weight: bold; color: #ffe27a; text-shadow: 1px 1px 0 #000; }
+.tile .tprice img { width: 22px; height: 22px; image-rendering: pixelated; }
+.tile .lock { display: none; font-style: normal; font-size: 16px; }
+/* не хватает монеток — плитка красноватая, цена красная, замочек */
+.tile.poor { background: #5e3434; box-shadow: inset 0 -3px 0 #432424, inset 0 3px 0 #7d4a4a; border-color: #1e0e0e; }
+.tile.poor:hover { background: #6e3c3c; }
+.tile.poor .tprice { color: #ff7a6a; }
+.tile.poor .lock { display: inline; }
+/* меч уже есть (или лучше) — серая плитка с галочкой */
+.tile.owned { background: #3a3d48; box-shadow: none; border-color: #111; filter: grayscale(0.7); }
+.tile.owned .tprice { color: #9fe39a; font-size: 16px; }
+/* вспышка после клика: зелёная — куплено, красная с тряской — нельзя */
+.tile.okFlash { animation: okFlash 0.35s; }
+.tile.noFlash { animation: noFlash 0.35s; }
+@keyframes okFlash { 0% { filter: brightness(1.9); transform: scale(1.05); } 100% { filter: none; transform: none; } }
+@keyframes noFlash { 0%, 100% { transform: none; } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
+.tile .plus { position: absolute; top: 40px; left: 0; right: 0; text-align: center; font-size: 22px; font-weight: bold; color: #7dff7a;
+  text-shadow: 2px 2px 0 #000; pointer-events: none; animation: plusUp 0.7s forwards; }
+@keyframes plusUp { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-34px); } }
+.shopFoot { display: flex; justify-content: space-between; gap: 10px; min-height: 24px; font-size: 15px; }
+#shopInfo { color: #ddd; }
+.shopKeys { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: #aaa; font-size: 14px; }
 img.coin { width: 18px; height: 18px; image-rendering: pixelated; vertical-align: middle; }
-#shopMsg { min-height: 22px; color: #ffcf6a; margin-bottom: 8px; }
+#shopMsg { color: #ffcf6a; white-space: nowrap; }
 #end, #fatal { background: rgba(0,0,0,0.55); text-align: center; }
 #chest { background: rgba(0,0,0,0.4); }
 .chestHelp { color: #ccc; font-size: 14px; margin: 4px 0 10px; }

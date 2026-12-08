@@ -219,3 +219,24 @@ function itemIconURL(kind, tier) {
   }
   return (_iconCache[key] = c.toDataURL());
 }
+
+// Иконка блока «кубиком» (видно верх и два бока) — для лавки
+function blockIconURL(topTile, sideTile) {
+  const key = 'cube:' + topTile + sideTile;
+  if (_iconCache[key]) return _iconCache[key];
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  const atlas = App.atlas.canvas, k = 1 / 16;
+  // рисуем плитку 16×16, перекошенную матрицей (a,b,c,d,e,f), и затемняем её на dark
+  const face = (tile, a, b, cc, d, e, f, dark) => {
+    ctx.setTransform(a, b, cc, d, e, f);
+    ctx.drawImage(atlas, TILE_INDEX[tile] * TILE, 0, TILE, TILE, 0, 0, 16, 16);
+    if (dark) { ctx.fillStyle = `rgba(0,0,0,${dark})`; ctx.fillRect(0, 0, 16, 16); }
+  };
+  face(topTile, 14 * k, -7 * k, 14 * k, 7 * k, 2, 8, 0);      // верх
+  face(sideTile, 14 * k, 7 * k, 0, 1, 2, 8, 0.18);              // левый бок
+  face(sideTile, 14 * k, -7 * k, 0, 1, 16, 15, 0.38);           // правый бок
+  return (_iconCache[key] = c.toDataURL());
+}

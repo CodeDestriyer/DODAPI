@@ -555,14 +555,19 @@ const Game = {
     const item = SHOP[i];
     if (!item || !this.alive) return;
     const tr = this.traders[this.myTeam];
-    for (const r in item.cost) if (this.inv[r] < item.cost[r]) { UI.shopMsg('Не хватает ресурсов'); tr.react('poor'); return; }
-    if (item.sword !== undefined && this.inv.sword >= item.sword) { UI.shopMsg('У тебя уже меч не хуже'); tr.react('sword'); return; }
+    if (item.sword !== undefined && this.inv.sword >= item.sword) {
+      UI.shopMsg('У тебя уже меч не хуже'); tr.react('sword'); UI.shopResult(i, false); return;
+    }
+    for (const r in item.cost) if (this.inv[r] < item.cost[r]) {
+      UI.shopMsg(`Не хватает ${item.cost[r] - this.inv[r]} монеток`); tr.react('poor'); UI.shopResult(i, false); return;
+    }
     for (const r in item.cost) this.inv[r] -= item.cost[r];
     if (item.give) for (const r in item.give) this.inv[r] += item.give[r];
     if (item.sword !== undefined) { this.inv.sword = item.sword; this.slot = 0; }
-    UI.shopMsg('Куплено: ' + item.name);
+    UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
     tr.react('buy');
     UI.hud();
+    UI.shopResult(i, true);
   },
 
   // ---------- Сообщения по сети ----------
