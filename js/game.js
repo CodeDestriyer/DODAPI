@@ -231,9 +231,13 @@ const Game = {
     // ЛКМ (и ПКМ) по торговцу или сундуку — открыть их
     if ((Input.mouseLeftPressed || Input.mouseRightPressed) && enemyDist === null && this.useStation(trader, hit)) return;
 
+    // Кнопка «ставить»: с блоком в руке — ЛКМ (и ПКМ тоже). Соперник в прицеле — ЛКМ бьёт его (тогда place = null).
+    const isBlock = held && held.kind === 'block';
+    const useHeld = Input.mouseRight || (isBlock && Input.mouseLeft);
+    const usePressed = Input.mouseRightPressed || (isBlock && Input.mouseLeftPressed);
     if (slow) {
       const key = place.x + ',' + place.y + ',' + place.z;
-      if (Input.mouseRight) {
+      if (useHeld) {
         if (!this.fill || this.fill.key !== key) this.fill = { key, t: 0 };
         this.fill.t += dt;
         const f = Math.min(1, this.fill.t / VOID_PLACE_TIME);
@@ -245,20 +249,20 @@ const Game = {
       } else this.fill = null;
     } else {
       this.fill = null;
-      // обычный блок — сразу по ПКМ (зажал — ставит дальше сам)
-      if (place && (Input.mouseRightPressed || (Input.mouseRight && this.placeCd <= 0)))
-        if (this.placeAt(place.x, place.y, place.z, HOTBAR[this.slot])) this.placeCd = PLACE_REPEAT;
+      // обычный блок — сразу по нажатию (зажал — ставит дальше сам)
+      if (place && (usePressed || (useHeld && this.placeCd <= 0)))
+        if (this.placeAt(place.x, place.y, place.z, HOTBAR[this.slot])) { this.placeCd = PLACE_REPEAT; P.hand.swing(); }
     }
 
-    // ЛКМ — удар
-    if (Input.mouseLeftPressed) {
+    // ЛКМ — удар (с блоком в руке — только если в прицеле соперник)
+    if (Input.mouseLeftPressed && (!isBlock || enemyDist !== null)) {
       P.hand.swing();
       Net.send({ t: 'swing' });
       if (enemyDist !== null && this.hitCd <= 0) this.attack(dir);
     }
 
-    // зажатая ЛКМ — ломаем блок
-    if (Input.mouseLeft && enemyDist === null && hit && this.canBreak(hit.x, hit.y, hit.z, Input.mouseLeftPressed)) {
+    // зажатая ЛКМ — ломаем блок (с блоком в руке не ломаем — ЛКМ ставит; возьми меч/кулак, клавиша 1)
+    if (Input.mouseLeft && !isBlock && enemyDist === null && hit && this.canBreak(hit.x, hit.y, hit.z, Input.mouseLeftPressed)) {
       const b = this.breaking;
       if (!b || b.x !== hit.x || b.y !== hit.y || b.z !== hit.z) this.breaking = { x: hit.x, y: hit.y, z: hit.z, t: 0 };
       const need = BLOCKS[W.get(hit.x, hit.y, hit.z)].time;

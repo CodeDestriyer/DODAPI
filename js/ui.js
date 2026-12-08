@@ -55,7 +55,10 @@ const UI = {
     const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${Game.beds[t] ? '🛏️ цела' : '❌ сломана'}</span>`;
     $('beds').innerHTML = bed(0) + bed(1);
     const s = $('sword');
-    s.textContent = HOTBAR[Game.slot] === 'sword' ? (inv.sword >= 0 ? SWORDS[inv.sword].name : 'Кулак — меч купи у торговца') : '';
+    const it = HOTBAR[Game.slot];
+    s.textContent = it === 'sword' ? (inv.sword >= 0 ? SWORDS[inv.sword].name + ' — ЛКМ: бить и ломать' : 'Кулак — ЛКМ: бить и ломать')
+      : it === 'apple' ? (inv.apple ? 'Яблоко — ПКМ: съесть' : '')
+      : inv[it] ? 'ЛКМ — поставить блок (ломать — возьми меч или кулак, клавиша 1)' : '';
   },
 
   // Лента событий справа сверху
