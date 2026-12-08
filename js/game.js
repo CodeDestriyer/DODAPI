@@ -58,6 +58,13 @@ const Game = {
     this.ghost.visible = false;
     this.ghostType = -1;
     App.scene.add(this.ghost);
+    // трещины на блоке, который ломаем (картинка меняется по мере поломки)
+    this.crackTex = crackTextures();
+    this.crack = new THREE.Mesh(new THREE.BoxGeometry(1.006, 1.006, 1.006),
+      new THREE.MeshBasicMaterial({ map: this.crackTex[0], transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    this.crack.visible = false;
+    App.scene.add(this.crack);
+    this.particles = []; // кусочки сломанных блоков
     this.placeCd = 0;
     this.fill = null;   // {key, t} — какой призрак сейчас «проявляем» и сколько секунд держим кнопку
     this.resetRound();
@@ -151,6 +158,7 @@ const Game = {
     if (Net.isHost && this.phase !== 'end' && this.phase !== 'countdown') this.runGenerators(dt);
     this.pickup();
     this.updateGenVisuals(dt);
+    this.updateParticles(dt);
 
     // сеть: шлём свою позицию
     this.sendT -= dt;
@@ -184,6 +192,7 @@ const Game = {
     const P = App.player, W = App.world;
     this.highlight.visible = false;
     this.ghost.visible = false;
+    this.crack.visible = false;
     this.placeCd = Math.max(0, this.placeCd - dt);
     const held = this.heldItem();
     P.hand.show(held);
@@ -201,37 +210,30 @@ const Game = {
       if (d !== null && d < traderDist && (!hit || d < hit.dist)) { trader = i; traderDist = d; }
     });
 
-    // куда встанет блок: к блоку под прицелом, а если прицел смотрит в пустоту —
-    // в ближайшую пустую клетку рядом с блоками (мост вперёд, блок под собой)
+    // Куда встанет блок: ровно к грани блока под прицелом. Если так нельзя (прицел смотрит в пустоту
+    // или в эту клетку мешаешь ты сам) — помощник ищет клетку для моста: под ногами по взгляду или у края.
     let place = null, assist = false;
     if (held && held.kind === 'block' && enemyDist === null && trader < 0) {
-      const footY = Math.floor(P.pos.y + 0.01);
-      let fromHit = null;
-      if (hit) {
+      // смотришь почти себе под ноги — режим моста: клетка впереди на уровне под ногами
+      if (dir.y < BRIDGE_LOOK) { place = this.findBridgeAhead(dir); assist = !!place; }
+      if (!place && hit) {
         const c = { x: hit.x + hit.nx, y: hit.y + hit.ny, z: hit.z + hit.nz };
-        if (this.canPlaceAt(c.x, c.y, c.z)) fromHit = c;
+        if (this.canPlaceAt(c.x, c.y, c.z)) { place = c; assist = false; }
       }
-      if (fromHit && fromHit.y < footY) place = fromHit;              // к боку блока ниже ног — обычный мост
-      else {
-        const ahead = this.findBridgeAhead(dir);                       // смотрим вниз у края — продолжение моста
-        if (ahead) { place = ahead; assist = true; }
-        else if (fromHit) place = fromHit;                             // обычная стройка
-        else { place = this.findBridgeCell(eye, dir); assist = !!place; } // смотрим в пустоту
-      }
+      if (!place) { place = this.findBridgeAhead(dir) || this.findBridgeCell(eye, dir); assist = !!place; }
     }
-    // под клеткой пусто — это блок «в воздух» (мост, блок под собой): его надо проявлять, держа кнопку
-    const inAir = place && !W.solid(place.x, place.y - 1, place.z);
-    if (inAir) this.showGhost(place, held.type);
+    // Призрак показывает клетку всегда. Блок НИЖЕ уровня ног (мост, блок под собой) проявляется,
+    // если держать ПКМ VOID_PLACE_TIME секунд, — против супербыстрых мостов. Всё остальное — сразу.
+    const slow = place && place.y < Math.floor(P.pos.y + 0.01);
+    if (place) this.showGhost(place, held.type);
     if (hit && !assist) { this.highlight.visible = true; this.highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5); }
 
     // ЛКМ (и ПКМ) по торговцу или сундуку — открыть их
     if ((Input.mouseLeftPressed || Input.mouseRightPressed) && enemyDist === null && this.useStation(trader, hit)) return;
 
-    if (inAir) {
-      // держим ПКМ (или ЛКМ по призраку в пустоте) — призрак наливается цветом и становится блоком
-      const holding = Input.mouseRight || (assist && Input.mouseLeft);
+    if (slow) {
       const key = place.x + ',' + place.y + ',' + place.z;
-      if (holding) {
+      if (Input.mouseRight) {
         if (!this.fill || this.fill.key !== key) this.fill = { key, t: 0 };
         this.fill.t += dt;
         const f = Math.min(1, this.fill.t / VOID_PLACE_TIME);
@@ -240,11 +242,10 @@ const Game = {
         if (f >= 1) { this.placeAt(place.x, place.y, place.z, HOTBAR[this.slot]); this.fill = null; }
         this.breaking = null;
         return; // кнопка занята стройкой — не бьём и не ломаем
-      }
-      this.fill = null;
+      } else this.fill = null;
     } else {
       this.fill = null;
-      // блок на опору — сразу по ПКМ (зажал — ставит дальше сам)
+      // обычный блок — сразу по ПКМ (зажал — ставит дальше сам)
       if (place && (Input.mouseRightPressed || (Input.mouseRight && this.placeCd <= 0)))
         if (this.placeAt(place.x, place.y, place.z, HOTBAR[this.slot])) this.placeCd = PLACE_REPEAT;
     }
@@ -264,7 +265,8 @@ const Game = {
       this.breaking.t += dt;
       if (Math.random() < dt * 4) P.hand.swing();
       UI.setBreak(this.breaking.t / need);
-      if (this.breaking.t >= need) { this.breakBlock(hit.x, hit.y, hit.z); this.breaking = null; UI.setBreak(0); }
+      this.showCrack(hit.x, hit.y, hit.z, this.breaking.t / need);
+      if (this.breaking.t >= need) { this.breakBlock(hit.x, hit.y, hit.z); this.breaking = null; UI.setBreak(0); this.crack.visible = false; }
     } else { this.breaking = null; UI.setBreak(0); }
 
     // ПКМ — съесть яблоко
@@ -364,14 +366,53 @@ const Game = {
       Net.send({ t: 'bed', team });
       return;
     }
+    this.spawnDebris(x, y, z, App.world.get(x, y, z));
     App.world.set(x, y, z, B.AIR);
     Net.send({ t: 'block', x, y, z, b: 0 });
+  },
+
+  // Трещины на ломаемом блоке: f — от 0 до 1
+  showCrack(x, y, z, f) {
+    const h = blockHeight(App.world.get(x, y, z));
+    const stage = Math.min(this.crackTex.length - 1, Math.floor(f * this.crackTex.length));
+    if (this.crack.material.map !== this.crackTex[stage]) { this.crack.material.map = this.crackTex[stage]; this.crack.material.needsUpdate = true; }
+    this.crack.scale.set(1, h, 1);
+    this.crack.position.set(x + 0.5, y + h / 2, z + 0.5);
+    this.crack.visible = true;
+  },
+
+  // Блок сломан — разлетаются кусочки с его текстурой
+  spawnDebris(x, y, z, type) {
+    const def = BLOCKS[type];
+    if (!def) return;
+    if (!this.debrisGeo) this.debrisGeo = new THREE.BoxGeometry(0.13, 0.13, 0.13);
+    const mat = ItemMeshes.tileMaterial(def.tiles[1]);
+    for (let i = 0; i < 10; i++) {
+      const m = new THREE.Mesh(this.debrisGeo, mat);
+      m.position.set(x + 0.2 + Math.random() * 0.6, y + 0.2 + Math.random() * 0.5, z + 0.2 + Math.random() * 0.6);
+      const v = new THREE.Vector3(m.position.x - x - 0.5, 0, m.position.z - z - 0.5).multiplyScalar(5);
+      v.y = 2 + Math.random() * 2.5;
+      App.scene.add(m);
+      this.particles.push({ m, v, life: 0.5 + Math.random() * 0.35 });
+    }
+  },
+  updateParticles(dt) {
+    this.particles = this.particles.filter((p) => {
+      p.life -= dt;
+      if (p.life <= 0) { App.scene.remove(p.m); return false; }
+      p.v.y -= 18 * dt;
+      p.m.position.addScaledVector(p.v, dt);
+      const below = App.world.solid(Math.floor(p.m.position.x), Math.floor(p.m.position.y - 0.06), Math.floor(p.m.position.z));
+      if (below && p.v.y < 0) { p.v.set(p.v.x * 0.5, 0, p.v.z * 0.5); } // упал на блок
+      p.m.scale.setScalar(Math.min(1, p.life * 3));
+      return true;
+    });
   },
 
   destroyBed(team, byMe) {
     if (!this.beds[team]) return;
     this.beds[team] = false;
-    for (const [x, y, z] of MAP.beds[team]) App.world.set(x, y, z, B.AIR);
+    for (const [x, y, z] of MAP.beds[team]) { this.spawnDebris(x, y, z, App.world.get(x, y, z)); App.world.set(x, y, z, B.AIR); }
     if (this.traders[team]) this.traders[team].react('bed');
     if (team === this.myTeam) { UI.center('ТВОЯ КРОВАТЬ РАЗРУШЕНА!', 2.5); UI.feed('Твоя кровать разрушена — больше не возродишься!'); }
     else UI.feed(byMe ? 'Ты сломал вражескую кровать! Добей соперника.' : `Кровать команды «${TEAMS[team].name}» разрушена`);
@@ -613,7 +654,7 @@ const Game = {
         if (this.remote) this.remote.swing();
         break;
       case 'block':
-        if (m.b === 0) App.world.set(m.x, m.y, m.z, B.AIR);
+        if (m.b === 0) { this.spawnDebris(m.x, m.y, m.z, App.world.get(m.x, m.y, m.z)); App.world.set(m.x, m.y, m.z, B.AIR); }
         else App.world.set(m.x, m.y, m.z, m.b, true);
         if (this.breaking && this.breaking.x === m.x && this.breaking.y === m.y && this.breaking.z === m.z) this.breaking = null;
         break;

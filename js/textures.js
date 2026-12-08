@@ -240,3 +240,37 @@ function blockIconURL(topTile, sideTile) {
   face(sideTile, 14 * k, -7 * k, 0, 1, 16, 15, 0.38);           // правый бок
   return (_iconCache[key] = c.toDataURL());
 }
+
+// Трещины для ломаемого блока: несколько картинок, на каждой следующей трещин больше
+function crackTextures(stages = 8) {
+  const rnd = mulberry32(777);
+  // рисуем «ветвящиеся» трещины случайными шагами от центра; запоминаем порядок пикселей
+  const order = [], seen = new Set();
+  for (let branch = 0; branch < 7; branch++) {
+    let x = 6 + ((rnd() * 4) | 0), y = 6 + ((rnd() * 4) | 0);
+    const dx = rnd() < 0.5 ? -1 : 1, dy = rnd() < 0.5 ? -1 : 1;
+    for (let k = 0; k < 11; k++) {
+      if (!seen.has(x + ',' + y)) { seen.add(x + ',' + y); order.push([x, y, branch]); }
+      if (rnd() < 0.55) x += dx; else y += dy;
+      if (rnd() < 0.2) x -= dx;
+      if (x < 0 || y < 0 || x > 15 || y > 15) break;
+    }
+  }
+  order.sort((a, b) => Math.hypot(a[0] - 7.5, a[1] - 7.5) - Math.hypot(b[0] - 7.5, b[1] - 7.5)); // растут от центра
+  const list = [];
+  for (let s = 0; s < stages; s++) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 16;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = `rgba(0,0,0,${0.04 + s * 0.025})`; // блок слегка темнеет
+    ctx.fillRect(0, 0, 16, 16);
+    ctx.fillStyle = 'rgba(20,16,12,0.8)';
+    const n = Math.ceil(order.length * (s + 1) / stages);
+    for (let i = 0; i < n; i++) ctx.fillRect(order[i][0], order[i][1], 1, 1);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    list.push(tex);
+  }
+  return list;
+}

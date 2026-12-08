@@ -67,8 +67,8 @@ class LocalPlayer {
     const hw = PLAYER.width / 2, H = PLAYER.height;
     let res = null;
     for (let y = Math.floor(py); y <= Math.floor(py + H - 0.001); y++)
-      for (let z = Math.floor(pz - hw); z <= Math.floor(pz + hw); z++)
-        for (let x = Math.floor(px - hw); x <= Math.floor(px + hw); x++) {
+      for (let z = Math.floor(pz - hw); z <= Math.floor(pz + hw - 0.001); z++)     // -0.001: блок вплотную не мешает
+        for (let x = Math.floor(px - hw); x <= Math.floor(px + hw - 0.001); x++) {
           const h = blockHeight(this.world.get(x, y, z));
           if (!h || py >= y + h || py + H <= y) continue;
           if (!res) res = { top: y + h, bottom: y };
