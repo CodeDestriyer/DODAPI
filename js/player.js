@@ -214,6 +214,22 @@ const ItemMeshes = {
       const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06), basic(0x6b4423));
       handle.position.y = -0.08;
       g.add(blade, tip, guard, handle);
+    } else if (what.kind === 'tool') {
+      // инструмент: деревянная ручка + железная «голова»
+      const box = (w, h, d, c, x, y, z, rz = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); m.rotation.z = rz; g.add(m); };
+      const iron = 0xcfd3d8, dark = 0x8a8f96;
+      if (what.tool === 'pick') {
+        box(0.06, 0.62, 0.06, 0x8a5a2c, 0, 0.2, 0);
+        box(0.44, 0.08, 0.07, iron, 0, 0.5, 0);
+        box(0.08, 0.08, 0.07, dark, -0.24, 0.46, 0); box(0.08, 0.08, 0.07, dark, 0.24, 0.46, 0);
+      } else if (what.tool === 'axe') {
+        box(0.06, 0.62, 0.06, 0x8a5a2c, 0, 0.2, 0);
+        box(0.2, 0.22, 0.05, iron, 0.11, 0.44, 0);
+        box(0.04, 0.24, 0.055, dark, 0.22, 0.44, 0);
+      } else {
+        box(0.05, 0.36, 0.04, iron, -0.04, 0.32, 0, -0.18); box(0.05, 0.36, 0.04, iron, 0.04, 0.32, 0, 0.18);
+        box(0.1, 0.12, 0.05, 0xc83434, -0.08, 0.06, 0); box(0.1, 0.12, 0.05, 0xc83434, 0.08, 0.06, 0);
+      }
     } else if (what.kind === 'apple') {
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), basic(0xd43030));
       const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.05), basic(0x3a8a2a));
@@ -227,12 +243,13 @@ const ItemMeshes = {
 // Короткая запись предмета для сети: 's1' меч, 'b4' блок, 'a' яблоко, '' пусто
 function itemCode(what) {
   if (!what) return '';
-  return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : 'a';
+  return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : what.kind === 'tool' ? 't' + what.tool : 'a';
 }
 function itemFromCode(code) {
   if (!code) return null;
   if (code[0] === 's') return { kind: 'sword', tier: +code.slice(1) };
   if (code[0] === 'b') return { kind: 'block', type: +code.slice(1) };
+  if (code[0] === 't') return { kind: 'tool', tool: code.slice(1) };
   return { kind: 'apple' };
 }
 
@@ -271,7 +288,7 @@ class HeldItem {
     this.key = key;
     if (this.current) this.slot.remove(this.current);
     this.current = ItemMeshes.build(what);
-    if (what && what.kind === 'sword') this.current.rotation.set(-0.6, 0, 0.15);
+    if (what && (what.kind === 'sword' || what.kind === 'tool')) this.current.rotation.set(-0.6, 0, 0.15);
     if (what && what.kind === 'block') this.current.rotation.set(0, 0.6, 0);
     this.slot.add(this.current);
   }

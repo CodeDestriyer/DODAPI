@@ -131,12 +131,13 @@ function setupKeys() {
       return;
     }
     if (Game.shopOpen) {
-      if (digit >= 1 && digit <= SHOP.length) Game.buy(digit - 1);
+      if (e.code.startsWith('Digit')) { const i = (digit + 9) % 10; if (i < SHOP.length) Game.buy(i); } // 1…9, 0 = десятый
       if (e.code === 'KeyB' || e.code === 'Escape') UI.closeShop();
       return;
     }
     if (digit >= 1 && digit <= HOTBAR.length) { Game.slot = digit - 1; UI.hud(); }
     if (e.code === 'KeyB' && Input.locked) UI.openShop();
+    if (e.code === 'KeyM') UI.feed(Sound.toggleMute() ? 'Звук выключен (M — включить)' : 'Звук включён');
   });
   addEventListener('wheel', (e) => {
     if (!Input.locked) return;

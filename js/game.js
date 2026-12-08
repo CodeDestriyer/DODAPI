@@ -66,13 +66,14 @@ const Game = {
     App.scene.add(this.crack);
     this.particles = []; // кусочки сломанных блоков
     this.placeCd = 0;
+    this.breakCd = 0;   // пауза после сломанного блока
     this.fill = null;   // {key, t} — какой призрак сейчас «проявляем» и сколько секунд держим кнопку
     this.resetRound();
     this.phase = 'solo'; // пока ждём соперника — можно собрать монетки и потренироваться
     UI.hud();
   },
 
-  newInventory() { return { sword: -1, wool: 0, planks: 0, hard: 0, apple: 0, coin: 0 }; }, // пустые руки
+  newInventory() { return { sword: -1, wool: 0, planks: 0, hard: 0, apple: 0, coin: 0, pick: 0, axe: 0, shears: 0 }; }, // пустые руки
 
   resetRound() {
     buildMap(App.world);
@@ -259,18 +260,36 @@ const Game = {
       P.hand.swing();
       Net.send({ t: 'swing' });
       if (enemyDist !== null && this.hitCd <= 0) this.attack(dir);
+      else if (!this.breaking) Sound.play('swing');
     }
 
-    // зажатая ЛКМ — ломаем блок (с блоком в руке не ломаем — ЛКМ ставит; возьми меч/кулак, клавиша 1)
+    // зажатая ЛКМ — ломаем блок (с блоком в руке не ломаем — ЛКМ ставит; возьми меч/кулак/инструмент)
+    this.breakCd -= dt;
     if (Input.mouseLeft && !isBlock && enemyDist === null && hit && this.canBreak(hit.x, hit.y, hit.z, Input.mouseLeftPressed)) {
       const b = this.breaking;
-      if (!b || b.x !== hit.x || b.y !== hit.y || b.z !== hit.z) this.breaking = { x: hit.x, y: hit.y, z: hit.z, t: 0 };
-      const need = BLOCKS[W.get(hit.x, hit.y, hit.z)].time;
-      this.breaking.t += dt;
-      if (Math.random() < dt * 4) P.hand.swing();
-      UI.setBreak(this.breaking.t / need);
-      this.showCrack(hit.x, hit.y, hit.z, this.breaking.t / need);
-      if (this.breaking.t >= need) { this.breakBlock(hit.x, hit.y, hit.z); this.breaking = null; UI.setBreak(0); this.crack.visible = false; }
+      if (!b || b.x !== hit.x || b.y !== hit.y || b.z !== hit.z) this.breaking = { x: hit.x, y: hit.y, z: hit.z, f: 0, tick: 0 };
+      const type = W.get(hit.x, hit.y, hit.z), def = BLOCKS[type];
+      if (this.breakCd <= 0) {
+        // время: подходящий инструмент — быстрее, в воздухе — в AIR_BREAK_SLOW раз медленнее
+        let need = def.time;
+        if (held && held.kind === 'tool' && def.tool === held.tool) need /= TOOLS[held.tool].speed;
+        if (!P.onGround) need *= AIR_BREAK_SLOW;
+        this.breaking.f += dt / need;
+        // каждые 0.2 с — стук, взмах и пара крошек
+        if ((this.breaking.tick -= dt) <= 0) {
+          this.breaking.tick = 0.2;
+          P.hand.swing();
+          Sound.block('dig', type, hit);
+          this.spawnDebris(hit.x, hit.y, hit.z, type, 2, hit);
+        }
+      }
+      UI.setBreak(this.breaking.f);
+      this.showCrack(hit.x, hit.y, hit.z, this.breaking.f);
+      if (this.breaking.f >= 1) {
+        this.breakBlock(hit.x, hit.y, hit.z);
+        this.breaking = null; UI.setBreak(0); this.crack.visible = false;
+        this.breakCd = BREAK_DELAY;
+      }
     } else { this.breaking = null; UI.setBreak(0); }
 
     // ПКМ — съесть яблоко
@@ -346,6 +365,7 @@ const Game = {
     const item = HOTBAR[this.slot];
     if (item === 'sword') return this.inv.sword >= 0 ? { kind: 'sword', tier: this.inv.sword } : null;
     if (this.inv[item] <= 0) return null;
+    if (TOOLS[item]) return { kind: 'tool', tool: item };
     if (item === 'apple') return { kind: 'apple' };
     return { kind: 'block', type: this.blockOf(item) };
   },
@@ -370,7 +390,9 @@ const Game = {
       Net.send({ t: 'bed', team });
       return;
     }
-    this.spawnDebris(x, y, z, App.world.get(x, y, z));
+    const type = App.world.get(x, y, z);
+    this.spawnDebris(x, y, z, type);
+    Sound.block('break', type, { x, y, z });
     App.world.set(x, y, z, B.AIR);
     Net.send({ t: 'block', x, y, z, b: 0 });
   },
@@ -386,18 +408,26 @@ const Game = {
   },
 
   // Блок сломан — разлетаются кусочки с его текстурой
-  spawnDebris(x, y, z, type) {
+  // n — сколько кусочков; face — если есть, крошки летят от грани, по которой бьём (нормаль nx,ny,nz)
+  spawnDebris(x, y, z, type, n = 10, face = null) {
     const def = BLOCKS[type];
     if (!def) return;
     if (!this.debrisGeo) this.debrisGeo = new THREE.BoxGeometry(0.13, 0.13, 0.13);
     const mat = ItemMeshes.tileMaterial(def.tiles[1]);
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < n; i++) {
       const m = new THREE.Mesh(this.debrisGeo, mat);
       m.position.set(x + 0.2 + Math.random() * 0.6, y + 0.2 + Math.random() * 0.5, z + 0.2 + Math.random() * 0.6);
       const v = new THREE.Vector3(m.position.x - x - 0.5, 0, m.position.z - z - 0.5).multiplyScalar(5);
       v.y = 2 + Math.random() * 2.5;
+      if (face) { // крошка вылетает с той грани, по которой бьём
+        m.scale.setScalar(0.6);
+        m.position.set(x + 0.5 + face.nx * 0.55 + (Math.random() - 0.5) * 0.6 * (1 - Math.abs(face.nx)),
+                       y + 0.5 + face.ny * 0.55 + (Math.random() - 0.5) * 0.6 * (1 - Math.abs(face.ny)),
+                       z + 0.5 + face.nz * 0.55 + (Math.random() - 0.5) * 0.6 * (1 - Math.abs(face.nz)));
+        v.set(face.nx * 1.5 + (Math.random() - 0.5), 1.5 + Math.random(), face.nz * 1.5 + (Math.random() - 0.5));
+      }
       App.scene.add(m);
-      this.particles.push({ m, v, life: 0.5 + Math.random() * 0.35 });
+      this.particles.push({ m, v, life: face ? 0.35 : 0.5 + Math.random() * 0.35, size: face ? 0.6 : 1 });
     }
   },
   updateParticles(dt) {
@@ -408,7 +438,7 @@ const Game = {
       p.m.position.addScaledVector(p.v, dt);
       const below = App.world.solid(Math.floor(p.m.position.x), Math.floor(p.m.position.y - 0.06), Math.floor(p.m.position.z));
       if (below && p.v.y < 0) { p.v.set(p.v.x * 0.5, 0, p.v.z * 0.5); } // упал на блок
-      p.m.scale.setScalar(Math.min(1, p.life * 3));
+      p.m.scale.setScalar(Math.min(p.size, p.life * 3));
       return true;
     });
   },
@@ -418,6 +448,7 @@ const Game = {
     this.beds[team] = false;
     for (const [x, y, z] of MAP.beds[team]) { this.spawnDebris(x, y, z, App.world.get(x, y, z)); App.world.set(x, y, z, B.AIR); }
     if (this.traders[team]) this.traders[team].react('bed');
+    Sound.play('bed');
     if (team === this.myTeam) { UI.center('ТВОЯ КРОВАТЬ РАЗРУШЕНА!', 2.5); UI.feed('Твоя кровать разрушена — больше не возродишься!'); }
     else UI.feed(byMe ? 'Ты сломал вражескую кровать! Добей соперника.' : `Кровать команды «${TEAMS[team].name}» разрушена`);
     UI.hud();
@@ -445,6 +476,7 @@ const Game = {
     App.world.set(x, y, z, type, true);
     this.inv[item]--;
     App.player.hand.swing();
+    Sound.block('place', type, { x, y, z });
     Net.send({ t: 'block', x, y, z, b: type });
     UI.hud();
     return true;
@@ -458,6 +490,7 @@ const Game = {
     this.inv.apple--;
     this.hp = Math.min(PLAYER.maxHp, this.hp + APPLE_HEAL);
     App.player.hand.swing();
+    Sound.play('eat');
     UI.hud();
   },
 
@@ -470,6 +503,7 @@ const Game = {
     Net.send({ t: 'hit', dmg, kx: h.x, ky: 5.5, kz: h.z, crit });
     this.hitCd = PLAYER.hitCooldown;
     this.remote.hurt();
+    Sound.play('hit');
     if (crit) UI.feed('Критический удар!');
   },
 
@@ -482,6 +516,7 @@ const Game = {
     v.x = m.kx; v.z = m.kz; v.y = m.ky;
     App.player.onGround = false;
     UI.flashDamage();
+    Sound.play('hurt');
     UI.hud();
     if (this.hp <= 0) this.die(true, 'убит');
   },
@@ -491,7 +526,8 @@ const Game = {
     this.alive = false;
     const loot = { coin: this.inv.coin };
     const final = !this.beds[this.myTeam];
-    this.inv = this.newInventory();
+    const tools = { pick: this.inv.pick, axe: this.inv.axe, shears: this.inv.shears };
+    this.inv = Object.assign(this.newInventory(), tools); // инструменты остаются навсегда
     this.hp = PLAYER.maxHp;
     this.breaking = null;
     UI.closeShop();
@@ -543,6 +579,7 @@ const Game = {
       if (Net.isHost) {
         this.inv[g.res] += g.count;
         g.count = 0; this.gensChanged = true;
+        Sound.play('coin');
         UI.hud();
       } else if (this.time - this.pickT[i] > 0.5) {
         this.pickT[i] = this.time;
@@ -600,17 +637,17 @@ const Game = {
     const item = SHOP[i];
     if (!item || !this.alive) return;
     const tr = this.traders[this.myTeam];
-    if (item.sword !== undefined && this.inv.sword >= item.sword) {
-      UI.shopMsg('У тебя уже меч не хуже'); tr.react('sword'); UI.shopResult(i, false); return;
-    }
-    for (const r in item.cost) if (this.inv[r] < item.cost[r]) {
-      UI.shopMsg(`Не хватает ${item.cost[r] - this.inv[r]} монеток`); tr.react('poor'); UI.shopResult(i, false); return;
-    }
+    const no = (msg, line) => { UI.shopMsg(msg); tr.react(line); UI.shopResult(i, false); Sound.play('deny'); };
+    if (item.sword !== undefined && this.inv.sword >= item.sword) return no('У тебя уже меч не хуже', 'sword');
+    if (item.tool && this.inv[item.tool]) return no('Это у тебя уже есть', 'have');
+    for (const r in item.cost) if (this.inv[r] < item.cost[r]) return no(`Не хватает ${item.cost[r] - this.inv[r]} монеток`, 'poor');
     for (const r in item.cost) this.inv[r] -= item.cost[r];
     if (item.give) for (const r in item.give) this.inv[r] += item.give[r];
     if (item.sword !== undefined) { this.inv.sword = item.sword; this.slot = 0; }
+    if (item.tool) this.inv[item.tool] = 1;
     UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
     tr.react('buy');
+    Sound.play('coin');
     UI.hud();
     UI.shopResult(i, true);
   },
@@ -655,11 +692,14 @@ const Game = {
         if (this.remote) this.remote.setState(m);
         break;
       case 'swing':
-        if (this.remote) this.remote.swing();
+        if (this.remote) { this.remote.swing(); Sound.play('swing', { x: this.remote.target.x - 0.5, y: this.remote.target.y, z: this.remote.target.z - 0.5 }); }
         break;
       case 'block':
-        if (m.b === 0) { this.spawnDebris(m.x, m.y, m.z, App.world.get(m.x, m.y, m.z)); App.world.set(m.x, m.y, m.z, B.AIR); }
-        else App.world.set(m.x, m.y, m.z, m.b, true);
+        if (m.b === 0) {
+          const old = App.world.get(m.x, m.y, m.z);
+          this.spawnDebris(m.x, m.y, m.z, old); Sound.block('break', old, m);
+          App.world.set(m.x, m.y, m.z, B.AIR);
+        } else { App.world.set(m.x, m.y, m.z, m.b, true); Sound.block('place', m.b, m); }
         if (this.breaking && this.breaking.x === m.x && this.breaking.y === m.y && this.breaking.z === m.z) this.breaking = null;
         break;
       case 'bed':
@@ -694,6 +734,7 @@ const Game = {
       }
       case 'got':
         this.inv[m.res] += m.n;
+        Sound.play('coin');
         UI.hud();
         break;
       case 'win':

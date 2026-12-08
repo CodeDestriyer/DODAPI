@@ -45,6 +45,7 @@ const UI = {
       const ico = s.querySelector('.ico'), cnt = s.querySelector('.cnt');
       if (item === 'sword') { ico.innerHTML = inv.sword >= 0 ? `<img src="${itemIconURL('sword', inv.sword)}">` : ''; ico.title = inv.sword >= 0 ? SWORDS[inv.sword].name : 'Пустая рука'; cnt.textContent = ''; }
       else if (item === 'apple') { ico.innerHTML = inv.apple ? `<img src="${itemIconURL('apple', 0)}">` : ''; cnt.textContent = inv.apple || ''; }
+      else if (TOOLS[item]) { ico.innerHTML = inv[item] ? `<img src="${itemIconURL('tool', item)}">` : ''; ico.title = TOOLS[item].name; cnt.textContent = ''; }
       else {
         const src = this.icons[item]();
         ico.innerHTML = inv[item] ? `<img src="${src}">` : '';
@@ -58,6 +59,7 @@ const UI = {
     const it = HOTBAR[Game.slot];
     s.textContent = it === 'sword' ? (inv.sword >= 0 ? SWORDS[inv.sword].name + ' — ЛКМ: бить и ломать' : 'Кулак — ЛКМ: бить и ломать')
       : it === 'apple' ? (inv.apple ? 'Яблоко — ПКМ: съесть' : '')
+      : TOOLS[it] ? (inv[it] ? `${TOOLS[it].name} — быстро ломает ${TOOLS[it].good} (ЛКМ)` : `${TOOLS[it].name} — купи у торговца`)
       : inv[it] ? 'ЛКМ — поставить блок (ломать — возьми меч или кулак, клавиша 1)' : '';
   },
 
@@ -128,6 +130,7 @@ const UI = {
   shopIcon(it) {
     if (it.icon === 'sword') return itemIconURL('sword', it.tier);
     if (it.icon === 'apple') return itemIconURL('apple', 0);
+    if (it.icon === 'tool') return itemIconURL('tool', it.tool);
     const tile = it.icon === 'wool' ? (Game.myTeam === 1 ? 'wool_b' : 'wool_r') : it.icon;
     return blockIconURL(tile, tile);
   },
@@ -140,7 +143,7 @@ const UI = {
     SHOP.forEach((it, i) => {
       const b = document.createElement('button');
       b.className = 'tile';
-      b.innerHTML = `<span class="num">${i + 1}</span><img class="tico" src="${this.shopIcon(it)}">` +
+      b.innerHTML = `<span class="num">${(i + 1) % 10}</span><img class="tico" src="${this.shopIcon(it)}">` +
         (it.count ? `<span class="tcnt">${it.count}</span>` : '') +
         `<span class="tname">${it.name}</span><span class="tprice"></span>`;
       // покупаем сразу при нажатии (не ждём, пока кнопку отпустят) — так быстрее
@@ -159,7 +162,7 @@ const UI = {
     $('shopCoins').innerHTML = `${coinImg} ${inv.coin}`;
     [...$('shopList').children].forEach((b, i) => {
       const it = SHOP[i];
-      const owned = it.sword !== undefined && inv.sword >= it.sword;
+      const owned = (it.sword !== undefined && inv.sword >= it.sword) || (it.tool && inv[it.tool] > 0);
       const poor = !owned && Object.keys(it.cost).some((r) => inv[r] < it.cost[r]);
       b.classList.toggle('owned', owned);
       b.classList.toggle('poor', poor);

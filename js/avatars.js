@@ -105,7 +105,7 @@ class Avatar {
     this.heldSlot.clear();
     const what = itemFromCode(code);
     const m = ItemMeshes.build(what);
-    if (what && what.kind === 'sword') m.rotation.x = -Math.PI / 2; // клинок вперёд
+    if (what && (what.kind === 'sword' || what.kind === 'tool')) m.rotation.x = -Math.PI / 2; // клинок вперёд
     this.heldSlot.add(m);
   }
 
