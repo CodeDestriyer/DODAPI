@@ -165,60 +165,271 @@ class Avatar {
 }
 
 // ============================================================
-// ТОРГОВЕЦ — человечек-лавка на каждой базе (ПКМ по нему — магазин)
-// Длинный халат, шляпа, руки сложены на груди. Поворачивается к игроку.
+// ТОРГОВЕЦ — живой человечек-лавка в ангаре каждой базы
+// Сапоги, штаны, кафтан с рубахой, пояс с кошелём, короб с товаром за спиной,
+// шляпа с пером, борода. Дышит, моргает, оглядывается, следит за игроком,
+// машет рукой и говорит фразы в облачке. Внешность и реплики — в config.js (TRADERS).
 // ============================================================
 class Trader {
-  constructor(scene, pos, team) {
-    this.pos = new THREE.Vector3(pos.x, pos.y, pos.z);
+  constructor(scene, spot, team) {
+    const look = TRADERS[team];
+    this.team = team;
+    this.pos = new THREE.Vector3(spot.x, spot.y, spot.z);
+    this.homeYaw = spot.face ? Math.atan2(-(spot.face.x - spot.x), -(spot.face.z - spot.z)) : 0;
     this.root = new THREE.Group();
     this.root.position.copy(this.pos);
+    this.root.rotation.y = this.homeYaw;
+    const SKIN = 0xe3b48c, team_c = TEAMS[team].color, gold = 0xf2c84a, leather = 0x5a3a22;
     const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
-    const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); this.root.add(m); return m; };
-    const robe = 0x2f5d3a, trim = TEAMS[team].color;
-    box(0.56, 1.2, 0.34, robe, 0, 0.6, 0);            // халат до земли
-    box(0.58, 0.08, 0.36, 0xc9a227, 0, 0.82, 0);      // пояс
-    box(0.12, 0.12, 0.04, 0xf2d04a, 0, 0.82, -0.19);  // пряжка-монета
-    box(0.5, 0.36, 0.3, robe, 0, 1.38, 0);            // плечи
-    box(0.62, 0.18, 0.2, robe, 0, 1.3, -0.2);         // руки сложены на груди
-    box(0.12, 0.14, 0.14, 0xe0b48a, -0.24, 1.3, -0.3);// кисти
-    box(0.12, 0.14, 0.14, 0xe0b48a, 0.24, 1.3, -0.3);
-    box(0.58, 0.06, 0.36, trim, 0, 1.2, 0);           // полоска цвета команды
-    this.head = new THREE.Group();
-    this.head.position.y = 1.56;
-    this.root.add(this.head);
-    const hb = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); this.head.add(m); };
-    hb(0.44, 0.44, 0.44, 0xe0b48a, 0, 0.22, 0);       // голова
-    hb(0.08, 0.06, 0.02, 0x222222, -0.1, 0.26, -0.225); // глаза
-    hb(0.08, 0.06, 0.02, 0x222222, 0.1, 0.26, -0.225);
-    hb(0.3, 0.12, 0.04, 0x8a6a4a, 0, 0.08, -0.23);    // усы-борода
-    hb(0.7, 0.05, 0.7, 0x6b4423, 0, 0.46, 0);         // поля шляпы
-    hb(0.42, 0.22, 0.42, 0x6b4423, 0, 0.58, 0);       // тулья
-    hb(0.44, 0.05, 0.44, 0xc9a227, 0, 0.5, 0);        // лента на шляпе
-    const tag = Avatar.prototype.makeNameTag('Торговец', '#ffd84a');
-    tag.position.y = 2.45;
-    this.root.add(tag);
+    // коробка размером w×h×d с центром в (x,y,z), прикреплённая к parent
+    const box = (parent, w, h, d, c, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
+      m.position.set(x, y, z); parent.add(m); return m;
+    };
+
+    // тень под ногами
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.45, 20),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.02;
+    this.root.add(shadow);
+
+    // всё тело — в группе body, чтобы оно могло «дышать» и кланяться
+    const body = this.body = new THREE.Group();
+    this.root.add(body);
+    // ноги: сапоги и штаны
+    for (const sx of [-0.12, 0.12]) {
+      box(body, 0.2, 0.16, 0.28, leather, sx, 0.08, -0.03);          // сапог (носок вперёд)
+      box(body, 0.21, 0.04, 0.22, 0x3e2816, sx, 0.17, 0);            // отворот сапога
+      box(body, 0.18, 0.45, 0.18, look.trousers, sx, 0.4, 0);        // штанина
+    }
+    // кафтан: подол ниже колен, корпус, открытая грудь с рубахой
+    const coat = look.coat, coatDark = new THREE.Color(coat).multiplyScalar(0.8).getHex();
+    box(body, 0.58, 0.5, 0.34, coat, 0, 0.73, 0.01);                 // подол
+    box(body, 0.52, 0.5, 0.3, coat, 0, 1.22, 0);                     // корпус
+    box(body, 0.14, 0.48, 0.02, 0xece4d2, 0, 1.22, -0.152);          // рубаха в вырезе
+    box(body, 0.03, 0.97, 0.02, team_c, -0.085, 0.97, -0.162);       // отделка кафтана цвета команды
+    box(body, 0.03, 0.97, 0.02, team_c, 0.085, 0.97, -0.162);
+    box(body, 0.04, 0.5, 0.02, coatDark, 0, 0.73, -0.165);           // разрез подола
+    for (const y of [1.36, 1.24, 1.12]) box(body, 0.04, 0.04, 0.02, 0x8a7a60, 0, y, -0.165); // пуговицы рубахи
+    // пояс с пряжкой и кошелём
+    box(body, 0.56, 0.08, 0.34, leather, 0, 0.98, 0);
+    box(body, 0.1, 0.1, 0.03, gold, 0, 0.98, -0.18);
+    box(body, 0.14, 0.17, 0.1, 0x7a5232, 0.22, 0.86, -0.14);         // кошель
+    box(body, 0.15, 0.04, 0.11, 0x4a3020, 0.22, 0.95, -0.14);        // завязка кошеля
+    box(body, 0.06, 0.06, 0.02, gold, 0.22, 0.84, -0.195);           // монетка торчит
+    // платок на шее (цвет команды) с узелком
+    box(body, 0.36, 0.08, 0.32, team_c, 0, 1.5, 0);
+    box(body, 0.1, 0.12, 0.04, team_c, 0.05, 1.42, -0.17);
+    // короб с товаром за спиной: ящик, лямки, сверху свёрток шерсти
+    box(body, 0.44, 0.46, 0.2, 0x8a6238, 0, 1.18, 0.26);
+    box(body, 0.46, 0.04, 0.22, 0x5e4026, 0, 1.3, 0.26);
+    box(body, 0.46, 0.04, 0.22, 0x5e4026, 0, 1.06, 0.26);
+    for (const sx of [-0.16, 0.16]) box(body, 0.05, 0.5, 0.02, leather, sx, 1.22, -0.155); // лямки
+    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.5, 10), mat(team === 0 ? 0xc83434 : 0x3456c8));
+    roll.rotation.z = Math.PI / 2; roll.position.set(0, 1.5, 0.28); body.add(roll);
+
+    // руки: «плечо» вращается, рукав + манжета + кисть
+    const arm = (sx) => {
+      const pv = new THREE.Group();
+      pv.position.set(sx, 1.42, 0);
+      box(pv, 0.17, 0.44, 0.17, coat, 0, -0.2, 0);
+      box(pv, 0.19, 0.07, 0.19, team_c, 0, -0.44, 0);
+      box(pv, 0.14, 0.14, 0.14, SKIN, 0, -0.54, 0);
+      body.add(pv);
+      return pv;
+    };
+    this.armL = arm(-0.345);
+    this.armR = arm(0.345);
+
+    // голова
+    const head = this.head = new THREE.Group();
+    head.position.y = 1.54;
+    body.add(head);
+    box(head, 0.42, 0.42, 0.42, SKIN, 0, 0.21, 0);
+    box(head, 0.44, 0.26, 0.12, look.hair, 0, 0.27, 0.17);               // волосы сзади
+    for (const sx of [-0.215, 0.215]) box(head, 0.03, 0.2, 0.2, look.hair, sx, 0.26, 0.08); // виски
+    // глаза: белок + зрачок; группа сжимается при моргании
+    this.eyes = new THREE.Group();
+    this.eyes.position.set(0, 0.255, -0.212);
+    head.add(this.eyes);
+    for (const sx of [-0.095, 0.095]) {
+      box(this.eyes, 0.1, 0.07, 0.01, 0xf4f4f0, sx, 0, 0);
+      box(this.eyes, 0.05, 0.07, 0.01, 0x2a2018, sx, 0, -0.006);
+    }
+    for (const sx of [-0.095, 0.095]) {                                   // брови
+      const brow = box(head, 0.12, 0.03, 0.02, look.hair, sx, 0.315, -0.215);
+      brow.rotation.z = sx < 0 ? 0.1 : -0.1; // добрые брови «домиком»
+    }
+    box(head, 0.07, 0.1, 0.07, 0xd09a74, 0, 0.19, -0.235);               // нос
+    for (const sx of [-0.15, 0.15]) box(head, 0.06, 0.04, 0.01, 0xe8948a, sx, 0.17, -0.212); // румянец
+    box(head, 0.28, 0.05, 0.03, look.beard, 0, 0.125, -0.225);            // усы
+    for (const sx of [-0.12, 0.12]) box(head, 0.05, 0.08, 0.03, look.beard, sx, 0.09, -0.225);
+    // борода — отдельно, чтобы «говорить» (двигать челюстью)
+    this.jaw = new THREE.Group();
+    this.jaw.position.set(0, 0.06, -0.2);
+    head.add(this.jaw);
+    box(this.jaw, 0.36, 0.14, 0.08, look.beard, 0, -0.02, 0);
+    box(this.jaw, 0.24, 0.1, 0.1, look.beard, 0, -0.12, 0.01);
+    box(this.jaw, 0.1, 0.03, 0.01, 0x6a3a2a, 0, 0.04, -0.045);             // рот
+    // шляпа с лентой и пером
+    box(head, 0.62, 0.05, 0.62, look.hat, 0, 0.445, 0);
+    box(head, 0.4, 0.2, 0.4, look.hat, 0, 0.56, 0);
+    box(head, 0.41, 0.05, 0.41, team_c, 0, 0.49, 0);
+    const feather = box(head, 0.03, 0.3, 0.08, look.feather, 0.2, 0.64, 0.08);
+    feather.rotation.z = -0.35; feather.rotation.x = 0.25;
+
+    // табличка: имя + «торговец»
+    this.tag = this.makeTag(look.name);
+    this.tag.position.y = 2.55;
+    this.root.add(this.tag);
+    // облачко с репликой (появляется, когда торговец говорит)
+    this.bubble = null;
+    this.sayT = 0;
+
     this.t = Math.random() * 10;
+    this.blinkT = 2 + Math.random() * 3;
+    this.headYaw = 0; this.headPitch = 0;
+    this.lookAround = 0; this.lookAroundT = 3;
+    this.waveT = 0;      // сколько ещё махать рукой
+    this.nodT = 0;       // кивок
+    this.shakeT = 0;     // мотает головой «нет»
+    this.near = false;   // игрок рядом?
+    this.greetCd = 0;    // чтобы не здороваться каждую секунду
+    this.idleT = 10;     // через сколько скажет что-нибудь сам
+    this.friendly = true; // свой ли игрок рядом (ставит game.js)
+    this.seen = true;     // видно ли торговца, не загораживают ли блоки (ставит game.js)
     scene.add(this.root);
   }
 
-  // смотрит на игрока, если тот близко, и слегка «дышит»
+  makeTag(name) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 96;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(28, 6, 200, 84);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffd84a';
+    ctx.font = 'bold 34px sans-serif';
+    ctx.fillText(name, 128, 34);
+    ctx.fillStyle = '#e8e0c8';
+    ctx.font = '22px sans-serif';
+    ctx.fillText('торговец', 128, 70);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    s.scale.set(1.2, 0.45, 1);
+    return s;
+  }
+
+  // Сказать фразу (строку или имя списка из TRADER_LINES) — облачко над головой
+  say(text, secs = 2.8) {
+    if (TRADER_LINES[text]) { const list = TRADER_LINES[text]; text = list[(Math.random() * list.length) | 0]; }
+    if (this.bubble) { this.root.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble.material.dispose(); }
+    const c = document.createElement('canvas');
+    const ctx = c.getContext('2d');
+    ctx.font = 'bold 30px sans-serif';
+    const w = Math.min(600, Math.ceil(ctx.measureText(text).width) + 40);
+    c.width = w; c.height = 74;
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillStyle = 'rgba(255,255,250,0.95)';
+    ctx.strokeStyle = 'rgba(60,40,20,0.9)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(2, 2, w - 4, 54, 14); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(w / 2 - 10, 55); ctx.lineTo(w / 2, 72); ctx.lineTo(w / 2 + 10, 55); ctx.fill(); // хвостик
+    ctx.fillStyle = '#2a1a0a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, w / 2, 30);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    this.bubble.scale.set(w / 150, 74 / 150, 1);
+    this.bubble.position.y = 2.62; // на месте таблички с именем (её на это время прячем)
+    this.root.add(this.bubble);
+    this.tag.visible = false;
+    this.sayT = secs;
+    this.idleT = 12 + Math.random() * 8;
+  }
+
+  // Реакция на событие: hello / open / buy / poor / sword / enemy / bed
+  react(what) {
+    if (what === 'buy' || what === 'open') this.nodT = 0.6;
+    if (what === 'poor' || what === 'enemy' || what === 'sword') this.shakeT = 0.7;
+    if (what === 'hello') this.waveT = 1.8;
+    if (what === 'bed') { this.waveT = 1.2; this.shakeT = 1; }
+    if (what === 'open' && this.bubble && this.sayT > 0.8) return; // только что поздоровался — просто кивнёт
+    this.say(what);
+  }
+
   update(dt, playerPos) {
     this.t += dt;
-    const dx = playerPos.x - this.pos.x, dz = playerPos.z - this.pos.z;
-    if (dx * dx + dz * dz < 100) {
+    const dx = playerPos.x - this.pos.x, dz = playerPos.z - this.pos.z, dy = playerPos.y - this.pos.y;
+    const dist = Math.hypot(dx, dz);
+    const turn = (a, b, k) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * Math.min(1, k); };
+
+    // игрок подошёл — здороваемся (с запасом, чтобы не дёргалось на границе)
+    const wasNear = this.near;
+    this.near = dist < (this.near ? TRADER_TALK_RADIUS + 1 : TRADER_TALK_RADIUS) && Math.abs(dy) < 3;
+    this.greetCd -= dt;
+    if (this.near && !wasNear && this.greetCd <= 0) { this.react(this.friendly ? 'hello' : 'enemy'); this.greetCd = 25; }
+    // своему игроку иногда что-нибудь советует сам
+    if (this.near && this.friendly && (this.idleT -= dt) <= 0) this.say('idle');
+
+    // куда смотреть: на игрока (если близко) или по сторонам
+    let bodyYaw = this.root.rotation.y, wantHead = 0, wantPitch = 0;
+    if (dist < 10 && Math.abs(dy) < 6) {
       const want = Math.atan2(-dx, -dz);
-      let d = want - this.root.rotation.y;
-      d = Math.atan2(Math.sin(d), Math.cos(d));
-      this.root.rotation.y += d * Math.min(1, dt * 4);
+      let rel = Math.atan2(Math.sin(want - bodyYaw), Math.cos(want - bodyYaw));
+      if (Math.abs(rel) > 0.8) bodyYaw = turn(bodyYaw, want, dt * 2.5); // далеко сбоку — поворачивается целиком
+      rel = Math.atan2(Math.sin(want - bodyYaw), Math.cos(want - bodyYaw));
+      wantHead = Math.max(-0.9, Math.min(0.9, rel));
+      wantPitch = Math.max(-0.4, Math.min(0.4, Math.atan2(dy, Math.max(dist, 0.5)) * 0.8)); // плюс — смотрит вверх
+    } else {
+      bodyYaw = turn(bodyYaw, this.homeYaw, dt * 1.2);
+      if ((this.lookAroundT -= dt) <= 0) { this.lookAround = (Math.random() - 0.5) * 1.4; this.lookAroundT = 2 + Math.random() * 3; }
+      wantHead = this.lookAround;
     }
-    this.head.position.y = 1.56 + Math.sin(this.t * 2) * 0.01;
+    this.root.rotation.y = bodyYaw;
+    this.headYaw = turn(this.headYaw, wantHead, dt * 6);
+    this.headPitch += (wantPitch - this.headPitch) * Math.min(1, dt * 6);
+
+    // кивок и «нет-нет»
+    this.nodT = Math.max(0, this.nodT - dt);
+    this.shakeT = Math.max(0, this.shakeT - dt);
+    const nod = this.nodT > 0 ? Math.sin((0.6 - this.nodT) / 0.6 * Math.PI * 2) * 0.35 : 0;
+    const shake = this.shakeT > 0 ? Math.sin(this.shakeT * 22) * 0.35 * Math.min(1, this.shakeT * 3) : 0;
+    this.head.rotation.set(this.headPitch - Math.max(0, nod), this.headYaw + shake, 0, 'YXZ');
+
+    // дыхание и лёгкое покачивание
+    const br = Math.sin(this.t * 1.8);
+    this.body.position.y = br * 0.008;
+    this.body.rotation.x = -Math.max(0, nod) * 0.25; // с кивком — лёгкий поклон
+    this.armL.rotation.set(0.08 + br * 0.03, 0, -0.08);
+    // правая рука: машет или висит
+    this.waveT = Math.max(0, this.waveT - dt);
+    if (this.waveT > 0) {
+      const up = Math.min(1, this.waveT * 4, (1.8 - this.waveT) * 6);
+      this.armR.rotation.set(0, 0, 2.6 * up + Math.sin(this.t * 14) * 0.35 * up);
+    } else this.armR.rotation.set(0.08 - br * 0.03, 0, 0.08);
+
+    // моргание
+    if ((this.blinkT -= dt) <= 0) this.blinkT = 2 + Math.random() * 4;
+    this.eyes.scale.y = this.blinkT < 0.12 ? 0.15 : 1;
+
+    // облачко с речью: пока говорит — двигает бородой
+    if (this.bubble) {
+      this.sayT -= dt;
+      this.jaw.position.y = 0.06 - Math.abs(Math.sin(this.t * 12)) * 0.03 * (this.sayT > 0.6 ? 1 : 0);
+      this.bubble.visible = dist < 16 && this.seen; // за стеной облачко не видно
+      this.bubble.material.opacity = Math.min(1, this.sayT * 3);
+      if (this.sayT <= 0) {
+        this.root.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble.material.dispose();
+        this.bubble = null; this.jaw.position.y = 0.06; this.tag.visible = true;
+      }
+    }
   }
 
   rayHit(origin, dir, maxDist) {
     const p = this.pos, hw = 0.35;
     const hit = new THREE.Ray(origin, dir).intersectBox(
-      new THREE.Box3(new THREE.Vector3(p.x - hw, p.y, p.z - hw), new THREE.Vector3(p.x + hw, p.y + 2.2, p.z + hw)), new THREE.Vector3());
+      new THREE.Box3(new THREE.Vector3(p.x - hw, p.y, p.z - hw), new THREE.Vector3(p.x + hw, p.y + 2.25, p.z + hw)), new THREE.Vector3());
     if (!hit) return null;
     const d = hit.distanceTo(origin);
     return d <= maxDist ? d : null;

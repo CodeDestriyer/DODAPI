@@ -116,6 +116,7 @@ const UI = {
     if (!Game.alive) return;
     if (!force && !Game.nearShop()) { this.feed('Подойди к торговцу на своём острове (клик по нему или B)'); return; }
     Game.shopOpen = true;
+    if (Game.traders[Game.myTeam]) Game.traders[Game.myTeam].react('open'); // торговец кивает: «Чего желаешь?»
     $('shop').hidden = false;
     $('shopMsg').textContent = '';
     document.exitPointerLock();

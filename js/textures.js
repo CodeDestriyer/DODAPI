@@ -22,6 +22,9 @@ function shade(rgb, k) {
   return `rgb(${Math.min(255, rgb[0] * k) | 0},${Math.min(255, rgb[1] * k) | 0},${Math.min(255, rgb[2] * k) | 0})`;
 }
 
+// То же, но возвращает массив [r,g,b] (чтобы передать в другую кисточку)
+function shade3(rgb, k) { return rgb.map((c) => Math.min(255, c * k)); }
+
 // Описание каждой плитки: функция, которая рисует её в квадрат 16×16
 const TILE_PAINTERS = {
   grass_top:  (p) => p.noise([86, 168, 62], 0.18),
@@ -45,6 +48,15 @@ const TILE_PAINTERS = {
   chest_top:  (p) => { p.planks([150, 110, 66]); p.frame([100, 70, 40]); },
   chest_side: (p) => { p.planks([150, 110, 66]); for (let x = 0; x < 16; x++) p.noiseRect(x, 6, 1, 1, [90, 62, 36], 0.05); p.noiseRect(7, 5, 2, 4, [240, 200, 60], 0.05); p.frame([100, 70, 40]); },
   base:       (p) => { p.noise([90, 90, 96], 0.1); p.frame([60, 60, 66]); },
+  // Ангар: рифлёный металл (светлые и тёмные полосы) с заклёпками сверху и снизу
+  metal:      (p) => p.metal([150, 158, 166]),
+  trim_r:     (p) => { p.noise([176, 52, 46], 0.08); p.frame([120, 34, 30]); p.rivets([232, 200, 190]); },
+  trim_b:     (p) => { p.noise([50, 86, 176], 0.08); p.frame([32, 56, 120]); p.rivets([190, 205, 236]); },
+  log_top:    (p) => p.rings([170, 128, 80], [110, 76, 44]),
+  log_side:   (p) => p.bark([104, 74, 46]),
+  leaves:     (p) => { p.noise([66, 132, 50], 0.22); p.blobs([40, 92, 34], 10); p.blobs([96, 168, 70], 5); },
+  crate:      (p) => p.crate([176, 132, 80]),
+  lamp:       (p) => { p.noise([255, 222, 120], 0.06); p.noiseRect(4, 4, 8, 8, [255, 246, 200], 0.03); p.frame([70, 70, 76]); },
 };
 const TILE_NAMES = Object.keys(TILE_PAINTERS);
 const TILE_INDEX = {};
@@ -105,6 +117,36 @@ function buildAtlas() {
         p.noiseRect(0, 14, 3, 2, [96, 66, 36], 0.08);                        // ножки
         p.noiseRect(13, 14, 3, 2, [96, 66, 36], 0.08);
         ctx.clearRect(ox + 3, 14, 10, 2); p.noiseRect(3, 14, 10, 2, [70, 50, 30], 0.05); // тень под кроватью
+      },
+      metal(rgb) {
+        p.noise(rgb, 0.05);
+        for (let x = 0; x < 16; x++) {
+          const k = x % 4 === 0 ? 1.22 : x % 4 === 1 ? 1.08 : x % 4 === 3 ? 0.78 : 1; // волна профлиста
+          for (let y = 0; y < 16; y++) px(x, y, shade(rgb, k * (0.96 + rnd() * 0.08)));
+        }
+        for (let x = 2; x < 16; x += 4) { px(x, 1, shade(rgb, 0.55)); px(x, 14, shade(rgb, 0.55)); } // заклёпки
+        px((rnd() * 16) | 0, (rnd() * 16) | 0, 'rgb(150,104,78)'); // пятнышко ржавчины
+      },
+      rivets(rgb) { for (const [x, y] of [[2, 2], [13, 2], [2, 13], [13, 13]]) px(x, y, shade(rgb, 1)); },
+      rings(light, dark) { // спил бревна — годовые кольца
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+          const d = Math.hypot(x - 7.5, y - 7.5);
+          const ring = Math.floor(d * 0.9) % 2 === 0;
+          px(x, y, d > 7 ? shade(dark, 0.9 + rnd() * 0.2) : shade(ring ? light : shade3(light, 0.82), 0.95 + rnd() * 0.1));
+        }
+      },
+      bark(rgb) { // кора — вертикальные бороздки
+        p.noise(rgb, 0.12);
+        for (let i = 0; i < 6; i++) {
+          const x = (rnd() * 16) | 0, y0 = (rnd() * 10) | 0, len = 4 + ((rnd() * 8) | 0);
+          for (let y = y0; y < Math.min(16, y0 + len); y++) px(x, y, shade(rgb, 0.62));
+        }
+      },
+      crate(rgb) { // ящик: доски, тёмная рамка и диагональная планка
+        p.planks(rgb);
+        for (let i = 0; i < 16; i++) { px(i, i, shade(rgb, 0.72)); if (i < 15) px(i + 1, i, shade(rgb, 0.85)); }
+        for (let i = 0; i < 16; i++) for (const j of [0, 1, 14, 15]) { px(i, j, shade(rgb, 0.6)); px(j, i, shade(rgb, 0.6)); }
+        for (const [x, y] of [[1, 1], [14, 1], [1, 14], [14, 14]]) px(x, y, 'rgb(70,70,74)'); // гвозди
       },
       frame(rgb) {
         for (let i = 0; i < 16; i++) { px(i, 0, shade(rgb, 1)); px(i, 15, shade(rgb, 1)); px(0, i, shade(rgb, 1)); px(15, i, shade(rgb, 1)); }

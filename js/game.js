@@ -165,7 +165,15 @@ const Game = {
     }
     Net.checkTimeouts();
     if (this.remote) this.remote.update(dt);
-    for (const tr of this.traders) tr.update(dt, App.player.pos);
+    const eye = App.player.eyePos();
+    this.traders.forEach((tr, i) => {
+      tr.friendly = i === this.myTeam;
+      // не загораживает ли торговца стена (тогда его облачко с репликой не показываем)
+      const to = new THREE.Vector3(tr.pos.x, tr.pos.y + 1.7, tr.pos.z).sub(eye), d = to.length();
+      const wall = d < 16 && App.world.raycast(eye, to.normalize(), d);
+      tr.seen = !wall || wall.dist >= d - 0.6;
+      tr.update(dt, App.player.pos);
+    });
   },
 
   // ---------- Удары, стройка, поломка ----------
@@ -316,7 +324,7 @@ const Game = {
   useStation(trader, hit) {
     if (trader >= 0) {
       if (trader === this.myTeam) UI.openShop(true);
-      else UI.feed('Это торговец соперника — торгуй у своего');
+      else { UI.feed('Это торговец соперника — торгуй у своего'); this.traders[trader].react('enemy'); }
       return true;
     }
     if (hit && App.world.get(hit.x, hit.y, hit.z) === B.CHEST) {
@@ -364,6 +372,7 @@ const Game = {
     if (!this.beds[team]) return;
     this.beds[team] = false;
     for (const [x, y, z] of MAP.beds[team]) App.world.set(x, y, z, B.AIR);
+    if (this.traders[team]) this.traders[team].react('bed');
     if (team === this.myTeam) { UI.center('ТВОЯ КРОВАТЬ РАЗРУШЕНА!', 2.5); UI.feed('Твоя кровать разрушена — больше не возродишься!'); }
     else UI.feed(byMe ? 'Ты сломал вражескую кровать! Добей соперника.' : `Кровать команды «${TEAMS[team].name}» разрушена`);
     UI.hud();
@@ -545,12 +554,14 @@ const Game = {
   buy(i) {
     const item = SHOP[i];
     if (!item || !this.alive) return;
-    for (const r in item.cost) if (this.inv[r] < item.cost[r]) { UI.shopMsg('Не хватает ресурсов'); return; }
-    if (item.sword !== undefined && this.inv.sword >= item.sword) { UI.shopMsg('У тебя уже меч не хуже'); return; }
+    const tr = this.traders[this.myTeam];
+    for (const r in item.cost) if (this.inv[r] < item.cost[r]) { UI.shopMsg('Не хватает ресурсов'); tr.react('poor'); return; }
+    if (item.sword !== undefined && this.inv.sword >= item.sword) { UI.shopMsg('У тебя уже меч не хуже'); tr.react('sword'); return; }
     for (const r in item.cost) this.inv[r] -= item.cost[r];
     if (item.give) for (const r in item.give) this.inv[r] += item.give[r];
     if (item.sword !== undefined) { this.inv.sword = item.sword; this.slot = 0; }
     UI.shopMsg('Куплено: ' + item.name);
+    tr.react('buy');
     UI.hud();
   },
 
