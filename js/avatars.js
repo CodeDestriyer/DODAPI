@@ -192,10 +192,12 @@ class Avatar {
 }
 
 // ============================================================
-// ТОРГОВЕЦ — живой человечек-лавка в ангаре каждой базы
-// Сапоги, штаны, кафтан с рубахой, пояс с кошелём, короб с товаром за спиной,
-// шляпа с пером, борода. Дышит, моргает, оглядывается, следит за игроком,
-// машет рукой и говорит фразы в облачке. Внешность и реплики — в config.js (TRADERS).
+// ТОРГОВЕЦ ОРУЖИЕМ — живой человечек-лавка в ангаре каждой базы
+// Строгий костюм с галстуком, но с военными деталями: фуражка с кокардой,
+// золотые погоны, орденская планка и медали, ремень с кинжалом в ножнах,
+// повязка цвета команды на рукаве, армейские берцы, чемоданчик с «товаром».
+// Дышит, моргает, оглядывается, следит за игроком, машет рукой и говорит
+// фразы в облачке. Внешность и реплики — в config.js (TRADERS).
 // ============================================================
 class Trader {
   constructor(scene, spot, team) {
@@ -206,13 +208,15 @@ class Trader {
     this.root = new THREE.Group();
     this.root.position.copy(this.pos);
     this.root.rotation.y = this.homeYaw;
-    const SKIN = 0xe3b48c, team_c = TEAMS[team].color, gold = 0xf2c84a, leather = 0x5a3a22;
+    const SKIN = 0xe3b48c, team_c = TEAMS[team].color, gold = 0xf2c84a, goldDark = 0xb88a26;
+    const SHIRT = 0xf2f0ea, BOOT = 0x1f1d1b, steel = 0x9aa2aa;
     const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
     // коробка размером w×h×d с центром в (x,y,z), прикреплённая к parent
     const box = (parent, w, h, d, c, x, y, z) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
       m.position.set(x, y, z); parent.add(m); return m;
     };
+    // перед лица и тела смотрит в сторону −z
 
     // тень под ногами
     const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.45, 20),
@@ -223,58 +227,94 @@ class Trader {
     // всё тело — в группе body, чтобы оно могло «дышать» и кланяться
     const body = this.body = new THREE.Group();
     this.root.add(body);
-    // ноги: сапоги и штаны
-    for (const sx of [-0.12, 0.12]) {
-      box(body, 0.2, 0.16, 0.28, leather, sx, 0.08, -0.03);          // сапог (носок вперёд)
-      box(body, 0.21, 0.04, 0.22, 0x3e2816, sx, 0.17, 0);            // отворот сапога
-      box(body, 0.18, 0.45, 0.18, look.trousers, sx, 0.4, 0);        // штанина
-    }
-    // кафтан: подол ниже колен, корпус, открытая грудь с рубахой
-    const coat = look.coat, coatDark = new THREE.Color(coat).multiplyScalar(0.8).getHex();
-    box(body, 0.58, 0.5, 0.34, coat, 0, 0.73, 0.01);                 // подол
-    box(body, 0.52, 0.5, 0.3, coat, 0, 1.22, 0);                     // корпус
-    box(body, 0.14, 0.48, 0.02, 0xece4d2, 0, 1.22, -0.152);          // рубаха в вырезе
-    box(body, 0.03, 0.97, 0.02, team_c, -0.085, 0.97, -0.162);       // отделка кафтана цвета команды
-    box(body, 0.03, 0.97, 0.02, team_c, 0.085, 0.97, -0.162);
-    box(body, 0.04, 0.5, 0.02, coatDark, 0, 0.73, -0.165);           // разрез подола
-    for (const y of [1.36, 1.24, 1.12]) box(body, 0.04, 0.04, 0.02, 0x8a7a60, 0, y, -0.165); // пуговицы рубахи
-    // пояс с пряжкой и кошелём
-    box(body, 0.56, 0.08, 0.34, leather, 0, 0.98, 0);
-    box(body, 0.1, 0.1, 0.03, gold, 0, 0.98, -0.18);
-    box(body, 0.14, 0.17, 0.1, 0x7a5232, 0.22, 0.86, -0.14);         // кошель
-    box(body, 0.15, 0.04, 0.11, 0x4a3020, 0.22, 0.95, -0.14);        // завязка кошеля
-    box(body, 0.06, 0.06, 0.02, gold, 0.22, 0.84, -0.195);           // монетка торчит
-    // платок на шее (цвет команды) с узелком
-    box(body, 0.36, 0.08, 0.32, team_c, 0, 1.5, 0);
-    box(body, 0.1, 0.12, 0.04, team_c, 0.05, 1.42, -0.17);
-    // короб с товаром за спиной: ящик, лямки, сверху свёрток шерсти
-    box(body, 0.44, 0.46, 0.2, 0x8a6238, 0, 1.18, 0.26);
-    box(body, 0.46, 0.04, 0.22, 0x5e4026, 0, 1.3, 0.26);
-    box(body, 0.46, 0.04, 0.22, 0x5e4026, 0, 1.06, 0.26);
-    for (const sx of [-0.16, 0.16]) box(body, 0.05, 0.5, 0.02, leather, sx, 1.22, -0.155); // лямки
-    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.5, 10), mat(team === 0 ? 0xc83434 : 0x3456c8));
-    roll.rotation.z = Math.PI / 2; roll.position.set(0, 1.5, 0.28); body.add(roll);
+    const suit = look.suit, suitDark = new THREE.Color(suit).multiplyScalar(0.72).getHex();
 
-    // руки: «плечо» вращается, рукав + манжета + кисть
+    // ноги: армейские берцы (подошва, шнуровка) и брюки со стрелкой
+    for (const sx of [-0.12, 0.12]) {
+      box(body, 0.22, 0.05, 0.3, 0x111111, sx, 0.025, -0.03);       // толстая подошва
+      box(body, 0.2, 0.2, 0.27, BOOT, sx, 0.14, -0.02);              // берц
+      box(body, 0.06, 0.14, 0.01, 0x3a3632, sx, 0.15, -0.16);        // шнуровка
+      box(body, 0.18, 0.48, 0.18, look.trousers, sx, 0.46, 0);       // штанина
+      box(body, 0.015, 0.46, 0.01, new THREE.Color(look.trousers).multiplyScalar(1.3).getHex(), sx, 0.46, -0.092); // стрелка
+    }
+
+    // пиджак: низ (полы), корпус, лацканы, белая рубашка и галстук цвета команды
+    box(body, 0.55, 0.3, 0.33, suit, 0, 0.83, 0.005);                // полы пиджака
+    box(body, 0.53, 0.5, 0.3, suit, 0, 1.22, 0);                     // корпус
+    box(body, 0.03, 0.22, 0.02, suitDark, 0, 0.84, -0.165);          // разрез пол спереди
+    box(body, 0.17, 0.3, 0.02, SHIRT, 0, 1.33, -0.152);              // рубашка в вырезе
+    box(body, 0.07, 0.06, 0.02, team_c, 0, 1.44, -0.162);            // узел галстука
+    box(body, 0.06, 0.3, 0.02, team_c, 0, 1.27, -0.164);             // галстук
+    box(body, 0.04, 0.03, 0.02, gold, 0, 1.3, -0.172);               // золотой зажим
+    for (const sx of [-1, 1]) {                                       // лацканы
+      const lap = box(body, 0.06, 0.32, 0.02, suitDark, sx * 0.1, 1.31, -0.163);
+      lap.rotation.z = sx * 0.28;
+    }
+    for (const y of [1.08, 1.0]) for (const sx of [-0.07, 0.07])     // двубортные пуговицы
+      box(body, 0.04, 0.04, 0.02, gold, sx, y + 0.06, -0.162);
+    box(body, 0.32, 0.07, 0.3, SHIRT, 0, 1.505, 0);                  // воротник рубашки
+    box(body, 0.08, 0.05, 0.01, SHIRT, 0.2, 1.36, -0.16);             // платочек в нагрудном кармане
+
+    // орденская планка и две медали на груди (слева у него, справа для нас)
+    const ribbons = [0xc83434, 0xf2c84a, 0x3456c8];
+    ribbons.forEach((c, i) => box(body, 0.033, 0.035, 0.015, c, -0.234 + i * 0.034, 1.4, -0.158));
+    for (const [sx, rc] of [[-0.226, 0xc83434], [-0.175, 0x3456c8]]) {
+      box(body, 0.03, 0.05, 0.012, rc, sx, 1.33, -0.158);             // ленточка медали
+      box(body, 0.042, 0.05, 0.015, gold, sx, 1.285, -0.16);          // медаль
+    }
+
+    // ремень поверх пиджака: пряжка со звездой, кобура-ножны с кинжалом, подсумок
+    box(body, 0.57, 0.08, 0.35, 0x3b2a1a, 0, 0.98, 0);
+    box(body, 0.1, 0.1, 0.03, gold, 0, 0.98, -0.185);
+    box(body, 0.04, 0.04, 0.02, goldDark, 0, 0.98, -0.2);
+    box(body, 0.07, 0.3, 0.07, 0x2a1d12, 0.31, 0.83, -0.04);          // ножны на правом боку
+    box(body, 0.05, 0.03, 0.08, gold, 0.31, 0.98, -0.04);             // гарда
+    box(body, 0.04, 0.1, 0.04, 0x1a1a1a, 0.31, 1.04, -0.04);          // рукоять
+    box(body, 0.06, 0.04, 0.06, gold, 0.31, 1.1, -0.04);              // навершие
+    box(body, 0.14, 0.13, 0.08, 0x4d5530, -0.17, 0.89, -0.16);        // подсумок цвета хаки
+    box(body, 0.15, 0.04, 0.09, 0x3c4226, -0.17, 0.95, -0.16);        // его клапан
+
+    // погоны: золотая пластина + бахрома + звёздочка
+    for (const sx of [-0.27, 0.27]) {
+      box(body, 0.2, 0.04, 0.22, gold, sx, 1.49, 0);
+      box(body, 0.05, 0.08, 0.24, goldDark, sx + Math.sign(sx) * 0.1, 1.45, 0);
+      box(body, 0.05, 0.015, 0.05, 0xffffff, sx, 1.515, -0.03);
+    }
+
+    // руки: «плечо» вращается, рукав + повязка цвета команды + манжета рубашки + кисть
     const arm = (sx) => {
       const pv = new THREE.Group();
       pv.position.set(sx, 1.42, 0);
-      box(pv, 0.17, 0.44, 0.17, coat, 0, -0.2, 0);
-      box(pv, 0.19, 0.07, 0.19, team_c, 0, -0.44, 0);
+      box(pv, 0.17, 0.44, 0.17, suit, 0, -0.2, 0);
+      box(pv, 0.18, 0.07, 0.18, team_c, 0, -0.12, 0);                // нарукавная повязка
+      box(pv, 0.18, 0.05, 0.18, SHIRT, 0, -0.44, 0);                 // манжета
+      box(pv, 0.04, 0.04, 0.02, gold, 0, -0.44, -0.095);             // запонка
       box(pv, 0.14, 0.14, 0.14, SKIN, 0, -0.54, 0);
       body.add(pv);
       return pv;
     };
     this.armL = arm(-0.345);
     this.armR = arm(0.345);
+    // в левой руке — чемоданчик с оружием: корпус, уголки, ручка, замки, наклейка
+    const cs = new THREE.Group();
+    cs.position.set(0, -0.62, 0);
+    this.armL.add(cs);
+    box(cs, 0.04, 0.06, 0.03, 0x111111, 0, 0.0, -0.06);              // ручка
+    box(cs, 0.04, 0.06, 0.03, 0x111111, 0, 0.0, 0.06);
+    box(cs, 0.04, 0.03, 0.15, 0x111111, 0, 0.035, 0);
+    box(cs, 0.09, 0.28, 0.4, 0x26282b, 0, -0.17, 0);                 // корпус
+    box(cs, 0.1, 0.02, 0.41, steel, 0, -0.04, 0);                    // стальная окантовка
+    box(cs, 0.1, 0.02, 0.41, steel, 0, -0.3, 0);
+    for (const sz of [-0.12, 0.12]) box(cs, 0.1, 0.04, 0.04, gold, 0, -0.07, sz); // замки
+    box(cs, 0.095, 0.08, 0.12, team_c, 0, -0.18, 0.06);              // наклейка команды
 
     // голова
     const head = this.head = new THREE.Group();
     head.position.y = 1.54;
     body.add(head);
     box(head, 0.42, 0.42, 0.42, SKIN, 0, 0.21, 0);
-    box(head, 0.44, 0.26, 0.12, look.hair, 0, 0.27, 0.17);               // волосы сзади
-    for (const sx of [-0.215, 0.215]) box(head, 0.03, 0.2, 0.2, look.hair, sx, 0.26, 0.08); // виски
+    box(head, 0.44, 0.2, 0.12, look.hair, 0, 0.3, 0.17);                 // коротко стриженный затылок
+    for (const sx of [-0.215, 0.215]) box(head, 0.03, 0.12, 0.16, look.hair, sx, 0.33, 0.08); // виски
     // глаза: белок + зрачок; группа сжимается при моргании
     this.eyes = new THREE.Group();
     this.eyes.position.set(0, 0.255, -0.212);
@@ -284,28 +324,31 @@ class Trader {
       box(this.eyes, 0.05, 0.07, 0.01, 0x2a2018, sx, 0, -0.006);
     }
     for (const sx of [-0.095, 0.095]) {                                   // брови
-      const brow = box(head, 0.12, 0.03, 0.02, look.hair, sx, 0.315, -0.215);
-      brow.rotation.z = sx < 0 ? 0.1 : -0.1; // добрые брови «домиком»
+      const brow = box(head, 0.13, 0.035, 0.02, look.hair, sx, 0.31, -0.215);
+      brow.rotation.z = sx < 0 ? -0.18 : 0.18; // строгие брови — к переносице вниз
     }
     box(head, 0.07, 0.1, 0.07, 0xd09a74, 0, 0.19, -0.235);               // нос
-    for (const sx of [-0.15, 0.15]) box(head, 0.06, 0.04, 0.01, 0xe8948a, sx, 0.17, -0.212); // румянец
-    box(head, 0.28, 0.05, 0.03, look.beard, 0, 0.125, -0.225);            // усы
-    for (const sx of [-0.12, 0.12]) box(head, 0.05, 0.08, 0.03, look.beard, sx, 0.09, -0.225);
-    // борода — отдельно, чтобы «говорить» (двигать челюстью)
+    box(head, 0.02, 0.12, 0.01, 0xc77a6a, -0.13, 0.2, -0.212);           // шрам на щеке
+    box(head, 0.3, 0.05, 0.03, look.mustache, 0, 0.125, -0.225);         // густые усы
+    for (const sx of [-0.14, 0.14]) box(head, 0.05, 0.05, 0.03, look.mustache, sx, 0.1, -0.225);
+    // подбородок со щетиной — отдельно, чтобы «говорить» (двигать челюстью)
     this.jaw = new THREE.Group();
     this.jaw.position.set(0, 0.06, -0.2);
     head.add(this.jaw);
-    box(this.jaw, 0.36, 0.14, 0.08, look.beard, 0, -0.02, 0);
-    box(this.jaw, 0.24, 0.1, 0.1, look.beard, 0, -0.12, 0.01);
-    box(this.jaw, 0.1, 0.03, 0.01, 0x6a3a2a, 0, 0.04, -0.045);             // рот
-    // шляпа с лентой и пером
-    box(head, 0.62, 0.05, 0.62, look.hat, 0, 0.445, 0);
-    box(head, 0.4, 0.2, 0.4, look.hat, 0, 0.56, 0);
-    box(head, 0.41, 0.05, 0.41, team_c, 0, 0.49, 0);
-    const feather = box(head, 0.03, 0.3, 0.08, look.feather, 0.2, 0.64, 0.08);
-    feather.rotation.z = -0.35; feather.rotation.x = 0.25;
+    box(this.jaw, 0.1, 0.03, 0.01, 0x6a3a2a, 0, 0.03, -0.015);             // рот
+    box(this.jaw, 0.3, 0.08, 0.04, new THREE.Color(SKIN).multiplyScalar(0.86).getHex(), 0, -0.03, 0.005); // щетина
+    // фуражка: тулья, околыш цвета команды, лакированный козырёк, кокарда, золотой шнур
+    box(head, 0.46, 0.1, 0.46, look.cap, 0, 0.46, 0);                    // околыш (основа)
+    box(head, 0.47, 0.06, 0.47, team_c, 0, 0.46, 0);                     // цветная лента
+    box(head, 0.56, 0.08, 0.58, look.cap, 0, 0.55, -0.02);               // широкая тулья
+    box(head, 0.5, 0.04, 0.5, new THREE.Color(look.cap).multiplyScalar(0.8).getHex(), 0, 0.6, -0.01);
+    const visor = box(head, 0.44, 0.03, 0.16, 0x0e0e10, 0, 0.42, -0.27); // козырёк
+    visor.rotation.x = -0.2;
+    box(head, 0.42, 0.02, 0.01, gold, 0, 0.445, -0.237);                 // шнур над козырьком
+    box(head, 0.1, 0.1, 0.02, gold, 0, 0.53, -0.3);                      // кокарда
+    box(head, 0.05, 0.05, 0.01, team_c, 0, 0.53, -0.312);
 
-    // табличка: имя + «торговец»
+    // табличка: имя + «торговец оружием»
     this.tag = this.makeTag(look.name);
     this.tag.position.y = 2.55;
     this.root.add(this.tag);
@@ -339,8 +382,8 @@ class Trader {
     ctx.font = 'bold 34px sans-serif';
     ctx.fillText(name, 128, 34);
     ctx.fillStyle = '#e8e0c8';
-    ctx.font = '22px sans-serif';
-    ctx.fillText('торговец', 128, 70);
+    ctx.font = '20px sans-serif';
+    ctx.fillText('торговец оружием', 128, 70);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
