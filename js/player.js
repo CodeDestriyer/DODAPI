@@ -25,7 +25,12 @@ const Input = {
       if (e.button === 2) { this.mouseRight = true; this.mouseRightPressed = true; }
     });
     addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseLeft = false; if (e.button === 2) this.mouseRight = false; });
-    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Меню браузера по ПКМ («Копировать» и т.п.) запрещаем во ВСЕЙ игре, а не только на холсте:
+    // ПКМ по торговцу/сундуку открывает окно прямо под курсором, и кнопку отпускаешь уже над ним.
+    // Оставляем меню только в полях ввода (ник, код комнаты) — чтобы можно было вставить код.
+    addEventListener('contextmenu', (e) => {
+      if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+    });
     addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       this.dx += e.movementX; this.dy += e.movementY;
