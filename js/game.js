@@ -6,7 +6,7 @@
 // Кто что решает:
 //  • каждый игрок сам двигает себя, сам ставит/ломает блоки и сам
 //    считает своё здоровье (а сопернику сообщает, что случилось);
-//  • хост (создатель комнаты) считает генераторы и объявляет победу.
+//  • хост (создатель комнаты) считает генераторы, ведёт боевиков (mobs.js) и объявляет победу.
 // ============================================================
 
 const Game = {
@@ -28,7 +28,8 @@ const Game = {
   winner: -1,
   breaking: null,      // {x,y,z,t} — какой блок сейчас ломаем
   hitCd: 0,
-  lastHitAt: -999,     // когда нас последний раз ударили (для засчитывания убийства от падения)
+  lastHitAt: -999,     // когда нас последний раз ранили (лечение начинается через 5 с)
+  lastPvpAt: -999,     // когда нас последний раз ударил соперник (для засчитывания убийства от падения)
   regenT: 0,
   sendT: 0,
   gensSendT: 0, gensChanged: false,
@@ -45,6 +46,7 @@ const Game = {
     this.myTeam = team;
     App.player.hand.setTeam(team);
     this.traders = MAP.shops.map((s, i) => new Trader(App.scene, s, i));
+    Mobs.init(App.scene);
     this.makeGenVisuals();
     this.highlight = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
@@ -86,6 +88,7 @@ const Game = {
     this.alive = true; this.eliminated = false; this.remoteAlive = true;
     this.winner = -1;
     this.breaking = null;
+    Mobs.reset();
     App.player.spawnAt(MAP.spawns[this.myTeam]);
     if (this.remote) { this.remote.setVisible(true); this.remote.lastPos.set(0, 0, 0); }
   },
@@ -99,7 +102,7 @@ const Game = {
     UI.closeShop();
     UI.closeChest();
     UI.hideEnd();
-    UI.feed('Матч начинается! Защити свою кровать и сломай чужую.');
+    UI.lobby('');
     UI.hud();
   },
 
@@ -145,7 +148,7 @@ const Game = {
 
     // падение в пустоту
     if (this.alive && P.pos.y < VOID_Y) {
-      if (this.phase === 'play') this.die(this.time - this.lastHitAt < 10, 'упал в пустоту');
+      if (this.phase === 'play') this.die(this.time - this.lastPvpAt < 10, 'упал в пустоту');
       else P.spawnAt(MAP.spawns[this.myTeam]);
     }
 
@@ -156,7 +159,8 @@ const Game = {
     }
 
     this.interact(dt);
-    if (Net.isHost && this.phase !== 'end' && this.phase !== 'countdown') this.runGenerators(dt);
+    if (Net.isHost && this.phase !== 'end' && this.phase !== 'countdown') { this.runGenerators(dt); Mobs.think(dt, this.mobTargets()); }
+    Mobs.update(dt);
     this.pickup();
     this.updateGenVisuals(dt);
     this.updateParticles(dt);
@@ -204,6 +208,11 @@ const Game = {
     const hit = W.raycast(eye, dir, PLAYER.reach);
     let enemyDist = this.remote && this.remoteAlive && this.remote.visible ? this.remote.rayHit(eye, dir, PLAYER.hitReach) : null;
     if (enemyDist !== null && hit && hit.dist < enemyDist) enemyDist = null; // блок ближе — бьём блок
+    // боевик в прицеле (если он ближе блока и соперника)
+    let mob = Mobs.rayHit(eye, dir, PLAYER.hitReach);
+    if (mob && hit && hit.dist < mob.dist) mob = null;
+    if (mob && enemyDist !== null) { if (mob.dist < enemyDist) enemyDist = null; else mob = null; }
+    const fight = enemyDist !== null || mob !== null; // в прицеле тот, кого можно ударить
     // на какого торговца смотрим (если он ближе блока)
     let trader = -1, traderDist = Infinity;
     this.traders.forEach((tr, i) => {
@@ -214,7 +223,7 @@ const Game = {
     // Куда встанет блок: ровно к грани блока под прицелом. Если так нельзя (прицел смотрит в пустоту
     // или в эту клетку мешаешь ты сам) — помощник ищет клетку для моста: под ногами по взгляду или у края.
     let place = null, assist = false;
-    if (held && held.kind === 'block' && enemyDist === null && trader < 0) {
+    if (held && held.kind === 'block' && !fight && trader < 0) {
       // смотришь почти себе под ноги — режим моста: клетка впереди на уровне под ногами
       if (dir.y < BRIDGE_LOOK) { place = this.findBridgeAhead(dir); assist = !!place; }
       if (!place && hit) {
@@ -230,7 +239,7 @@ const Game = {
     if (hit && !assist) { this.highlight.visible = true; this.highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5); }
 
     // ЛКМ (и ПКМ) по торговцу или сундуку — открыть их
-    if ((Input.mouseLeftPressed || Input.mouseRightPressed) && enemyDist === null && this.useStation(trader, hit)) return;
+    if ((Input.mouseLeftPressed || Input.mouseRightPressed) && !fight && this.useStation(trader, hit)) return;
 
     // Кнопка «ставить»: с блоком в руке — ЛКМ (и ПКМ тоже). Соперник в прицеле — ЛКМ бьёт его (тогда place = null).
     const isBlock = held && held.kind === 'block';
@@ -255,17 +264,18 @@ const Game = {
         if (this.placeAt(place.x, place.y, place.z, HOTBAR[this.slot])) { this.placeCd = PLACE_REPEAT; P.hand.swing(); }
     }
 
-    // ЛКМ — удар (с блоком в руке — только если в прицеле соперник)
-    if (Input.mouseLeftPressed && (!isBlock || enemyDist !== null)) {
+    // ЛКМ — удар (с блоком в руке — только если в прицеле соперник или боевик)
+    if (Input.mouseLeftPressed && (!isBlock || fight)) {
       P.hand.swing();
       Net.send({ t: 'swing' });
       if (enemyDist !== null && this.hitCd <= 0) this.attack(dir);
+      else if (mob && this.hitCd <= 0) this.attackMob(mob.i);
       else if (!this.breaking) Sound.play('swing');
     }
 
     // зажатая ЛКМ — ломаем блок (с блоком в руке не ломаем — ЛКМ ставит; возьми меч/кулак/инструмент)
     this.breakCd -= dt;
-    if (Input.mouseLeft && !isBlock && enemyDist === null && hit && this.canBreak(hit.x, hit.y, hit.z, Input.mouseLeftPressed)) {
+    if (Input.mouseLeft && !isBlock && !fight && hit && this.canBreak(hit.x, hit.y, hit.z, Input.mouseLeftPressed)) {
       const b = this.breaking;
       if (!b || b.x !== hit.x || b.y !== hit.y || b.z !== hit.z) this.breaking = { x: hit.x, y: hit.y, z: hit.z, f: 0, tick: 0 };
       const type = W.get(hit.x, hit.y, hit.z), def = BLOCKS[type];
@@ -349,13 +359,13 @@ const Game = {
   useStation(trader, hit) {
     if (trader >= 0) {
       if (trader === this.myTeam) UI.openShop(true);
-      else { UI.feed('Это торговец соперника — торгуй у своего'); this.traders[trader].react('enemy'); }
+      else this.traders[trader].react('enemy');
       return true;
     }
     if (hit && App.world.get(hit.x, hit.y, hit.z) === B.CHEST) {
       const own = MAP.chests[this.myTeam];
       if (own.x === hit.x && own.y === hit.y && own.z === hit.z) UI.openChest();
-      else UI.feed('Это сундук соперника');
+      else Sound.play('deny');
       return true;
     }
     return false;
@@ -377,7 +387,7 @@ const Game = {
   canBreak(x, y, z, tell) {
     const team = bedTeam(App.world.get(x, y, z));
     if (team >= 0) {
-      if (team === this.myTeam) { if (tell) UI.feed('Это твоя кровать — её надо защищать!'); return false; }
+      if (team === this.myTeam) { if (tell) Sound.play('deny'); return false; }
       return true;
     }
     return App.world.isPlaced(x, y, z); // ломать можно только то, что поставили игроки
@@ -449,8 +459,8 @@ const Game = {
     for (const [x, y, z] of MAP.beds[team]) { this.spawnDebris(x, y, z, App.world.get(x, y, z)); App.world.set(x, y, z, B.AIR); }
     if (this.traders[team]) this.traders[team].react('bed');
     Sound.play('bed');
-    if (team === this.myTeam) { UI.center('ТВОЯ КРОВАТЬ РАЗРУШЕНА!', 2.5); UI.feed('Твоя кровать разрушена — больше не возродишься!'); }
-    else UI.feed(byMe ? 'Ты сломал вражескую кровать! Добей соперника.' : `Кровать команды «${TEAMS[team].name}» разрушена`);
+    if (team === this.myTeam) UI.center('ТВОЯ КРОВАТЬ РАЗРУШЕНА!', 2.5);
+    else UI.feed(byMe ? 'Ты сломал вражескую кровать!' : `Кровать команды «${TEAMS[team].name}» разрушена`);
     UI.hud();
   },
 
@@ -463,6 +473,7 @@ const Game = {
     if (x + 1 > P.pos.x - hw && x < P.pos.x + hw && z + 1 > P.pos.z - hw && z < P.pos.z + hw &&
         y + 1 > P.pos.y && y < P.pos.y + PLAYER.height) return false;
     if (this.remote && this.remoteAlive && this.remote.occupies(x, y, z)) return false;
+    if (Mobs.occupies(x, y, z)) return false;
     for (const s of MAP.shops) if (Math.floor(s.x) === x && Math.floor(s.z) === z && y >= s.y && y < s.y + 2) return false; // в торговца нельзя
     // нельзя закрывать генераторы
     for (const g of this.gens) if (g.x === x && g.z === z && (y === g.y || y === g.y + 1)) return false;
@@ -494,11 +505,16 @@ const Game = {
     UI.hud();
   },
 
-  attack(dir) {
+  // Сила нашего удара: меч или кулак, в падении — критический (×1.5)
+  hitDamage() {
     const P = App.player;
-    let dmg = this.inv.sword >= 0 ? SWORDS[this.inv.sword].dmg : PLAYER.fistDmg;
-    const crit = !P.onGround && P.vel.y < -1;  // удар в падении — критический
-    if (crit) dmg = Math.round(dmg * 1.5);
+    const dmg = this.inv.sword >= 0 ? SWORDS[this.inv.sword].dmg : PLAYER.fistDmg;
+    const crit = !P.onGround && P.vel.y < -1;
+    return { dmg: crit ? Math.round(dmg * 1.5) : dmg, crit };
+  },
+
+  attack(dir) {
+    const { dmg, crit } = this.hitDamage();
     const h = new THREE.Vector3(dir.x, 0, dir.z).normalize().multiplyScalar(PLAYER.knockback);
     Net.send({ t: 'hit', dmg, kx: h.x, ky: 5.5, kz: h.z, crit });
     this.hitCd = PLAYER.hitCooldown;
@@ -507,11 +523,51 @@ const Game = {
     if (crit) UI.feed('Критический удар!');
   },
 
+  // Ударили боевика. Его здоровье считает хост: гость шлёт ему 'mhit'
+  attackMob(i) {
+    const { dmg } = this.hitDamage();
+    this.hitCd = PLAYER.hitCooldown;
+    Sound.play('hit');
+    if (Net.isHost) Mobs.damage(i, dmg, this.myTeam, App.player.pos);
+    else { Net.send({ t: 'mhit', i, dmg }); Mobs.list[i].view.hurt(); }
+  },
+
+  // Кого боевики могут увидеть и подстрелить (вызывает хост)
+  mobTargets() {
+    const t = [];
+    if (this.alive) t.push({ team: this.myTeam, pos: App.player.pos, eye: App.player.sneaking ? PLAYER.eyeSneak : PLAYER.eye });
+    if (this.remote && this.remoteAlive && this.remote.visible)
+      t.push({ team: this.enemyTeam(), pos: this.remote.root.position, eye: this.remote.sneak ? PLAYER.eyeSneak : PLAYER.eye });
+    return t;
+  },
+
+  // В нас попал боевик. from — где он стоит (толкнёт от него)
+  mobShotMe(dmg, from) {
+    if (!this.alive || (this.phase !== 'play' && this.phase !== 'solo')) return;
+    this.hp -= dmg;
+    this.lastHitAt = this.time;
+    const P = App.player, v = P.vel;
+    const away = new THREE.Vector3(P.pos.x - from.x, 0, P.pos.z - from.z).normalize().multiplyScalar(MOB.knockback);
+    v.x += away.x; v.z += away.z;
+    UI.flashDamage();
+    Sound.play('hurt');
+    UI.hud();
+    if (this.hp > 0) return;
+    if (this.phase === 'play') this.die(false, 'убит боевиком');
+    else { this.hp = PLAYER.maxHp; P.spawnAt(MAP.spawns[this.myTeam]); UI.center('ТЕБЯ ПОДСТРЕЛИЛИ', 1.5); UI.hud(); } // тренировка — просто домой
+  },
+
+  // Боевик убит (team — кто убил). Награда — монетки
+  mobKilled(team, coin) {
+    if (team === this.myTeam) { this.inv.coin += coin; Sound.play('coin'); UI.feed(`Боевик убит +${coin} 🪙`); UI.hud(); }
+    else UI.feed(`${this.remoteName} убил боевика`);
+  },
+
   // По нам попали
   takeHit(m) {
     if (!this.alive || this.phase !== 'play') return;
     this.hp -= m.dmg;
-    this.lastHitAt = this.time;
+    this.lastHitAt = this.lastPvpAt = this.time;
     const v = App.player.vel;
     v.x = m.kx; v.z = m.kz; v.y = m.ky;
     App.player.onGround = false;
@@ -740,6 +796,25 @@ const Game = {
       case 'win':
         this.endMatch(m.team);
         break;
+      // ----- боевики -----
+      case 'mobs': // где они (шлёт хост)
+        if (!Net.isHost) Mobs.applyState(m.s);
+        break;
+      case 'shot': { // боевик выстрелил (шлёт хост)
+        Mobs.shotFx(m.i, m.e);
+        const mob = Mobs.list[m.i];
+        if (m.hit && m.tgt === this.myTeam && mob) this.mobShotMe(m.dmg, mob.view.root.position);
+        break;
+      }
+      case 'mhit': // гость ударил боевика (видит только хост)
+        if (Net.isHost) Mobs.damage(m.i, m.dmg, this.enemyTeam(), this.remote ? this.remote.root.position : null);
+        break;
+      case 'mdead': { // боевик убит (шлёт хост)
+        const mob = Mobs.list[m.i];
+        if (mob) { mob.alive = false; mob.view.setAlive(false); }
+        this.mobKilled(m.by, m.coin);
+        break;
+      }
     }
   },
 };

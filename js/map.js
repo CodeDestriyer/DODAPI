@@ -1,5 +1,5 @@
 // ============================================================
-// map.js — КАРТА: два острова-базы и центральный остров
+// map.js — КАРТА: два острова-базы и центр с заброшенной многоэтажкой
 // Карта строится кодом с одним и тем же «зерном», поэтому у обоих
 // игроков она получается одинаковой без пересылки по сети.
 // Синий остров — зеркальная копия красного (честно для обоих).
@@ -14,6 +14,7 @@ const MAP = {
   shops: [],    // [команда] → {x,y,z} где стоит торговец (ноги)
   chests: [],   // [команда] → {x,y,z} клетка сундука
   gens: [],     // {type, team(-1 = общий), x,y,z}
+  mobs: [],     // посты боевиков {x,y,z,yaw, dx,dz,len}
 };
 
 function buildMap(world) {
@@ -110,12 +111,98 @@ function buildMap(world) {
   // Внутри: генератор монеток у задней стены, торговец слева, сундук справа.
   hangar();
 
-  // ----- Центр -----
-  island(MX, 48, 6, B.STONE, false);
-  world.set(MX, TOP, 48, B.GOLD_PAD);
-  // пара скалистых укрытий на центре
-  for (const [x, z] of [[MX - 3, 45], [MX + 3, 51]])
-    for (let y = TOP + 1; y <= TOP + 2; y++) { world.set(x, y, z, B.STONE); world.set(x + 1, y, z, B.STONE); }
+  // ----- Центр: разбитый асфальт и заброшенная многоэтажка с боевиками -----
+  island(MX, 48, 12, B.ASPHALT, false);
+  // асфальт не сплошной: тут и там земля и обгоревшие куски
+  for (let x = MX - 12; x <= MX + 12; x++) for (let z = 36; z <= 60; z++) {
+    if (world.get(x, TOP, z) !== B.ASPHALT) continue;
+    const r = rnd();
+    if (r < 0.08) world.set(x, TOP, z, B.DIRT); else if (r < 0.13) world.set(x, TOP, z, B.CONCRETE_D);
+  }
+  const mobs = building();
+
+  // мешки с песком перед обоими входами (укрытие от выстрелов из окон) и бочки
+  for (const z of [38, WORLD.Z - 1 - 38]) {
+    for (let x = MX - 3; x <= MX + 3; x++) if (x !== MX) world.set(x, TOP + 1, z, B.SANDBAG);
+    world.set(MX - 3, TOP + 2, z, B.SANDBAG); world.set(MX + 3, TOP + 2, z, B.SANDBAG);
+  }
+  for (const [x, z] of [[MX - 9, 44], [MX + 9, 51], [MX - 8, 52], [MX + 8, 43], [MX + 7, 42]]) world.set(x, TOP + 1, z, B.BARREL);
+
+  // Многоэтажка: 4 этажа + плоская крыша. Перекрытия через 4 блока, внутри — лестница
+  // зигзагом (пролёты по 3 ступеньки), окна в два блока, сквозные двери на обе стороны.
+  // Угол верхнего этажа обрушен, стены местами пробиты и закопчены.
+  function building() {
+    const X0 = MX - 5, X1 = MX + 5, Z0 = 43, Z1 = 52;   // 11 × 10 блоков, зеркально по z
+    const F = [TOP, TOP + 4, TOP + 8, TOP + 12, TOP + 16]; // высоты перекрытий (последнее — крыша)
+    const stairX = (k) => (k % 2 === 0 ? MX + 4 : MX + 3);  // пролёт с этажа k: чётные — у стены, нечётные — рядом
+    const ruined = (x, z) => x <= X0 + 3 && z <= Z0 + 3;   // обрушенный угол наверху
+
+    // перекрытия (с дыркой над каждым пролётом лестницы)
+    for (let k = 0; k < F.length; k++)
+      for (let x = X0; x <= X1; x++) for (let z = Z0; z <= Z1; z++) {
+        if (k > 0 && x === stairX(k - 1) && z >= 46 && z <= 48) continue;
+        if (k === 4 && ruined(x, z)) continue;
+        world.set(x, F[k], z, k === 4 ? B.CONCRETE : B.FLOOR);
+      }
+    // фундамент под зданием, чтобы оно не висело над пустотой
+    for (let x = X0; x <= X1; x++) for (let z = Z0; z <= Z1; z++)
+      for (let y = TOP - 1; y >= TOP - 4; y--) if (world.get(x, y, z) === B.AIR) world.set(x, y, z, B.STONE);
+
+    // стены этажей: окна (2 блока высотой, под ними подоконник-половинка) между простенками, на первом этаже — двери
+    for (let k = 0; k < 4; k++)
+      for (let y = F[k] + 1; y <= F[k] + 3; y++)
+        for (let x = X0; x <= X1; x++) for (let z = Z0; z <= Z1; z++) {
+          const onZ = z === Z0 || z === Z1, onX = x === X0 || x === X1;
+          if (!onZ && !onX) continue;
+          const corner = onZ && onX;
+          const onWinCol = !corner && (onZ ? (x - X0) % 3 !== 0 : (z - Z0) % 3 !== 0); // столбец с окном
+          const door = k === 0 && onZ && x >= MX - 1 && x <= MX + 1;
+          if (door) continue;
+          if (onWinCol && y > F[k] + 1) continue;                       // проём окна
+          if (onWinCol) { world.set(x, y, z, B.SILL); continue; }       // под окном — низкий подоконник (половинка)
+          if (k === 3 && ruined(x, z) && y > F[k] + 1 + ((rnd() * 2) | 0)) continue; // обрушенный угол
+          if (!corner && rnd() < 0.05) continue;                                      // пробоина
+          world.set(x, y, z, rnd() < 0.16 ? B.CONCRETE_D : B.CONCRETE);
+        }
+    // парапет на крыше (с дырами)
+    for (let x = X0; x <= X1; x++) for (let z = Z0; z <= Z1; z++)
+      if ((x === X0 || x === X1 || z === Z0 || z === Z1) && !ruined(x, z) && rnd() < 0.8) world.set(x, F[4] + 1, z, B.CONCRETE);
+
+    // лестница: пролёт с этажа k — 3 ступеньки, верхняя ступенька упирается в следующее перекрытие
+    for (let k = 0; k < 4; k++) {
+      const x = stairX(k);
+      for (let i = 0; i < 3; i++) {
+        const z = k % 2 === 0 ? 46 + i : 48 - i;
+        for (let y = F[k] + 1; y <= F[k] + 1 + i; y++) world.set(x, y, z, B.CONCRETE);
+      }
+    }
+
+    // обломки обрушенного угла на 4-м этаже и под стеной снаружи
+    for (let x = X0 + 1; x <= X0 + 3; x++) for (let z = Z0 + 1; z <= Z0 + 3; z++)
+      if (rnd() < 0.5) world.set(x, F[3] + 1, z, B.CONCRETE_D);
+    for (let x = X0 - 2; x <= X0 + 2; x++) for (let z = Z0 - 2; z <= Z0; z++)
+      if (world.get(x, TOP + 1, z) === B.AIR && rnd() < 0.45) world.set(x, TOP + 1, z, rnd() < 0.5 ? B.CONCRETE_D : B.CONCRETE);
+
+    // хлам внутри: ящики, бочки, мешки (не на пути боевиков)
+    world.set(X0 + 1, F[0] + 1, Z0 + 1, B.CRATE); world.set(X0 + 1, F[0] + 2, Z0 + 1, B.CRATE); world.set(X0 + 1, F[0] + 1, Z1 - 1, B.CRATE);
+    world.set(X1 - 1, F[1] + 1, Z0 + 1, B.BARREL); world.set(X1 - 1, F[2] + 1, Z1 - 1, B.BARREL);
+    world.set(X1 - 1, F[1] + 1, Z1 - 1, B.SANDBAG); world.set(X1 - 1, F[2] + 1, Z0 + 1, B.SANDBAG);
+
+    // золото — генератор монеток в холле первого этажа
+    world.set(MX, TOP, 48, B.GOLD_PAD);
+
+    // Посты боевиков: на каждом этаже по двое — один у окна на красную сторону, другой на синюю.
+    // pz — вдоль какой оси ходят туда-сюда (dx, dz) и на сколько блоков (len).
+    const post = (x, k, z, len) => {
+      const faceRed = z < 48;
+      return { x, y: F[k] + 1, z, yaw: faceRed ? 0 : Math.PI, dx: len > 0 ? 1 : -1, dz: 0, len: Math.abs(len) };
+    };
+    return [
+      post(MX - 2.5, 0, 46.5, 3), post(MX - 2.5, 0, WORLD.Z - 46.5, 3),  // охрана золота
+      post(MX - 3.5, 1, 44.5, 4), post(MX - 3.5, 1, WORLD.Z - 44.5, 4),
+      post(MX + 0.5, 2, 44.5, -4), post(MX + 0.5, 2, WORLD.Z - 44.5, -4),
+    ];
+  }
 
   // ----- Описание карты для правил игры -----
   MAP.spawns = [
@@ -135,6 +222,7 @@ function buildMap(world) {
     { x: MX + 3, y: TOP + 1, z: 3 },
     { x: MX + 3, y: TOP + 1, z: mirrorZ(3) },
   ];
+  MAP.mobs = mobs;
   MAP.gens = [
     { type: 'base_coin', team: 0, x: MX, y: TOP + 1, z: 4 },
     { type: 'base_coin', team: 1, x: MX, y: TOP + 1, z: mirrorZ(4) },

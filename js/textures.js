@@ -57,6 +57,15 @@ const TILE_PAINTERS = {
   leaves:     (p) => { p.noise([66, 132, 50], 0.22); p.blobs([40, 92, 34], 10); p.blobs([96, 168, 70], 5); },
   crate:      (p) => p.crate([176, 132, 80]),
   lamp:       (p) => { p.noise([255, 222, 120], 0.06); p.noiseRect(4, 4, 8, 8, [255, 246, 200], 0.03); p.frame([70, 70, 76]); },
+  // Заброшенная многоэтажка: бетонные панели со швами, копоть, асфальт с трещинами, мешки, бочки
+  concrete:   (p) => { p.noise([164, 162, 154], 0.05); p.blobs([150, 148, 140], 4); p.seams([128, 126, 120]); p.streaks([146, 142, 132], 2); },
+  concrete_d: (p) => { p.noise([86, 84, 80], 0.2); p.blobs([52, 50, 48], 9); p.streaks([40, 38, 36], 5); p.cracks([30, 28, 26], 2); },
+  asphalt:    (p) => { p.noise([64, 64, 68], 0.22); p.blobs([84, 84, 88], 6); p.cracks([34, 34, 36], 2); },
+  sandbag:    (p) => p.sandbags([178, 158, 112]),
+  sandbag_top:(p) => { p.noise([178, 158, 112], 0.12); p.cracks([132, 114, 76], 2); },
+  barrel:     (p) => p.drum([84, 98, 58]),
+  barrel_top: (p) => p.lid([84, 98, 58]),
+  floor:      (p) => p.tilesFloor([150, 140, 122]),
 };
 const TILE_NAMES = Object.keys(TILE_PAINTERS);
 const TILE_INDEX = {};
@@ -147,6 +156,65 @@ function buildAtlas() {
         for (let i = 0; i < 16; i++) { px(i, i, shade(rgb, 0.72)); if (i < 15) px(i + 1, i, shade(rgb, 0.85)); }
         for (let i = 0; i < 16; i++) for (const j of [0, 1, 14, 15]) { px(i, j, shade(rgb, 0.6)); px(j, i, shade(rgb, 0.6)); }
         for (const [x, y] of [[1, 1], [14, 1], [1, 14], [14, 14]]) px(x, y, 'rgb(70,70,74)'); // гвозди
+      },
+      seams(rgb) { // шов бетонной панели по нижнему и правому краю
+        for (let i = 0; i < 16; i++) { px(i, 15, shade(rgb, 0.95 + rnd() * 0.1)); px(15, i, shade(rgb, 0.95 + rnd() * 0.1)); }
+      },
+      streaks(rgb, n) { // потёки сверху вниз (дождь, копоть)
+        for (let i = 0; i < n; i++) {
+          const x = (rnd() * 15) | 0, len = 3 + ((rnd() * 9) | 0);
+          for (let y = 0; y < len; y++) px(x, y, shade(rgb, 0.9 + rnd() * 0.2));
+        }
+      },
+      cracks(rgb, n) { // ломаные трещины
+        for (let i = 0; i < n; i++) {
+          let x = (rnd() * 16) | 0, y = (rnd() * 16) | 0;
+          for (let k = 0; k < 9; k++) {
+            px(x, y, shade(rgb, 1));
+            x = Math.max(0, Math.min(15, x + ((rnd() * 3) | 0) - 1));
+            y = Math.max(0, Math.min(15, y + (rnd() < 0.7 ? 1 : 0)));
+          }
+        }
+      },
+      sandbags(rgb) { // два ряда мешков, нижний сдвинут на полмешка
+        p.noise(shade3(rgb, 0.55), 0.1);
+        for (let row = 0; row < 2; row++) {
+          const y0 = row * 8, off = row ? 4 : 0;
+          for (let b = -1; b < 2; b++) {
+            const x0 = b * 8 + off;
+            for (let y = y0 + 1; y < y0 + 7; y++) for (let x = x0 + 1; x < x0 + 8; x++) {
+              if (x < 0 || x > 15) continue;
+              const corner = (y === y0 + 1 || y === y0 + 6) && (x === x0 + 1 || x === x0 + 7); // скруглённые углы
+              if (!corner) px(x, y, shade(rgb, (y === y0 + 1 ? 1.12 : y === y0 + 6 ? 0.8 : 1) * (0.92 + rnd() * 0.12)));
+            }
+          }
+        }
+      },
+      drum(rgb) { // бочка: краска, два обруча, ржавчина
+        p.noise(rgb, 0.08);
+        for (let x = 0; x < 16; x++) {
+          const k = x < 3 ? 0.75 : x > 12 ? 0.8 : x < 6 ? 1.12 : 1; // круглый бок
+          for (let y = 0; y < 16; y++) px(x, y, shade(rgb, k * (0.94 + rnd() * 0.12)));
+          for (const y of [0, 4, 11, 15]) px(x, y, shade(rgb, 0.62));
+        }
+        for (let i = 0; i < 9; i++) px((rnd() * 16) | 0, (rnd() * 16) | 0, shade([150, 82, 44], 0.9 + rnd() * 0.3));
+      },
+      lid(rgb) {
+        p.noise(shade3(rgb, 0.7), 0.1);
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+          const d = Math.hypot(x - 7.5, y - 7.5);
+          if (d < 7.2) px(x, y, shade(rgb, (d > 6 ? 0.7 : 1) * (0.94 + rnd() * 0.12)));
+        }
+        p.noiseRect(10, 4, 2, 2, [40, 40, 40], 0.1); // пробка
+      },
+      tilesFloor(rgb) { // грязная плитка 4×4 с отбитыми кусками
+        for (let ty = 0; ty < 4; ty++) for (let tx = 0; tx < 4; tx++) {
+          const broken = rnd() < 0.15, k = 0.9 + rnd() * 0.2;
+          for (let y = ty * 4; y < ty * 4 + 4; y++) for (let x = tx * 4; x < tx * 4 + 4; x++) {
+            const grout = x % 4 === 3 || y % 4 === 3;
+            px(x, y, broken ? shade([96, 94, 90], 0.85 + rnd() * 0.3) : shade(rgb, (grout ? 0.7 : k) * (0.95 + rnd() * 0.1)));
+          }
+        }
       },
       frame(rgb) {
         for (let i = 0; i < 16; i++) { px(i, 0, shade(rgb, 1)); px(i, 15, shade(rgb, 1)); px(0, i, shade(rgb, 1)); px(15, i, shade(rgb, 1)); }

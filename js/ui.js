@@ -55,12 +55,23 @@ const UI = {
 
     const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${Game.beds[t] ? '🛏️ цела' : '❌ сломана'}</span>`;
     $('beds').innerHTML = bed(0) + bed(1);
+    this.itemName();
+  },
+
+  // Название предмета над хотбаром — мелькает на секунду, когда берёшь другой предмет
+  itemName() {
+    const inv = Game.inv, it = HOTBAR[Game.slot];
+    const name = it === 'sword' ? (inv.sword >= 0 ? SWORDS[inv.sword].name : '')
+      : TOOLS[it] ? (inv[it] ? TOOLS[it].name : '')
+      : it === 'apple' ? (inv.apple ? 'Яблоко' : '')
+      : inv[it] ? BLOCKS[Game.blockOf(it)].name : '';
+    if (name === this.shownName) return;
+    this.shownName = name;
     const s = $('sword');
-    const it = HOTBAR[Game.slot];
-    s.textContent = it === 'sword' ? (inv.sword >= 0 ? SWORDS[inv.sword].name + ' — ЛКМ: бить и ломать' : 'Кулак — ЛКМ: бить и ломать')
-      : it === 'apple' ? (inv.apple ? 'Яблоко — ПКМ: съесть' : '')
-      : TOOLS[it] ? (inv[it] ? `${TOOLS[it].name} — быстро ломает ${TOOLS[it].good} (ЛКМ)` : `${TOOLS[it].name} — купи у торговца`)
-      : inv[it] ? 'ЛКМ — поставить блок (ломать — возьми меч или кулак, клавиша 1)' : '';
+    s.textContent = name;
+    s.classList.add('show');
+    clearTimeout(this.nameTimer);
+    this.nameTimer = setTimeout(() => s.classList.remove('show'), 1200);
   },
 
   // Лента событий справа сверху
@@ -99,18 +110,10 @@ const UI = {
 
   lobby(html) { $('lobby').innerHTML = html; },
 
-  // Подсказки внизу над хотбаром
-  hint() {
-    let t = '';
-    if (Game.alive && Game.phase !== 'end' && Game.nearShop()) t = '<b>Клик по торговцу</b> (или <b>B</b>) — лавка';
-    else if (Game.alive && Game.phase !== 'end' && Game.nearChest()) t = '<b>Клик по сундуку</b> — хранилище: его содержимое не пропадёт после смерти';
-    if ($('hint').innerHTML !== t) $('hint').innerHTML = t;
-  },
-
   // ---------- Магазин ----------
   openShop(force) {
     if (!Game.alive) return;
-    if (!force && !Game.nearShop()) { this.feed('Подойди к торговцу на своём острове (клик по нему или B)'); return; }
+    if (!force && !Game.nearShop()) return;
     Game.shopOpen = true;
     if (Game.traders[Game.myTeam]) Game.traders[Game.myTeam].react('open'); // торговец кивает: «Чего желаешь?»
     this.buildShop();
@@ -148,10 +151,9 @@ const UI = {
         `<span class="tname">${it.name}</span><span class="tprice"></span>`;
       // покупаем сразу при нажатии (не ждём, пока кнопку отпустят) — так быстрее
       b.onpointerdown = (e) => { if (e.button === 0) Game.buy(i); };
-      b.onpointerenter = () => { $('shopInfo').textContent = it.desc || ''; };
+      b.title = it.desc || ''; // описание — только всплывашкой, если задержать мышку
       list.appendChild(b);
     });
-    $('shopInfo').textContent = 'Наведи на товар — расскажу, что это.';
     this.updateShop();
   },
 

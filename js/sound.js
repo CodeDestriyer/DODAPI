@@ -65,17 +65,17 @@ const Sound = {
 
   // Из чего блок: ткань / дерево / камень
   material(type) {
-    if (type === B.WOOL_R || type === B.WOOL_B || type === B.LEAVES || bedTeam(type) >= 0) return 'cloth';
+    if (type === B.WOOL_R || type === B.WOOL_B || type === B.LEAVES || type === B.SANDBAG || bedTeam(type) >= 0) return 'cloth';
     if (type === B.PLANKS || type === B.CRATE || type === B.LOG || type === B.CHEST) return 'wood';
     return 'stone';
   },
 
   // Тише, если далеко от нас (pos — {x,y,z} или ничего = рядом)
-  far(pos) {
+  far(pos, range = 28) {
     if (!pos || !App.player) return 1;
     const p = App.player.pos;
     const d = Math.hypot(pos.x + 0.5 - p.x, pos.y + 0.5 - p.y, pos.z + 0.5 - p.z);
-    return Math.max(0, 1 - d / 28);
+    return Math.max(0, 1 - d / range);
   },
 
   // Звук блока: what — dig (стук при ломании), break (сломали), place (поставили)
@@ -101,9 +101,14 @@ const Sound = {
   // Прочие звуки
   play(name, pos) {
     if (!this.ensure()) return;
-    const k = this.far(pos);
+    const k = this.far(pos, name === 'shot' ? 70 : 28); // выстрелы слышно издалека
     if (k <= 0) return;
     switch (name) {
+      case 'shot':  // выстрел боевика: хлопок + низкий «бум»
+        this.noise(0.05, 'highpass', 2500, 0.7, 0.7 * k);
+        this.noise(0.22, 'lowpass', 1400, 0.8, 0.9 * k);
+        this.tone(110, 0.16, 0.5 * k, 'sine', 45);
+        break;
       case 'hit':   // удар по игроку
         this.noise(0.1, 'lowpass', 900, 1, 0.9 * k);
         this.tone(140, 0.12, 0.6 * k, 'sine', 60);

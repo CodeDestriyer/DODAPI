@@ -85,7 +85,6 @@ function setupMenu() {
       const link = location.origin + location.pathname + '?join=' + code + (mode() === 'local' ? '&local' : '');
       UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
       $('copyLink').onclick = () => { navigator.clipboard.writeText(link); UI.feed('Ссылка скопирована — отправь её другу'); };
-      UI.feed('Пока никого нет — можно потренироваться строить.');
     });
     Net.host(mode());
   };
@@ -157,7 +156,6 @@ function loop(now) {
   if (App.started) {
     App.player.update(dt);
     Game.update(dt);
-    UI.hint();
     $('pause').hidden = Input.locked || Game.panelOpen() || Game.phase === 'end' || !$('fatal').hidden;
   } else {
     // облёт карты за меню
