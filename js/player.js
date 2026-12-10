@@ -304,5 +304,12 @@ class HeldItem {
     const bobY = Math.abs(Math.sin(this.bob)) * 0.035, bobX = Math.sin(this.bob) * 0.02;
     this.root.position.set(0.4 + bobX - s * 0.2, HAND_Y + bobY + s * 0.05, -0.72 - s * 0.1);
     this.root.rotation.set(-s * 0.7, s * 0.4, 0);
+    // едим: подносим ко рту и чуть трясём
+    this.eatK = Math.max(0, Math.min(1, (this.eatK || 0) + (this.eating ? dt : -dt) * 6));
+    if (this.eatK > 0) {
+      const e = this.eatK, j = this.eating ? Math.sin(performance.now() / 45) * 0.02 : 0;
+      this.root.position.x -= 0.3 * e; this.root.position.y += (0.17 + j) * e; this.root.position.z += 0.1 * e;
+      this.root.rotation.y += 0.6 * e;
+    }
   }
 }

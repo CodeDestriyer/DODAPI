@@ -93,11 +93,6 @@ const UI = {
     this.centerTimer = setTimeout(() => c.classList.remove('show'), secs * 1000);
   },
 
-  setBreak(f) {
-    $('breakbar').style.display = f > 0 ? 'block' : 'none';
-    $('breakbar').firstElementChild.style.width = Math.min(100, f * 100) + '%';
-  },
-
   setRespawn(n) {
     $('respawn').style.display = n > 0 ? 'block' : 'none';
     $('respawn').textContent = `Возрождение через ${n}…`;

@@ -52,14 +52,6 @@ const Game = {
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
       new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6 }));
     App.scene.add(this.highlight);
-    // «призрак» — полупрозрачный блок там, куда встанет новый блок
-    this.ghost = new THREE.Mesh(new THREE.BoxGeometry(1.002, 1.002, 1.002),
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: GHOST_OPACITY[0], depthWrite: false }));
-    this.ghost.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
-      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 })));
-    this.ghost.visible = false;
-    this.ghostType = -1;
-    App.scene.add(this.ghost);
     // трещины на блоке, который ломаем (картинка меняется по мере поломки)
     this.crackTex = crackTextures();
     this.crack = new THREE.Mesh(new THREE.BoxGeometry(1.006, 1.006, 1.006),
@@ -69,7 +61,6 @@ const Game = {
     this.particles = []; // кусочки сломанных блоков
     this.placeCd = 0;
     this.breakCd = 0;   // пауза после сломанного блока
-    this.fill = null;   // {key, t} — какой призрак сейчас «проявляем» и сколько секунд держим кнопку
     this.resetRound();
     this.phase = 'solo'; // пока ждём соперника — можно собрать монетки и потренироваться
     UI.hud();
@@ -193,16 +184,19 @@ const Game = {
   canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.panelOpen(); },
   panelOpen() { return this.shopOpen || this.chestOpen; },
 
+  // Как в Майнкрафте:
+  //  ЛКМ — удар (соперник/боевик в прицеле) или ломание блока (зажать). Что в руке — неважно, блок тоже.
+  //  ПКМ — открыть торговца/сундук, поставить блок к грани под прицелом (зажать — раз в PLACE_REPEAT),
+  //        съесть яблоко (держать EAT_TIME). Присел с блоком в руке — ПКМ по сундуку ставит блок, а не открывает.
   interact(dt) {
     const P = App.player, W = App.world;
     this.highlight.visible = false;
-    this.ghost.visible = false;
     this.crack.visible = false;
     this.placeCd = Math.max(0, this.placeCd - dt);
     const held = this.heldItem();
     P.hand.show(held);
     P.hand.setVisible(this.alive);
-    if (!this.canAct()) { this.breaking = null; UI.setBreak(0); return; }
+    if (!this.canAct()) { this.breaking = null; this.stopEating(); return; }
 
     const eye = P.eyePos(), dir = P.lookDir();
     const hit = W.raycast(eye, dir, PLAYER.reach);
@@ -214,71 +208,29 @@ const Game = {
     if (mob && enemyDist !== null) { if (mob.dist < enemyDist) enemyDist = null; else mob = null; }
     const fight = enemyDist !== null || mob !== null; // в прицеле тот, кого можно ударить
     // на какого торговца смотрим (если он ближе блока)
-    let trader = -1, traderDist = Infinity;
+    let trader = -1;
     this.traders.forEach((tr, i) => {
       const d = tr.rayHit(eye, dir, PLAYER.reach);
-      if (d !== null && d < traderDist && (!hit || d < hit.dist)) { trader = i; traderDist = d; }
+      if (d !== null && (!hit || d < hit.dist)) trader = i;
     });
+    const block = hit && !fight && trader < 0 ? hit : null; // блок под прицелом (ничто его не загораживает)
+    if (block) { this.highlight.visible = true; this.highlight.position.set(block.x + 0.5, block.y + 0.5, block.z + 0.5); }
 
-    // Куда встанет блок: ровно к грани блока под прицелом. Если так нельзя (прицел смотрит в пустоту
-    // или в эту клетку мешаешь ты сам) — помощник ищет клетку для моста: под ногами по взгляду или у края.
-    let place = null, assist = false;
-    if (held && held.kind === 'block' && !fight && trader < 0) {
-      // смотришь почти себе под ноги — режим моста: клетка впереди на уровне под ногами
-      if (dir.y < BRIDGE_LOOK) { place = this.findBridgeAhead(dir); assist = !!place; }
-      if (!place && hit) {
-        const c = { x: hit.x + hit.nx, y: hit.y + hit.ny, z: hit.z + hit.nz };
-        if (this.canPlaceAt(c.x, c.y, c.z)) { place = c; assist = false; }
-      }
-      if (!place) { place = this.findBridgeAhead(dir) || this.findBridgeCell(eye, dir); assist = !!place; }
-    }
-    // Призрак показывает клетку всегда. Блок НИЖЕ уровня ног (мост, блок под собой) проявляется,
-    // если держать ПКМ VOID_PLACE_TIME секунд, — против супербыстрых мостов. Всё остальное — сразу.
-    const slow = place && place.y < Math.floor(P.pos.y + 0.01);
-    if (place) this.showGhost(place, held.type);
-    if (hit && !assist) { this.highlight.visible = true; this.highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5); }
-
-    // ЛКМ (и ПКМ) по торговцу или сундуку — открыть их
-    if ((Input.mouseLeftPressed || Input.mouseRightPressed) && !fight && this.useStation(trader, hit)) return;
-
-    // Кнопка «ставить»: с блоком в руке — ЛКМ (и ПКМ тоже). Соперник в прицеле — ЛКМ бьёт его (тогда place = null).
-    const isBlock = held && held.kind === 'block';
-    const useHeld = Input.mouseRight || (isBlock && Input.mouseLeft);
-    const usePressed = Input.mouseRightPressed || (isBlock && Input.mouseLeftPressed);
-    if (slow) {
-      const key = place.x + ',' + place.y + ',' + place.z;
-      if (useHeld) {
-        if (!this.fill || this.fill.key !== key) this.fill = { key, t: 0 };
-        this.fill.t += dt;
-        const f = Math.min(1, this.fill.t / VOID_PLACE_TIME);
-        this.ghost.material.opacity = GHOST_OPACITY[0] + (GHOST_OPACITY[1] - GHOST_OPACITY[0]) * f;
-        UI.setBreak(f);
-        if (f >= 1) { this.placeAt(place.x, place.y, place.z, HOTBAR[this.slot]); this.fill = null; }
-        this.breaking = null;
-        return; // кнопка занята стройкой — не бьём и не ломаем
-      } else this.fill = null;
-    } else {
-      this.fill = null;
-      // обычный блок — сразу по нажатию (зажал — ставит дальше сам)
-      if (place && (usePressed || (useHeld && this.placeCd <= 0)))
-        if (this.placeAt(place.x, place.y, place.z, HOTBAR[this.slot])) { this.placeCd = PLACE_REPEAT; P.hand.swing(); }
-    }
-
-    // ЛКМ — удар (с блоком в руке — только если в прицеле соперник или боевик)
-    if (Input.mouseLeftPressed && (!isBlock || fight)) {
+    // ---------- ЛКМ: удар ----------
+    if (Input.mouseLeftPressed) {
       P.hand.swing();
       Net.send({ t: 'swing' });
-      if (enemyDist !== null && this.hitCd <= 0) this.attack(dir);
-      else if (mob && this.hitCd <= 0) this.attackMob(mob.i);
-      else if (!this.breaking) Sound.play('swing');
+      if (enemyDist !== null) { if (this.hitCd <= 0) this.attack(dir); }
+      else if (mob) { if (this.hitCd <= 0) this.attackMob(mob.i); }
+      else if (!block) Sound.play('swing');
     }
 
-    // зажатая ЛКМ — ломаем блок (с блоком в руке не ломаем — ЛКМ ставит; возьми меч/кулак/инструмент)
+    // ---------- зажатая ЛКМ: ломаем блок ----------
     this.breakCd -= dt;
-    if (Input.mouseLeft && !isBlock && !fight && hit && this.canBreak(hit.x, hit.y, hit.z, Input.mouseLeftPressed)) {
+    if (Input.mouseLeft && block && this.canBreak(block.x, block.y, block.z, Input.mouseLeftPressed)) {
       const b = this.breaking;
-      if (!b || b.x !== hit.x || b.y !== hit.y || b.z !== hit.z) this.breaking = { x: hit.x, y: hit.y, z: hit.z, f: 0, tick: 0 };
-      const type = W.get(hit.x, hit.y, hit.z), def = BLOCKS[type];
+      if (!b || b.x !== block.x || b.y !== block.y || b.z !== block.z) this.breaking = { x: block.x, y: block.y, z: block.z, f: 0, tick: 0 };
+      const type = W.get(block.x, block.y, block.z), def = BLOCKS[type];
       if (this.breakCd <= 0) {
         // время: подходящий инструмент — быстрее, в воздухе — в AIR_BREAK_SLOW раз медленнее
         let need = def.time;
@@ -289,71 +241,36 @@ const Game = {
         if ((this.breaking.tick -= dt) <= 0) {
           this.breaking.tick = 0.2;
           P.hand.swing();
-          Sound.block('dig', type, hit);
-          this.spawnDebris(hit.x, hit.y, hit.z, type, 2, hit);
+          Sound.block('dig', type, block);
+          this.spawnDebris(block.x, block.y, block.z, type, 2, block);
         }
       }
-      UI.setBreak(this.breaking.f);
-      this.showCrack(hit.x, hit.y, hit.z, this.breaking.f);
+      this.showCrack(block.x, block.y, block.z, this.breaking.f);
       if (this.breaking.f >= 1) {
-        this.breakBlock(hit.x, hit.y, hit.z);
-        this.breaking = null; UI.setBreak(0); this.crack.visible = false;
+        this.breakBlock(block.x, block.y, block.z);
+        this.breaking = null; this.crack.visible = false;
         this.breakCd = BREAK_DELAY;
       }
-    } else { this.breaking = null; UI.setBreak(0); }
+    } else this.breaking = null;
 
-    // ПКМ — съесть яблоко
-    if (Input.mouseRightPressed && HOTBAR[this.slot] === 'apple') this.eatApple();
+    // ---------- ПКМ: открыть торговца или сундук ----------
+    const isBlock = held && held.kind === 'block';
+    if (Input.mouseRightPressed && !fight && !(isBlock && P.sneaking && trader < 0) && this.useStation(trader, block)) return;
+
+    // ---------- ПКМ: поставить блок к грани под прицелом ----------
+    if (isBlock && block && Input.mouseRight && (Input.mouseRightPressed || this.placeCd <= 0))
+      if (this.placeAt(block.x + block.nx, block.y + block.ny, block.z + block.nz, HOTBAR[this.slot])) this.placeCd = PLACE_REPEAT;
+
+    // ---------- ПКМ: есть яблоко (держать) ----------
+    if (held && held.kind === 'apple' && Input.mouseRight && this.hp < PLAYER.maxHp) {
+      this.eatT = (this.eatT || 0) + dt;
+      P.hand.eating = true;
+      if ((this.crunchT = (this.crunchT || 0) - dt) <= 0) { this.crunchT = 0.25; Sound.play('eat'); }
+      if (this.eatT >= EAT_TIME) { this.eatApple(); this.stopEating(); }
+    } else this.stopEating();
   },
 
-  // Есть ли у клетки сосед-блок (ставить можно только «прилепив» к другому блоку)
-  touchesBlock(x, y, z) {
-    const W = App.world;
-    return W.solid(x + 1, y, z) || W.solid(x - 1, y, z) || W.solid(x, y + 1, z) ||
-           W.solid(x, y - 1, z) || W.solid(x, y, z + 1) || W.solid(x, y, z - 1);
-  },
-
-  // Мост вперёд: если смотрим вниз, ищем пустую клетку на уровне под ногами
-  // по направлению взгляда (или прямо под собой, если смотрим строго вниз)
-  findBridgeAhead(dir) {
-    if (dir.y > -0.35) return null;
-    const p = App.player.pos, y = Math.floor(p.y + 0.01) - 1;
-    const len = Math.hypot(dir.x, dir.z);
-    const hx = len > 0.05 ? dir.x / len : 0, hz = len > 0.05 ? dir.z / len : 0;
-    for (let k = 0; k <= 2.5; k += 0.1) {
-      const x = Math.floor(p.x + hx * k), z = Math.floor(p.z + hz * k);
-      if (this.canPlaceAt(x, y, z) && this.touchesBlock(x, y, z)) return { x, y, z };
-    }
-    return null;
-  },
-
-  // Ищем клетку для моста: идём по лучу взгляда и берём пустую клетку, у которой есть сосед-блок.
-  // Сначала — клетки ниже уровня ног (это и есть мост / блок под собой), иначе любую подходящую.
-  findBridgeCell(eye, dir) {
-    const footY = Math.floor(App.player.pos.y + 0.01);
-    let first = null, seen = '';
-    for (let t = 0.3; t <= PLAYER.reach; t += 0.05) {
-      const x = Math.floor(eye.x + dir.x * t), y = Math.floor(eye.y + dir.y * t), z = Math.floor(eye.z + dir.z * t);
-      const key = x + ',' + y + ',' + z;
-      if (key === seen) continue;
-      seen = key;
-      if (!this.canPlaceAt(x, y, z) || !this.touchesBlock(x, y, z)) continue;
-      if (y < footY) return { x, y, z };
-      if (!first) first = { x, y, z };
-    }
-    return first;
-  },
-
-  showGhost(c, type) {
-    if (this.ghostType !== type) {
-      this.ghostType = type;
-      this.ghost.material.map = ItemMeshes.tileMaterial(BLOCKS[type].tiles[1]).map;
-      this.ghost.material.needsUpdate = true;
-    }
-    this.ghost.position.set(c.x + 0.5, c.y + 0.5, c.z + 0.5);
-    this.ghost.material.opacity = GHOST_OPACITY[0];
-    this.ghost.visible = true;
-  },
+  stopEating() { this.eatT = 0; this.crunchT = 0; App.player.hand.eating = false; },
 
   // Клик по торговцу (магазин) или сундуку (хранилище). true — клик «потрачен» на них
   useStation(trader, hit) {
@@ -493,15 +410,10 @@ const Game = {
     return true;
   },
 
-  // старый способ: поставить к грани блока, в который попал луч
-  placeBlock(hit, item) { return this.placeAt(hit.x + hit.nx, hit.y + hit.ny, hit.z + hit.nz, item); },
-
   eatApple() {
     if (this.inv.apple <= 0 || this.hp >= PLAYER.maxHp) return;
     this.inv.apple--;
     this.hp = Math.min(PLAYER.maxHp, this.hp + APPLE_HEAL);
-    App.player.hand.swing();
-    Sound.play('eat');
     UI.hud();
   },
 
