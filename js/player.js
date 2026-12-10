@@ -215,15 +215,18 @@ const ItemMeshes = {
       const mats = [1, 1, 0, 2, 1, 1].map((s) => this.tileMaterial(def.tiles[s]));
       g.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), mats));
     } else if (what.kind === 'sword') {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 0.04), basic(SWORDS[what.tier].color));
-      blade.position.y = 0.36;
-      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.04), basic(SWORDS[what.tier].color));
-      tip.position.y = 0.7;
-      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.07), basic(0x5a3b1e));
-      guard.position.y = 0.04;
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06), basic(0x6b4423));
-      handle.position.y = -0.08;
-      g.add(blade, tip, guard, handle);
+      // нож: короткий клинок с тёмным обухом и скосом к острию, маленький упор, тёмная рукоять с навершием
+      const k = SWORDS[what.tier];
+      const box = (w, h, d, c, x, y) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, 0); g.add(m); return m; };
+      box(0.065, 0.22, 0.025, k.color, 0, 0.18);                       // клинок
+      box(0.018, 0.22, 0.03, new THREE.Color(k.color).multiplyScalar(0.6).getHex(), -0.03, 0.18); // обух (потемнее)
+      box(0.045, 0.05, 0.025, k.color, 0.01, 0.315);                   // скос к острию
+      box(0.022, 0.035, 0.025, k.color, 0.02, 0.355);                  // самый кончик
+      box(0.13, 0.035, 0.06, 0x1e1f22, 0, 0.055);                     // упор (маленькая гарда)
+      box(0.06, 0.17, 0.06, k.handle, 0, -0.05);                      // рукоять
+      box(0.065, 0.025, 0.065, 0x1e1f22, 0, -0.02);                   // насечки на рукояти
+      box(0.065, 0.025, 0.065, 0x1e1f22, 0, -0.08);
+      box(0.07, 0.03, 0.07, 0x1e1f22, 0, -0.145);                     // навершие
     } else if (what.kind === 'gun') {
       // пистолет: ствол смотрит вперёд (−z), рукоять вниз. Затвор, рамка, рукоять с накладками, мушка.
       const box = (w, h, d, c, x, y, z, rx = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m; };

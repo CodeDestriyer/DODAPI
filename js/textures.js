@@ -264,8 +264,8 @@ function itemIconURL(kind, tier) {
   const px = (x, y, color) => { ctx.fillStyle = color; ctx.fillRect(x, y, 1, 1); };
   const hex = (n, k = 1) => { const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255; return shade([r, g, b], k); };
   if (kind === 'sword') {
-    // меч рисуем «толстыми линиями» по диагонали, потом обводим тёмным контуром
-    const blade = SWORDS[tier].color;
+    // нож рисуем «толстыми линиями» по диагонали, потом обводим тёмным контуром
+    const blade = SWORDS[tier].color, handle = SWORDS[tier].handle;
     const seg = (x, y, ax, ay, bx, by) => { // расстояние от точки до отрезка
       const dx = bx - ax, dy = by - ay;
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
@@ -273,9 +273,9 @@ function itemIconURL(kind, tier) {
     };
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
       const cx = x + 0.5, cy = y + 0.5;
-      if (seg(cx, cy, 6, 10, 13.5, 2.5) < 1.25) px(x, y, hex(blade, cx - cy > 3.5 ? 0.75 : 1.08)); // клинок с бликом
-      else if (seg(cx, cy, 3, 8, 8, 13) < 0.8) px(x, y, '#5a3b1e');                                // гарда
-      else if (seg(cx, cy, 2.2, 13.8, 5.5, 10.5) < 0.85) px(x, y, '#8a5a2c');                       // рукоять
+      if (seg(cx, cy, 7.5, 8.5, 12.5, 3.5) < 1.3 && cx + cy < 17.2) px(x, y, hex(blade, cx - cy > 4.5 ? 0.7 : 1.1)); // клинок с бликом
+      else if (seg(cx, cy, 5, 8, 8, 11) < 0.7) px(x, y, '#2a2b2f');                                // упор
+      else if (seg(cx, cy, 2.5, 13.5, 6, 10) < 1.05) px(x, y, hex(handle, (x + y) % 3 ? 1.15 : 0.8)); // рукоять с насечками
     }
     const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
     const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0 && d[(y * 16 + x) * 4] !== 26;

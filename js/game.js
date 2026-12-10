@@ -726,7 +726,7 @@ const Game = {
   // Одна проверка и для покупки, и для цвета плиток в лавке — чтобы они не расходились.
   planBuy(i) {
     const item = SHOP[i];
-    if (item.sword !== undefined && this.bestSword() >= item.sword) return { why: 'owned', msg: 'У тебя уже меч не хуже', line: 'sword' };
+    if (item.sword !== undefined && this.bestSword() >= item.sword) return { why: 'owned', msg: 'Нож у тебя уже есть', line: 'sword' };
     if (item.gun && Inv.count(this.inv, 'gun')) return { why: 'owned', msg: 'Пистолет у тебя уже есть', line: 'have' };
     const price = item.cost.coin, coins = Inv.count(this.inv, 'coin');
     if (coins < price) return { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' };
