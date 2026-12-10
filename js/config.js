@@ -3,7 +3,7 @@
 // Баланс меняем здесь, логику — в других файлах.
 // ============================================================
 
-const VERSION = 'v0.23.1';
+const VERSION = 'v0.24.1';
 const GAME_TITLE = 'Небесные кровати';
 
 // Размер мира в блоках (x — ширина, y — высота, z — длина)
@@ -27,6 +27,7 @@ const B = {
   // центр — заброшенная многоэтажка:
   CONCRETE: 23, CONCRETE_D: 24, ASPHALT: 25, SANDBAG: 26, BARREL: 27, FLOOR: 28, SILL: 29,
   BEDROCK: 30, // коренная порода: ограда по краю и самый нижний слой — не ломается
+  PATH: 31,    // тропинка: притоптанная земля, на 1/16 ниже травы
 };
 const BED_HEIGHT = 0.5625;
 const BLOCKS = {
@@ -59,6 +60,7 @@ const BLOCKS = {
   [B.FLOOR]:      { name: 'Перекрытие',    tiles: ['floor', 'concrete', 'concrete_d'], time: 5.0 },
   [B.SILL]:       { name: 'Подоконник',    tiles: ['concrete', 'concrete', 'concrete'], height: 0.5, time: 3.0 },
   [B.BEDROCK]:    { name: 'Коренная порода', tiles: ['bedrock', 'bedrock', 'bedrock'] },
+  [B.PATH]:       { name: 'Тропинка', tiles: ['path_top', 'path_side', 'dirt'], height: 0.9375, time: 0.75 },
 };
 
 // ---------- Команды ----------
