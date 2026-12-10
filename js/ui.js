@@ -58,7 +58,7 @@ const UI = {
       slots[i].classList.toggle('sel', i === Game.slot);
       this.drawSlot(slots[i], inv[i]);
     }
-    if (Game.chestOpen || Game.invOpen) this.renderInv(); // окно открыто — тоже обновить
+    if (Game.chestOpen) this.renderInv(); // окно сундука открыто — тоже обновить
 
     const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${Game.beds[t] ? '🛏️ цела' : '❌ сломана'}</span>`;
     $('beds').innerHTML = bed(0) + bed(1);
@@ -202,12 +202,12 @@ const UI = {
     this.updateShop();
   },
 
-  // ---------- Окно инвентаря и сундука (как в Майнкрафте) ----------
-  // Сверху — сундук (если открыт сундук), ниже — рюкзак и хотбар. Мышка:
+  // ---------- Окно сундука (как в Майнкрафте) ----------
+  // Сверху — сундук, снизу — 4 ячейки игрока. Мышка:
   //   ЛКМ — взять стопку / положить / сложить в одну / поменять местами;
   //   ПКМ — взять половину / положить одну штуку;
-  //   Shift + ЛКМ — перекинуть стопку в другую часть (сундук ⇄ инвентарь, или рюкзак ⇄ хотбар);
-  //   цифра 1–9 над ячейкой — поменять её с ячейкой хотбара. E или Esc — закрыть.
+  //   Shift + ЛКМ — перекинуть стопку в другую часть (сундук ⇄ инвентарь);
+  //   цифра 1–4 над ячейкой — поменять её с ячейкой игрока. E или Esc — закрыть.
   cursor: null,  // стопка, которую держим мышкой
   hover: null,   // над какой ячейкой мышка: { box: 'inv' | 'chest', i }
 
@@ -227,8 +227,7 @@ const UI = {
       }
     };
     grid('chestGrid', 'chest', 0, CHEST_SIZE);
-    grid('packGrid', 'inv', INV_HOTBAR, INV_SIZE);
-    grid('hotGrid', 'inv', 0, INV_HOTBAR);
+    grid('hotGrid', 'inv', 0, INV_SIZE);
     const win = $('chest');
     win.oncontextmenu = (e) => e.preventDefault();
     win.onmousemove = (e) => {
@@ -241,23 +240,19 @@ const UI = {
     win.onmousedown = (e) => { if (e.target === win) this.closeChest(); };
   },
 
-  openChest() { this.openInv(true); },
-  openInv(withChest) {
+  openChest() {
     if (!Game.alive || Game.panelOpen()) return;
-    Game.chestOpen = withChest;
-    Game.invOpen = !withChest;
-    $('chestPart').hidden = !withChest;
+    Game.chestOpen = true;
     this.cursor = null;
     $('chest').hidden = false;
     this.renderInv();
     document.exitPointerLock();
-    Sound.play(withChest ? 'chest' : 'swing');
+    Sound.play('chest');
   },
-  // Закрыть окно (и сундук, и свой инвентарь)
   closeChest() {
-    if (!Game.chestOpen && !Game.invOpen) return;
+    if (!Game.chestOpen) return;
     this.dropCursor();
-    Game.chestOpen = Game.invOpen = false;
+    Game.chestOpen = false;
     $('chest').hidden = true;
     this.hover = null; this.showTip();
     App.lock();
@@ -269,8 +264,8 @@ const UI = {
     const c = this.cursor;
     this.cursor = null;
     if (!c) return;
-    let left = Inv.add(Game.inv, c.id, c.n);
-    if (left && Game.chestOpen) left = Inv.add(Game.chest, c.id, left);
+    const left = Inv.add(Game.inv, c.id, c.n);
+    if (left) Inv.add(Game.chest, c.id, left);
   },
 
   boxOf(box) { return box === 'chest' ? Game.chest : Game.inv; },
@@ -301,15 +296,7 @@ const UI = {
   // Shift + клик: стопку — в другую часть окна
   quickMove(box, i) {
     const arr = this.boxOf(box), s = arr[i];
-    let left;
-    if (box === 'chest') left = Inv.add(Game.inv, s.id, s.n);
-    else if (Game.chestOpen) left = Inv.add(Game.chest, s.id, s.n);
-    else { // открыт только инвентарь: хотбар ⇄ рюкзак
-      const [a, b] = i < INV_HOTBAR ? [INV_HOTBAR, INV_SIZE] : [0, INV_HOTBAR];
-      const part = Game.inv.slice(a, b);
-      left = Inv.add(part, s.id, s.n);
-      part.forEach((p, k) => (Game.inv[a + k] = p));
-    }
+    const left = Inv.add(box === 'chest' ? Game.inv : Game.chest, s.id, s.n);
     if (left) s.n = left; else arr[i] = null;
   },
 
@@ -325,7 +312,7 @@ const UI = {
   },
 
   renderInv() {
-    if (!Game.chestOpen && !Game.invOpen) return;
+    if (!Game.chestOpen) return;
     for (const el of document.querySelectorAll('#chest .islot')) {
       this.drawSlot(el, this.boxOf(el.dataset.box)[+el.dataset.i]);
       el.classList.toggle('sel', el.dataset.box === 'inv' && +el.dataset.i === Game.slot);

@@ -122,7 +122,7 @@ function setupKeys() {
   addEventListener('keydown', (e) => {
     if (!App.started || e.repeat) return;
     const digit = e.code.startsWith('Digit') ? Number(e.code.slice(5)) : 0;
-    if (Game.chestOpen || Game.invOpen) { // окно инвентаря/сундука
+    if (Game.chestOpen) { // окно сундука
       if (e.code === 'Escape' || e.code === 'KeyE') UI.closeChest();
       if (digit >= 1 && digit <= INV_HOTBAR) UI.hotSwap(digit - 1);
       return;
@@ -133,7 +133,6 @@ function setupKeys() {
       return;
     }
     if (digit >= 1 && digit <= INV_HOTBAR) { Game.slot = digit - 1; UI.hud(); }
-    if (e.code === 'KeyE' && Input.locked) UI.openInv(false);
     if (e.code === 'KeyB' && Input.locked) UI.openShop();
     if (e.code === 'KeyR' && Input.locked && Game.heldItem() && Game.heldItem().kind === 'gun') Game.reload();
     if (e.code === 'KeyM') UI.feed(Sound.toggleMute() ? 'Звук выключен (M — включить)' : 'Звук включён');

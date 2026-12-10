@@ -132,7 +132,7 @@ img.coin { width: 18px; height: 18px; image-rendering: pixelated; vertical-align
   box-shadow: 0 0 0 3px #000; padding: 14px 16px; color: #3f3f3f; user-select: none; }
 .invPanel h3 { margin: 4px 0 6px; font-size: 15px; color: #3f3f3f; }
 .igrid { display: grid; grid-template-columns: repeat(9, 44px); gap: 2px; }
-.igrid.hot { margin-top: 10px; }
+.igrid.hot { grid-template-columns: repeat(4, 44px); }
 .islot { position: relative; width: 44px; height: 44px; background: #8b8b8b; border: 2px solid #373737; border-right-color: #fff;
   border-bottom-color: #fff; box-sizing: border-box; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .islot:hover { background: #a7a7a7; }

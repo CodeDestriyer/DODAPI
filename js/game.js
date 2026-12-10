@@ -36,7 +36,6 @@ const Game = {
   pickT: [],
   shopOpen: false,
   chestOpen: false,
-  invOpen: false,     // открыт свой инвентарь (E)
   chest: null,        // ячейки своего сундука (хранятся только у себя, смерть их не трогает)
   chestAlive: [true, true],
   traders: [],
@@ -184,7 +183,7 @@ const Game = {
 
   // ---------- Удары, стройка, поломка ----------
   canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.panelOpen(); },
-  panelOpen() { return this.shopOpen || this.chestOpen || this.invOpen; },
+  panelOpen() { return this.shopOpen || this.chestOpen; },
 
   // Как в Майнкрафте:
   //  ЛКМ — удар (соперник/боевик в прицеле) или ломание блока (зажать). Что в руке — неважно, блок тоже.
@@ -428,12 +427,12 @@ const Game = {
     return !!BLOCKS[App.world.get(x, y, z)].time; // ломается всё, у чего есть время поломки (не ломается только коренная порода)
   },
 
-  // Чей сундук стоит в клетке? 0 / 1 или -1 (сундук длинный — две клетки)
+  // Чей сундук стоит в клетке? 0 / 1 или -1
   chestTeam(x, y, z) { return MAP.chests.findIndex((c) => c.cells.some(([cx, cy, cz]) => cx === x && cy === y && cz === z)); },
 
   // Сундук сломали: вещи достаются тому, кто сломал (как будто выпали, и он подобрал).
   // Содержимое знает только хозяин, поэтому чужой сундук «вытряхивает» хозяин — по сообщению 'block'.
-  // Сломали одну клетку — вторая половина сундука рассыпается сама (у обоих игроков).
+  // Сундук сломан: убираем его клетки у обоих игроков (флаг chestAlive — чтобы не вытряхнуть дважды).
   chestBroken(team, byMe) {
     if (team < 0 || !this.chestAlive[team]) return;
     this.chestAlive[team] = false;
