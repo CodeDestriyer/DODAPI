@@ -106,7 +106,9 @@ class Avatar {
     const what = itemFromCode(code);
     const m = ItemMeshes.build(what);
     if (what && what.kind === 'sword') m.rotation.x = -Math.PI / 2; // клинок вперёд
-    if (what && what.kind === 'gun') { m.rotation.x = -Math.PI / 2; m.position.set(0, 0.05, 0); m.scale.setScalar(1.3); } // рука поднята — ствол вперёд
+    if (what && what.kind === 'gun') { // рука поднята — ствол вперёд (автомат длиннее — его не увеличиваем так сильно)
+      m.rotation.x = -Math.PI / 2; m.position.set(0, 0.05, 0); m.scale.setScalar(what.gun === 'ak' ? 0.95 : 1.3);
+    }
     this.hasGun = !!(what && what.kind === 'gun');
     this.gunMesh = this.hasGun ? m : null;
     this.heldSlot.add(m);

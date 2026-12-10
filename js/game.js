@@ -75,7 +75,7 @@ const Game = {
     this.inv = Inv.make(INV_SIZE);     // пустые руки
     this.chest = Inv.make(CHEST_SIZE);
     this.chestAlive = [true, true];
-    this.ammo = GUN.mag; this.reloadT = 0; this.gunCd = 0; this.bloom = 0;
+    this.ammo = this.fullAmmo(); this.reloadT = 0; this.gunCd = 0; this.bloom = 0;
     this.hp = PLAYER.maxHp;
     this.alive = true; this.eliminated = false; this.remoteAlive = true;
     this.winner = -1;
@@ -199,7 +199,8 @@ const Game = {
     P.hand.show(held);
     P.hand.setVisible(this.alive);
     const isGun = held && held.kind === 'gun';
-    this.updateGun(dt, isGun);
+    const G = isGun ? GUNS[held.gun] : null; // числа ствола в руке (пистолет / автомат)
+    this.updateGun(dt, isGun ? held.gun : null);
     if (!this.canAct()) { this.breaking = null; P.aiming = false; return; }
 
     const eye = P.eyePos(), dir = P.lookDir();
@@ -220,11 +221,12 @@ const Game = {
     const block = hit && !fight && trader < 0 ? hit : null; // блок под прицелом (ничто его не загораживает)
     if (block) { this.highlight.visible = true; this.highlight.position.set(block.x + 0.5, block.y + 0.5, block.z + 0.5); }
 
-    // ---------- пистолет: ЛКМ — выстрел, ПКМ — прицел ----------
+    // ---------- ствол: ЛКМ — выстрел (у автомата — очередь, пока зажата), ПКМ — прицел ----------
     if (isGun) {
       if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
       P.aiming = Input.mouseRight;
-      if (Input.mouseLeftPressed) this.shoot();
+      P.aimFov = G.aimFov;
+      if (Input.mouseLeftPressed || (G.auto && Input.mouseLeft)) this.shoot(held.gun, Input.mouseLeftPressed);
       this.breaking = null;
       return;
     }
@@ -275,61 +277,80 @@ const Game = {
       if (this.placeAt(block.x + block.nx, block.y + block.ny, block.z + block.nz)) this.placeCd = PLACE_REPEAT;
   },
 
-  // ---------- Пистолет ----------
-  // Каждый кадр: перезарядка, задержка между выстрелами, спадание разброса
-  updateGun(dt, isGun) {
+  // ---------- Стволы (пистолет, автомат) ----------
+  // Полные магазины у всех стволов: { gun: 12, ak: 30 }. Патроны у каждого ствола свои.
+  fullAmmo() {
+    const a = {};
+    for (const id in GUNS) a[id] = GUNS[id].mag;
+    return a;
+  },
+
+  // Каждый кадр: перезарядка, задержка между выстрелами, спадание разброса. gunId — какой ствол в руке (или null)
+  updateGun(dt, gunId) {
+    const G = GUNS[gunId] || GUN;
     this.gunCd = Math.max(0, this.gunCd - dt);
-    this.bloom = Math.max(0, this.bloom - GUN.bloomDecay * dt);
+    this.bloom = Math.max(0, this.bloom - G.bloomDecay * dt);
     if (this.reloadT > 0) {
-      if (!isGun || !this.alive) { this.reloadT = 0; App.player.hand.reloadK = 0; } // убрал пистолет — перезарядка сорвалась
+      // убрал ствол (или взял другой) — перезарядка сорвалась
+      if (gunId !== this.reloadGun || !this.alive) { this.reloadT = 0; App.player.hand.reloadK = 0; }
       else {
         this.reloadT -= dt;
-        App.player.hand.reloadK = 1 - Math.max(0, this.reloadT) / GUN.reload;
-        if (this.reloadT <= 0) { this.ammo = GUN.mag; App.player.hand.reloadK = 0; Sound.play('reload2'); UI.hud(); }
+        App.player.hand.reloadK = 1 - Math.max(0, this.reloadT) / G.reload;
+        if (this.reloadT <= 0) { this.ammo[gunId] = G.mag; App.player.hand.reloadK = 0; Sound.play('reload2'); UI.hud(); }
       }
     }
   },
 
-  // R или пустой магазин
+  // R или пустой магазин — перезаряжаем ствол, который в руке
   reload() {
-    if (!Inv.count(this.inv, 'gun') || this.reloadT > 0 || this.ammo >= GUN.mag || !this.alive) return;
-    this.reloadT = GUN.reload;
+    const h = this.heldItem();
+    if (!h || h.kind !== 'gun' || !this.alive) return;
+    const id = h.gun;
+    if (this.reloadT > 0 || this.ammo[id] >= GUNS[id].mag) return;
+    this.reloadT = GUNS[id].reload;
+    this.reloadGun = id;
     Sound.play('reload');
     UI.hud();
   },
 
   // Разброс прямо сейчас: с бедра/в прицеле + бег + прыжок + серия выстрелов
-  gunSpread() {
+  gunSpread(G) {
     const P = App.player;
-    let sp = P.aiming ? GUN.spreadAim : GUN.spreadHip;
-    sp += Math.hypot(P.vel.x, P.vel.z) * GUN.spreadMove;
-    if (!P.onGround) sp += GUN.spreadAir;
+    let sp = P.aiming ? G.spreadAim : G.spreadHip;
+    sp += Math.hypot(P.vel.x, P.vel.z) * G.spreadMove;
+    if (!P.onGround) sp += G.spreadAir;
     return sp + this.bloom;
   },
 
-  // Выстрел: луч с разбросом → ближайшее из (блок, соперник, боевик). В голову — урон ×headMul
-  shoot() {
-    const P = App.player;
+  // Выстрел: луч с разбросом → ближайшее из (блок, соперник, боевик). В голову — урон ×headMul.
+  // id — какой ствол, click — ЛКМ нажата только что (пустой магазин щёлкает только по клику, не очередью)
+  shoot(id, click) {
+    const P = App.player, G = GUNS[id];
     if (this.gunCd > 0 || this.reloadT > 0) return;
-    if (this.ammo <= 0) { Sound.play('empty'); this.gunCd = 0.25; this.reload(); return; }
-    this.ammo--;
-    this.gunCd = GUN.fireDelay;
+    if (this.ammo[id] <= 0) { if (click) { Sound.play('empty'); this.gunCd = 0.25; } this.reload(); return; }
+    this.ammo[id]--;
+    this.gunCd = G.fireDelay;
     const eye = P.eyePos(), dir = P.lookDir();
     // случайное отклонение внутри конуса разброса
-    const sp = this.gunSpread(), ang = Math.random() * Math.PI * 2, r = sp * Math.sqrt(Math.random());
+    const sp = this.gunSpread(G), ang = Math.random() * Math.PI * 2, r = sp * Math.sqrt(Math.random());
     const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
     const up = new THREE.Vector3().crossVectors(right, dir).normalize();
     dir.addScaledVector(right, Math.cos(ang) * r).addScaledVector(up, Math.sin(ang) * r).normalize();
-    this.bloom += GUN.bloom;
-    P.recoil += GUN.recoil * (P.aiming ? 0.7 : 1);
-    P.yaw += (Math.random() - 0.5) * GUN.recoil * 0.3;
-    P.hand.fire();
-    Sound.play('pistol');
+    this.bloom = Math.min(G.bloomMax, this.bloom + G.bloom);
+    // отдача: прицел подкидывает. Часть (recoilKeep) остаётся — прицел ползёт вверх, остальное плавно вернётся.
+    const kick = G.recoil * (P.aiming ? 0.7 : 1);
+    P.recoil += kick * (1 - G.recoilKeep);
+    P.pitch = Math.min(1.5, P.pitch + kick * G.recoilKeep);
+    P.yaw -= G.recoilSide * (Math.random() - G.sideBias) * 2; // минус — вправо
+    P.recoilBack = G.recoilBack;
+    P.shake = Math.max(P.shake || 0, G.shake);
+    P.hand.fire(G.kick);
+    Sound.play(G.sound);
     UI.hud();
 
     // во что попали первым
-    const wall = App.world.raycast(eye, dir, GUN.range);
-    let dist = wall ? wall.dist : GUN.range, target = null;
+    const wall = App.world.raycast(eye, dir, G.range);
+    let dist = wall ? wall.dist : G.range, target = null;
     if (this.remote && this.remoteAlive && this.remote.visible) {
       const d = this.remote.rayHit(eye, dir, dist);
       if (d !== null) { dist = d; target = { kind: 'enemy' }; }
@@ -342,7 +363,7 @@ const Game = {
     const from = P.hand.muzzlePos() || eye;
     Mobs.tracer(from, end);
     const r2 = (v) => Math.round(v * 100) / 100;
-    Net.send({ t: 'gun', e: [r2(end.x), r2(end.y), r2(end.z)] });
+    Net.send({ t: 'gun', w: id, e: [r2(end.x), r2(end.y), r2(end.z)] });
 
     if (!target) {
       if (wall) { // пыль от блока
@@ -350,23 +371,23 @@ const Game = {
         this.spawnDebris(wall.x, wall.y, wall.z, type, 3, wall);
         Sound.block('dig', type, wall);
       }
-      if (this.ammo === 0) this.reload();
+      if (this.ammo[id] === 0) this.reload();
       return;
     }
     // урон: в голову больше, вдалеке меньше
     const feet = target.kind === 'enemy' ? this.remote.root.position : Mobs.list[target.i].view.root.position;
     const headY = target.kind === 'enemy' ? (this.remote.sneak ? 1.3 : 1.45) : 1.45;
     const head = end.y - feet.y >= headY;
-    const fall = dist <= GUN.falloffFrom ? 1 : 1 - (1 - GUN.falloffMin) * Math.min(1, (dist - GUN.falloffFrom) / (GUN.range - GUN.falloffFrom));
-    const dmg = Math.max(1, Math.round(GUN.dmg * (head ? GUN.headMul : 1) * fall));
+    const fall = dist <= G.falloffFrom ? 1 : 1 - (1 - G.falloffMin) * Math.min(1, (dist - G.falloffFrom) / (G.range - G.falloffFrom));
+    const dmg = Math.max(1, Math.round(G.dmg * (head ? G.headMul : 1) * fall));
     UI.hitMarker(head);
     Sound.play(head ? 'headshot' : 'hitmark');
     if (target.kind === 'enemy') {
-      const k = new THREE.Vector3(dir.x, 0, dir.z).normalize().multiplyScalar(GUN.knockback);
-      Net.send({ t: 'hit', dmg, kx: k.x, ky: 2, kz: k.z, crit: head, gun: true });
+      const k = new THREE.Vector3(dir.x, 0, dir.z).normalize().multiplyScalar(G.knockback);
+      Net.send({ t: 'hit', dmg, kx: k.x, ky: G.auto ? 1 : 2, kz: k.z, crit: head, gun: true });
       this.remote.hurt();
     } else this.attackMob(target.i, dmg);
-    if (this.ammo === 0) this.reload();
+    if (this.ammo[id] === 0) this.reload();
   },
 
   // Клик по торговцу (магазин) или сундуку (хранилище). true — клик «потрачен» на них
@@ -389,7 +410,7 @@ const Game = {
     const s = this.inv[this.slot], it = s && ITEMS[s.id];
     if (!it) return null;
     if (it.sword !== undefined) return { kind: 'sword', tier: it.sword };
-    if (it.gun) return { kind: 'gun' };
+    if (it.gun) return { kind: 'gun', gun: it.gun };
     if (it.block) return { kind: 'block', type: this.blockOf(s.id) };
     return null;
   },
@@ -626,7 +647,7 @@ const Game = {
     const loot = { coin: Inv.count(this.inv, 'coin') };
     const final = !this.beds[this.myTeam];
     this.inv = Inv.make(INV_SIZE); // всё пропадает (меч и пистолет тоже); сундук на базе — цел
-    this.ammo = GUN.mag; this.reloadT = 0; App.player.hand.reloadK = 0; App.player.aiming = false;
+    this.ammo = this.fullAmmo(); this.reloadT = 0; App.player.hand.reloadK = 0; App.player.aiming = false;
     this.hp = PLAYER.maxHp;
     this.breaking = null;
     Net.send({ t: 'dead', final, byEnemy, loot: byEnemy ? loot : null, how });
@@ -727,7 +748,7 @@ const Game = {
   planBuy(i) {
     const item = SHOP[i];
     if (item.sword !== undefined && this.bestSword() >= item.sword) return { why: 'owned', msg: 'Нож у тебя уже есть', line: 'sword' };
-    if (item.gun && Inv.count(this.inv, 'gun')) return { why: 'owned', msg: 'Пистолет у тебя уже есть', line: 'have' };
+    if (item.gun && Inv.count(this.inv, item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
     const price = item.cost.coin, coins = Inv.count(this.inv, 'coin');
     if (coins < price) return { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' };
     const tmp = Inv.clone(this.inv);
@@ -737,7 +758,7 @@ const Game = {
       id = 'sword' + item.sword;
       at = tmp.findIndex((s) => s && ITEMS[s.id].sword !== undefined); // меч похуже меняем на новый в той же ячейке
       tmp.forEach((s, k) => { if (s && ITEMS[s.id].sword !== undefined) tmp[k] = null; });
-    } else if (item.gun) id = 'gun';
+    } else if (item.gun) id = item.gun;
     else { id = Object.keys(item.give)[0]; n = item.give[id]; }
     if (at >= 0) tmp[at] = { id, n };
     else if (Inv.add(tmp, id, n) > 0) return { why: 'full', msg: 'Нет места в инвентаре', line: 'full' };
@@ -752,7 +773,7 @@ const Game = {
     if (plan.why) { UI.shopMsg(plan.msg); tr.react(plan.line); UI.shopResult(i, false); Sound.play('deny'); return; }
     const tmp = plan.inv, id = plan.id;
     this.inv = tmp;
-    if (item.gun) this.ammo = GUN.mag;
+    if (item.gun) this.ammo[id] = GUNS[id].mag;
     // новый меч/пистолет попал в хотбар — сразу берём в руку
     if (item.sword !== undefined || item.gun) { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
     UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
@@ -801,12 +822,12 @@ const Game = {
       case 'pos':
         if (this.remote) this.remote.setState(m);
         break;
-      case 'gun': // соперник выстрелил: трассер из его пистолета и звук
+      case 'gun': // соперник выстрелил: трассер из его ствола и звук (w — какой ствол, у старых версий нет — пистолет)
         if (this.remote) {
           const from = this.remote.muzzlePos();
           Mobs.tracer(from, new THREE.Vector3(m.e[0], m.e[1], m.e[2]));
           this.remote.fire();
-          Sound.play('pistol', { x: from.x - 0.5, y: from.y - 0.5, z: from.z - 0.5 });
+          Sound.play((GUNS[m.w] || GUN).sound, { x: from.x - 0.5, y: from.y - 0.5, z: from.z - 0.5 });
         }
         break;
       case 'swing':

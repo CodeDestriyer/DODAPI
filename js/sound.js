@@ -101,7 +101,7 @@ const Sound = {
   // Прочие звуки
   play(name, pos) {
     if (!this.ensure()) return;
-    const k = this.far(pos, name === 'shot' || name === 'pistol' ? 70 : 28); // выстрелы слышно издалека
+    const k = this.far(pos, name === 'shot' || name === 'pistol' || name === 'ak' ? 70 : 28); // выстрелы слышно издалека
     if (k <= 0) return;
     switch (name) {
       case 'pistol': // пистолет игрока: резкий хлопок + щелчок затвора
@@ -109,6 +109,13 @@ const Sound = {
         this.noise(0.16, 'bandpass', 1100, 0.9, 1.0 * k);
         this.tone(160, 0.1, 0.6 * k, 'square', 60);
         this.noise(0.02, 'highpass', 5000, 2, 0.25 * k, 0.07);
+        break;
+      case 'ak': // автомат: громче и ниже пистолета — тяжёлый хлопок, «бум» и звон металла
+        this.noise(0.035, 'highpass', 2800, 0.7, 0.9 * k);
+        this.noise(0.13, 'bandpass', 650, 0.8, 1.1 * k);
+        this.noise(0.22, 'lowpass', 900, 0.7, 0.7 * k);
+        this.tone(120, 0.12, 0.7 * k, 'square', 45);
+        this.tone(2600, 0.03, 0.06 * k, 'square', 1800, 0.03);
         break;
       case 'empty':  // пустой магазин — сухой щелчок
         this.noise(0.02, 'highpass', 4000, 2, 0.5 * k);

@@ -299,6 +299,28 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
+  } else if (kind === 'ak') {
+    // автомат боком: приклад слева, дуло справа, изогнутый рыжий магазин вниз-вперёд, тёмный контур
+    const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
+    const dots = (list, c) => list.forEach(([x, y]) => px(x, y, c));
+    fill(0, 6, 3, 8, '#9a5428'); fill(0, 9, 1, 9, '#9a5428');   // деревянный приклад, затыльник чуть ниже
+    fill(0, 6, 3, 6, '#b8693a');                                // блик на прикладе
+    fill(4, 5, 9, 7, '#3a3c41');                                // ствольная коробка
+    fill(4, 5, 9, 5, '#5a5d65');                                // крышка сверху
+    px(9, 4, '#2a2c30');                                        // целик
+    fill(10, 6, 12, 7, '#9a5428'); fill(10, 5, 12, 5, '#6e3818'); // цевьё снизу и сверху
+    fill(13, 6, 15, 6, '#2a2c30'); px(13, 5, '#3a3c41');        // ствол и газовая трубка
+    fill(14, 4, 14, 5, '#2a2c30');                              // мушка
+    dots([[7, 8], [8, 8], [7, 9], [8, 9], [8, 10], [9, 10], [9, 11], [10, 11]], '#7a3518'); // магазин
+    dots([[8, 8], [8, 10], [9, 11]], '#94481f');                // рёбрышки магазина
+    dots([[5, 8], [4, 9], [5, 9], [4, 10]], '#6e3818');        // пистолетная рукоять
+    px(6, 8, '#2a2c30');                                        // спусковая скоба
+    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
+    const outline = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
+      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'coin') {
     // золотая монетка с ободком и бликом
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
