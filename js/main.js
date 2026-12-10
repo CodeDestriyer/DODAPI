@@ -160,8 +160,9 @@ function loop(now) {
   } else {
     // облёт карты за меню
     menuAngle += dt * 0.08;
-    App.camera.position.set(24 + Math.sin(menuAngle) * 40, 34, 48 + Math.cos(menuAngle) * 55);
-    App.camera.lookAt(24, 18, 48);
+    // камера выше ограды (стена до y=40), иначе в меню видно только стену
+    App.camera.position.set(24 + Math.sin(menuAngle) * 40, 62, 48 + Math.cos(menuAngle) * 55);
+    App.camera.lookAt(24, 20, 48);
   }
   App.world.update();
   Input.endFrame();
