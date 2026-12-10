@@ -270,35 +270,22 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(26,20,16)');
-  } else if (kind === 'tool') {
-    // инструмент: ручка по диагонали + железная голова, потом тёмный контур
-    const seg = (x, y, ax, ay, bx, by) => {
-      const dx = bx - ax, dy = by - ay;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
-      return Math.hypot(x - ax - t * dx, y - ay - t * dy);
-    };
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      const cx = x + 0.5, cy = y + 0.5;
-      let c = null;
-      if (tier === 'pick') {
-        if (seg(cx, cy, 3, 5.5, 13, 3) < 1.1 && cy < 6.8 && Math.hypot(cx - 8, cy - 12) > 7.2) c = cx < 6 || cx > 11 ? '#9aa0a8' : '#d8dce2';
-        else if (seg(cx, cy, 2.5, 13.5, 9.5, 5.5) < 0.85) c = '#8a5a2c';
-      } else if (tier === 'axe') {
-        if (cx > 7.5 && cx < 13.5 && cy > 1.5 && cy < 8.5 && seg(cx, cy, 13.5, 1.5, 13.5, 8.5) < 4.6) c = cx > 12 ? '#9aa0a8' : '#d8dce2';
-        else if (seg(cx, cy, 2.5, 13.5, 10.5, 4.5) < 0.85) c = '#8a5a2c';
-      } else { // ножницы
-        if (seg(cx, cy, 6.5, 8.5, 13, 2) < 0.9 || seg(cx, cy, 8.5, 9.5, 14, 3.5) < 0.9) c = '#d8dce2';
-        else if (Math.hypot(cx - 4.5, cy - 11.5) < 2.3 && Math.hypot(cx - 4.5, cy - 11.5) > 0.9) c = '#c83434';
-        else if (Math.hypot(cx - 8.5, cy - 12.5) < 2.3 && Math.hypot(cx - 8.5, cy - 12.5) > 0.9) c = '#c83434';
-      }
-      if (c) px(x, y, c);
-    }
+  } else if (kind === 'gun') {
+    // пистолет боком: ствол вправо, рукоять вниз-влево, тёмный контур
+    const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
+    fill(3, 4, 14, 6, '#4a4d54');   // затвор
+    fill(3, 4, 14, 4, '#6a6e76');   // блик сверху
+    fill(13, 3, 13, 3, '#2a2c30');  // мушка
+    fill(3, 7, 12, 7, '#34363b');   // рамка
+    fill(3, 8, 6, 13, '#5a3b26');   // рукоять
+    fill(4, 9, 5, 12, '#7a5236');   // накладка
+    fill(7, 8, 8, 9, '#34363b');    // скоба
     const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
     const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
     const outline = [];
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
-    for (const [x, y] of outline) px(x, y, 'rgb(26,20,16)');
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'coin') {
     // золотая монетка с ободком и бликом
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
@@ -307,13 +294,6 @@ function itemIconURL(kind, tier) {
     }
     for (let y = 5; y < 11; y++) { px(7, y, '#c48a14'); px(8, y, '#c48a14'); }  // насечка в центре
     px(5, 4, '#fff3b0'); px(4, 5, '#fff3b0'); px(4, 6, '#fff3b0');              // блик
-  } else if (kind === 'apple') {
-    for (let y = 4; y < 15; y++) for (let x = 2; x < 14; x++) {
-      const dx = x - 7.5, dy = y - 9.2;
-      if (dx * dx / 34 + dy * dy / 30 < 1) px(x, y, shade([212, 40, 40], 0.85 + 0.25 * (dx < -1 && dy < -1 ? 1 : 0.4)));
-    }
-    px(5, 6, '#ff8a8a'); px(5, 7, '#ff8a8a');
-    px(8, 2, '#5a3a1a'); px(8, 3, '#5a3a1a'); px(9, 1, '#3a8a2a'); px(10, 1, '#3a8a2a'); px(10, 2, '#2e7022');
   }
   return (_iconCache[key] = c.toDataURL());
 }

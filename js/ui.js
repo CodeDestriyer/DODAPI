@@ -12,7 +12,6 @@ const UI = {
     // иконки блоков берём прямо из атласа текстур
     this.icons = {
       wool: () => tileDataURL(App.atlas.canvas, Game.myTeam === 0 ? 'wool_r' : 'wool_b'),
-      planks: () => tileDataURL(App.atlas.canvas, 'planks'),
       hard: () => tileDataURL(App.atlas.canvas, 'hard'),
     };
     const bar = $('hotbar');
@@ -44,8 +43,7 @@ const UI = {
       s.classList.toggle('sel', i === Game.slot);
       const ico = s.querySelector('.ico'), cnt = s.querySelector('.cnt');
       if (item === 'sword') { ico.innerHTML = inv.sword >= 0 ? `<img src="${itemIconURL('sword', inv.sword)}">` : ''; ico.title = inv.sword >= 0 ? SWORDS[inv.sword].name : 'Пустая рука'; cnt.textContent = ''; }
-      else if (item === 'apple') { ico.innerHTML = inv.apple ? `<img src="${itemIconURL('apple', 0)}">` : ''; cnt.textContent = inv.apple || ''; }
-      else if (TOOLS[item]) { ico.innerHTML = inv[item] ? `<img src="${itemIconURL('tool', item)}">` : ''; ico.title = TOOLS[item].name; cnt.textContent = ''; }
+      else if (item === 'gun') { ico.innerHTML = inv.gun ? `<img src="${itemIconURL('gun', 0)}">` : ''; ico.title = GUN.name; cnt.textContent = inv.gun ? Game.ammo : ''; }
       else {
         const src = this.icons[item]();
         ico.innerHTML = inv[item] ? `<img src="${src}">` : '';
@@ -56,14 +54,28 @@ const UI = {
     const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${Game.beds[t] ? '🛏️ цела' : '❌ сломана'}</span>`;
     $('beds').innerHTML = bed(0) + bed(1);
     this.itemName();
+    // патроны — только когда пистолет в руке
+    const a = $('ammo');
+    const showAmmo = HOTBAR[Game.slot] === 'gun' && inv.gun;
+    a.hidden = !showAmmo;
+    if (showAmmo) {
+      a.classList.toggle('low', Game.ammo <= 3);
+      a.innerHTML = Game.reloadT > 0 ? '<span class="rl">перезарядка…</span>' : `<b>${Game.ammo}</b> / ${GUN.mag}`;
+    }
+  },
+
+  // Отметка попадания у прицела: белая — в тело, красная — в голову
+  hitMarker(head) {
+    const h = $('hitmark');
+    h.className = ''; void h.offsetWidth;
+    h.className = head ? 'show head' : 'show';
   },
 
   // Название предмета над хотбаром — мелькает на секунду, когда берёшь другой предмет
   itemName() {
     const inv = Game.inv, it = HOTBAR[Game.slot];
     const name = it === 'sword' ? (inv.sword >= 0 ? SWORDS[inv.sword].name : '')
-      : TOOLS[it] ? (inv[it] ? TOOLS[it].name : '')
-      : it === 'apple' ? (inv.apple ? 'Яблоко' : '')
+      : it === 'gun' ? (inv.gun ? GUN.name : '')
       : inv[it] ? BLOCKS[Game.blockOf(it)].name : '';
     if (name === this.shownName) return;
     this.shownName = name;
@@ -127,8 +139,7 @@ const UI = {
   // картинка товара: блоки — кубиком, мечи/яблоко — пиксельной иконкой
   shopIcon(it) {
     if (it.icon === 'sword') return itemIconURL('sword', it.tier);
-    if (it.icon === 'apple') return itemIconURL('apple', 0);
-    if (it.icon === 'tool') return itemIconURL('tool', it.tool);
+    if (it.icon === 'gun') return itemIconURL('gun', 0);
     const tile = it.icon === 'wool' ? (Game.myTeam === 1 ? 'wool_b' : 'wool_r') : it.icon;
     return blockIconURL(tile, tile);
   },
@@ -159,7 +170,7 @@ const UI = {
     $('shopCoins').innerHTML = `${coinImg} ${inv.coin}`;
     [...$('shopList').children].forEach((b, i) => {
       const it = SHOP[i];
-      const owned = (it.sword !== undefined && inv.sword >= it.sword) || (it.tool && inv[it.tool] > 0);
+      const owned = (it.sword !== undefined && inv.sword >= it.sword) || (it.gun && inv.gun > 0);
       const poor = !owned && Object.keys(it.cost).some((r) => inv[r] < it.cost[r]);
       b.classList.toggle('owned', owned);
       b.classList.toggle('poor', poor);
@@ -200,7 +211,7 @@ const UI = {
   },
   // Таблица: слева — что у тебя, справа — что в сундуке. Клик переносит всё этого вида.
   renderChest() {
-    const icon = (id) => id === 'coin' ? `<img src="${itemIconURL('coin', 0)}">` : id === 'apple' ? `<img src="${itemIconURL('apple', 0)}">`
+    const icon = (id) => id === 'coin' ? `<img src="${itemIconURL('coin', 0)}">`
       : `<img src="${tileDataURL(App.atlas.canvas, id === 'wool' ? (Game.myTeam === 0 ? 'wool_r' : 'wool_b') : id)}">`;
     $('chestList').innerHTML = CHEST_ITEMS.map((it) => `
       <div class="crow">

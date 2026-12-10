@@ -291,11 +291,16 @@ const Mobs = {
     if (!m || !m.view.alive) return;
     m.view.flash();
     const from = m.view.muzzlePos();
-    const g = new THREE.BufferGeometry().setFromPoints([from, new THREE.Vector3(e[0], e[1], e[2])]);
+    this.tracer(from, new THREE.Vector3(e[0], e[1], e[2]));
+    Sound.play('shot', { x: from.x - 0.5, y: from.y - 0.5, z: from.z - 0.5 });
+  },
+
+  // След пули от from до to (гаснет за 0.08 с). Им пользуются и боевики, и пистолет игроков
+  tracer(from, to) {
+    const g = new THREE.BufferGeometry().setFromPoints([from, to]);
     const line = new THREE.Line(g, this.tracerMat.clone());
     this.scene.add(line);
     this.tracers.push({ line, life: 0.08 });
-    Sound.play('shot', { x: from.x - 0.5, y: from.y - 0.5, z: from.z - 0.5 });
   },
 
   // Кто-то ударил боевика (только у хоста). from — откуда бил (повернётся туда)

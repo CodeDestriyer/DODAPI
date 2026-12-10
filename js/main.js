@@ -130,12 +130,13 @@ function setupKeys() {
       return;
     }
     if (Game.shopOpen) {
-      if (e.code.startsWith('Digit')) { const i = (digit + 9) % 10; if (i < SHOP.length) Game.buy(i); } // 1…9, 0 = десятый
+      if (e.code.startsWith('Digit')) { const i = digit - 1; if (i >= 0 && i < SHOP.length) Game.buy(i); } // 1…4
       if (e.code === 'KeyB' || e.code === 'Escape') UI.closeShop();
       return;
     }
     if (digit >= 1 && digit <= HOTBAR.length) { Game.slot = digit - 1; UI.hud(); }
     if (e.code === 'KeyB' && Input.locked) UI.openShop();
+    if (e.code === 'KeyR' && Input.locked && HOTBAR[Game.slot] === 'gun') Game.reload();
     if (e.code === 'KeyM') UI.feed(Sound.toggleMute() ? 'Звук выключен (M — включить)' : 'Звук включён');
   });
   addEventListener('wheel', (e) => {

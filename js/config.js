@@ -3,7 +3,7 @@
 // Баланс меняем здесь, логику — в других файлах.
 // ============================================================
 
-const VERSION = 'v0.16';
+const VERSION = 'v0.17';
 const GAME_TITLE = 'Небесные кровати';
 
 // Размер мира в блоках (x — ширина, y — высота, z — длина)
@@ -15,7 +15,7 @@ const GROUND_DEPTH = 4;      // сколько блоков земли под т
 
 // ---------- Типы блоков ----------
 // tiles: [верх, бока, низ] — номера картинок в атласе (textures.js)
-// time: сколько секунд ломать рукой/мечом (нет time — нельзя сломать, это только коренная порода); tool — каким инструментом быстрее
+// time: сколько секунд ломать (нет time — нельзя сломать, это только коренная порода)
 // С v0.16 ломается всё (решение владельца), кроме коренной породы и своей кровати.
 // height: высота блока (1 — полный кубик; кровать — половинка, лавка-сундук чуть ниже)
 const B = {
@@ -32,32 +32,32 @@ const BED_HEIGHT = 0.5625;
 const BLOCKS = {
   [B.GRASS]:    { name: 'Трава',         tiles: ['grass_top', 'grass_side', 'dirt'], time: 0.9 },
   [B.DIRT]:     { name: 'Земля',         tiles: ['dirt', 'dirt', 'dirt'], time: 0.75 },
-  [B.STONE]:    { name: 'Скала',         tiles: ['stone', 'stone', 'stone'], time: 5.0, tool: 'pick' },
-  [B.WOOL_R]:   { name: 'Шерсть',        tiles: ['wool_r', 'wool_r', 'wool_r'], time: 0.6, tool: 'shears' },
-  [B.WOOL_B]:   { name: 'Шерсть',        tiles: ['wool_b', 'wool_b', 'wool_b'], time: 0.6, tool: 'shears' },
-  [B.PLANKS]:   { name: 'Доски',         tiles: ['planks', 'planks', 'planks'], time: 2.0, tool: 'axe' },
-  [B.HARD]:     { name: 'Крепкий камень',tiles: ['hard', 'hard', 'hard'], time: 5.0, tool: 'pick' },
+  [B.STONE]:    { name: 'Скала',         tiles: ['stone', 'stone', 'stone'], time: 5.0 },
+  [B.WOOL_R]:   { name: 'Шерсть',        tiles: ['wool_r', 'wool_r', 'wool_r'], time: 0.6 },
+  [B.WOOL_B]:   { name: 'Шерсть',        tiles: ['wool_b', 'wool_b', 'wool_b'], time: 0.6 },
+  [B.PLANKS]:   { name: 'Доски',         tiles: ['planks', 'planks', 'planks'], time: 2.0 },
+  [B.HARD]:     { name: 'Крепкий камень',tiles: ['hard', 'hard', 'hard'], time: 5.0 },
   [B.BED_R]:      { name: 'Кровать', tiles: ['bed_r_foot', 'bed_r_side', 'planks'], time: 0.8, height: BED_HEIGHT },
   [B.BED_B]:      { name: 'Кровать', tiles: ['bed_b_foot', 'bed_b_side', 'planks'], time: 0.8, height: BED_HEIGHT },
   [B.BED_R_HEAD]: { name: 'Кровать', tiles: ['bed_r_head', 'bed_r_side', 'planks'], time: 0.8, height: BED_HEIGHT },
   [B.BED_B_HEAD]: { name: 'Кровать', tiles: ['bed_b_head', 'bed_b_side', 'planks'], time: 0.8, height: BED_HEIGHT },
-  [B.GOLD_PAD]: { name: 'Генератор',     tiles: ['gold_pad', 'stone', 'stone'], time: 5.0, tool: 'pick' },
-  [B.CHEST]:    { name: 'Сундук',        tiles: ['chest_top', 'chest_side', 'planks'], height: 0.875, time: 2.5, tool: 'axe' },
-  [B.BASE]:     { name: 'Плита базы',    tiles: ['base', 'stone', 'stone'], time: 5.0, tool: 'pick' },
-  [B.METAL]:    { name: 'Металл',        tiles: ['metal', 'metal', 'metal'], time: 5.0, tool: 'pick' },
-  [B.TRIM_R]:   { name: 'Окантовка',     tiles: ['trim_r', 'trim_r', 'trim_r'], time: 5.0, tool: 'pick' },
-  [B.TRIM_B]:   { name: 'Окантовка',     tiles: ['trim_b', 'trim_b', 'trim_b'], time: 5.0, tool: 'pick' },
-  [B.LOG]:      { name: 'Бревно',        tiles: ['log_top', 'log_side', 'log_top'], time: 2.5, tool: 'axe' },
-  [B.LEAVES]:   { name: 'Листва',        tiles: ['leaves', 'leaves', 'leaves'], time: 0.3, tool: 'shears' },
-  [B.CRATE]:    { name: 'Ящик',          tiles: ['crate', 'crate', 'crate'], time: 2.0, tool: 'axe' },
+  [B.GOLD_PAD]: { name: 'Генератор',     tiles: ['gold_pad', 'stone', 'stone'], time: 5.0 },
+  [B.CHEST]:    { name: 'Сундук',        tiles: ['chest_top', 'chest_side', 'planks'], height: 0.875, time: 2.5 },
+  [B.BASE]:     { name: 'Плита базы',    tiles: ['base', 'stone', 'stone'], time: 5.0 },
+  [B.METAL]:    { name: 'Металл',        tiles: ['metal', 'metal', 'metal'], time: 5.0 },
+  [B.TRIM_R]:   { name: 'Окантовка',     tiles: ['trim_r', 'trim_r', 'trim_r'], time: 5.0 },
+  [B.TRIM_B]:   { name: 'Окантовка',     tiles: ['trim_b', 'trim_b', 'trim_b'], time: 5.0 },
+  [B.LOG]:      { name: 'Бревно',        tiles: ['log_top', 'log_side', 'log_top'], time: 2.5 },
+  [B.LEAVES]:   { name: 'Листва',        tiles: ['leaves', 'leaves', 'leaves'], time: 0.3 },
+  [B.CRATE]:    { name: 'Ящик',          tiles: ['crate', 'crate', 'crate'], time: 2.0 },
   [B.LAMP]:     { name: 'Лампа',         tiles: ['lamp', 'lamp', 'lamp'], time: 0.5 },
-  [B.CONCRETE]:   { name: 'Бетонная панель', tiles: ['concrete', 'concrete', 'concrete'], time: 5.0, tool: 'pick' },
-  [B.CONCRETE_D]: { name: 'Обгоревший бетон', tiles: ['concrete_d', 'concrete_d', 'concrete_d'], time: 3.5, tool: 'pick' },
-  [B.ASPHALT]:    { name: 'Асфальт',       tiles: ['asphalt', 'asphalt', 'dirt'], time: 3.0, tool: 'pick' },
-  [B.SANDBAG]:    { name: 'Мешки с песком', tiles: ['sandbag_top', 'sandbag', 'sandbag_top'], time: 1.0, tool: 'shears' },
-  [B.BARREL]:     { name: 'Бочка',         tiles: ['barrel_top', 'barrel', 'barrel_top'], time: 3.0, tool: 'pick' },
-  [B.FLOOR]:      { name: 'Перекрытие',    tiles: ['floor', 'concrete', 'concrete_d'], time: 5.0, tool: 'pick' },
-  [B.SILL]:       { name: 'Подоконник',    tiles: ['concrete', 'concrete', 'concrete'], height: 0.5, time: 3.0, tool: 'pick' },
+  [B.CONCRETE]:   { name: 'Бетонная панель', tiles: ['concrete', 'concrete', 'concrete'], time: 5.0 },
+  [B.CONCRETE_D]: { name: 'Обгоревший бетон', tiles: ['concrete_d', 'concrete_d', 'concrete_d'], time: 3.5 },
+  [B.ASPHALT]:    { name: 'Асфальт',       tiles: ['asphalt', 'asphalt', 'dirt'], time: 3.0 },
+  [B.SANDBAG]:    { name: 'Мешки с песком', tiles: ['sandbag_top', 'sandbag', 'sandbag_top'], time: 1.0 },
+  [B.BARREL]:     { name: 'Бочка',         tiles: ['barrel_top', 'barrel', 'barrel_top'], time: 3.0 },
+  [B.FLOOR]:      { name: 'Перекрытие',    tiles: ['floor', 'concrete', 'concrete_d'], time: 5.0 },
+  [B.SILL]:       { name: 'Подоконник',    tiles: ['concrete', 'concrete', 'concrete'], height: 0.5, time: 3.0 },
   [B.BEDROCK]:    { name: 'Коренная порода', tiles: ['bedrock', 'bedrock', 'bedrock'] },
 };
 
@@ -91,46 +91,55 @@ const PLAYER = {
   respawnTime: 4,
 };
 
-// ---------- Мечи (урон в половинках сердца) ----------
+// ---------- Меч (урон в половинках сердца) ----------
+// Меч один — железный. inv.sword = -1 — меча нет, бьём кулаком (PLAYER.fistDmg)
 const SWORDS = [
-  { name: 'Деревянный меч', dmg: 4, color: 0x9a6b3a },
-  { name: 'Каменный меч',   dmg: 5, color: 0x8a8a8a },
-  { name: 'Железный меч',   dmg: 7, color: 0xe8e8e8 },
+  { name: 'Железный меч', dmg: 7, color: 0xe8e8e8 },
 ];
 
-// inv.sword = -1 — меча нет, бьём кулаком (PLAYER.fistDmg)
-// Ячейки хотбара (клавиши 1–5)
-const HOTBAR = ['sword', 'wool', 'planks', 'hard', 'apple', 'pick', 'axe', 'shears'];
-
-// ---------- Инструменты: ломают «свои» блоки в speed раз быстрее ----------
-// Купленный инструмент остаётся навсегда (после смерти не пропадает).
-const TOOLS = {
-  pick:   { name: 'Кирка',   speed: 4, good: 'камень, бетон и металл' },
-  axe:    { name: 'Топор',   speed: 3, good: 'дерево' },
-  shears: { name: 'Ножницы', speed: 3, good: 'шерсть, мешки и листву' },
+// ---------- Пистолет ----------
+// ЛКМ — выстрел (один клик — одна пуля), ПКМ — прицелиться, R — перезарядка. Запас патронов бесконечный.
+// Углы разброса и отдачи — в радианах (0.01 ≈ полградуса).
+const GUN = {
+  name: 'Пистолет',
+  dmg: 4,             // 2 сердца за попадание в тело…
+  headMul: 2,         // …в голову — вдвое больше
+  falloffFrom: 20,    // дальше 20 блоков урон слабеет…
+  falloffMin: 0.5,    // …до половины на предельной дальности
+  range: 60,
+  fireDelay: 0.22,    // секунд между выстрелами
+  mag: 12,            // патронов в магазине
+  reload: 1.4,        // секунд на перезарядку
+  spreadHip: 0.018,   // разброс с бедра
+  spreadAim: 0.003,   // разброс в прицеле (ПКМ)
+  spreadMove: 0.004,  // + за каждый блок/с скорости
+  spreadAir: 0.05,    // + в прыжке
+  bloom: 0.012,       // + за каждый выстрел подряд (потом спадает)
+  bloomDecay: 0.08,   // насколько спадает за секунду
+  recoil: 0.035,      // на сколько подкидывает прицел
+  recoilBack: 7,      // как быстро прицел возвращается
+  aimFov: 52,         // угол обзора в прицеле (меньше — сильнее приближение)
+  knockback: 1.6,     // толчок от попадания
 };
+
+// Ячейки хотбара (клавиши 1–4)
+const HOTBAR = ['sword', 'gun', 'wool', 'hard'];
+
 const AIR_BREAK_SLOW = 5;  // в прыжке/в воздухе ломаешь в 5 раз медленнее (как в настоящих кубических играх)
 const BREAK_DELAY = 0.25;  // пауза после сломанного блока, прежде чем начнёт ломаться следующий
 
 // ---------- Магазин ----------
 // Единственная валюта — золотые монетки (coin). Появляешься с пустыми руками — всё покупается.
-// Порядок = номер клавиши (1–7) в лавке. icon — какую картинку рисовать, count — цифра на плитке,
-// desc — подсказка внизу лавки, когда наводишь мышку.
-const APPLE_HEAL = 8;  // сколько здоровья даёт яблоко (в половинках сердца)
+// Порядок = номер клавиши в лавке. icon — какую картинку рисовать, count — цифра на плитке,
+// desc — всплывашка, если задержать мышку на товаре.
 const SHOP = [
-  { name: 'Шерсть',         icon: 'wool',   count: 16, cost: { coin: 4 },  give: { wool: 16 },  desc: 'Дешёвый блок для мостов. Быстрее всего ломается ножницами.' },
-  { name: 'Деревянный меч', icon: 'sword',  tier: 0,   cost: { coin: 6 },  sword: 0, desc: `Урон ${SWORDS[0].dmg / 2} ❤. Куда лучше кулака!` },
-  { name: 'Каменный меч',   icon: 'sword',  tier: 1,   cost: { coin: 16 }, sword: 1, desc: `Урон ${SWORDS[1].dmg / 2} ❤.` },
-  { name: 'Железный меч',   icon: 'sword',  tier: 2,   cost: { coin: 40 }, sword: 2, desc: `Урон ${SWORDS[2].dmg / 2} ❤. Самый сильный.` },
-  { name: 'Яблоко',         icon: 'apple',  cost: { coin: 10 }, give: { apple: 1 }, desc: `+${APPLE_HEAL / 2} ❤ здоровья. Держи ПКМ с яблоком в руке — съешь.` },
-  { name: 'Доски',          icon: 'planks', count: 16, cost: { coin: 12 }, give: { planks: 16 }, desc: 'Ломаются дольше шерсти — для укрытий. Быстро ломаются топором.' },
-  { name: 'Крепкий камень', icon: 'hard',   count: 12, cost: { coin: 24 }, give: { hard: 12 },   desc: 'Очень прочный — обложи им кровать. Без кирки ломать долго!' },
-  { name: 'Кирка',          icon: 'tool',   tool: 'pick',   cost: { coin: 16 }, desc: `Ломает ${TOOLS.pick.good} в ${TOOLS.pick.speed} раза быстрее. Остаётся навсегда.` },
-  { name: 'Топор',          icon: 'tool',   tool: 'axe',    cost: { coin: 10 }, desc: `Ломает ${TOOLS.axe.good} в ${TOOLS.axe.speed} раза быстрее. Остаётся навсегда.` },
-  { name: 'Ножницы',        icon: 'tool',   tool: 'shears', cost: { coin: 6 },  desc: `Ломают ${TOOLS.shears.good} в ${TOOLS.shears.speed} раза быстрее. Остаются навсегда.` },
+  { name: 'Шерсть',         icon: 'wool',  count: 16, cost: { coin: 4 },  give: { wool: 16 }, desc: 'Дешёвый блок для мостов и укрытий.' },
+  { name: 'Крепкий камень', icon: 'hard',  count: 12, cost: { coin: 24 }, give: { hard: 12 }, desc: 'Очень прочный — обложи им кровать.' },
+  { name: 'Железный меч',   icon: 'sword', tier: 0,   cost: { coin: 20 }, sword: 0, desc: `Урон ${SWORDS[0].dmg / 2} ❤.` },
+  { name: 'Пистолет',       icon: 'gun',   cost: { coin: 30 }, gun: true,
+    desc: `${GUN.dmg / 2} ❤ за попадание, в голову ×${GUN.headMul}. ${GUN.mag} патронов, R — перезарядка, ПКМ — прицел.` },
 ];
 const PLACE_REPEAT = 0.2;    // зажатая ПКМ ставит блоки раз в столько секунд (как в Майнкрафте — 4 такта)
-const EAT_TIME = 1.6;        // сколько секунд держать ПКМ, чтобы съесть яблоко (как в Майнкрафте)
 const SHOP_RADIUS = 4;  // как близко подойти к торговцу (для клавиши B)
 
 // ---------- Торговцы: внешность и реплики ----------
@@ -147,7 +156,7 @@ const TRADER_LINES = {
   sword:  ['У тебя меч и так что надо!'],
   have:   ['Это у тебя уже есть!', 'Второй такой не нужен.'],
   enemy:  ['Чужим не торгую!', 'Иди к своему торговцу!', 'Проходи мимо, чужак!'],
-  idle:   ['Слышишь? Опять в центре стреляют…', 'Говорят, в той многоэтажке золото лежит.', 'Яблочко — от всех хворей!',
+  idle:   ['Слышишь? Опять в центре стреляют…', 'Говорят, в той многоэтажке золото лежит.', 'Без ствола на центр не суйся.',
            'Монетка к монетке…', 'Кровать береги, кровать!', 'Генератор шуршит — богатеем!'],
   bed:    ['Беда! Нашу кровать сломали!'],
 };
@@ -159,9 +168,7 @@ const TRADER_TALK_RADIUS = 6;  // ближе — торговец здорова
 const CHEST_ITEMS = [
   { id: 'coin',   name: 'Монетки' },
   { id: 'wool',   name: 'Шерсть' },
-  { id: 'planks', name: 'Доски' },
   { id: 'hard',   name: 'Крепкий камень' },
-  { id: 'apple',  name: 'Яблоки' },
 ];
 
 // ---------- Генераторы ресурсов ----------
