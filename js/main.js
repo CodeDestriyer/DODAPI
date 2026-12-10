@@ -85,7 +85,6 @@ function setupMenu() {
       const link = location.origin + location.pathname + '?join=' + code + (mode() === 'local' ? '&local' : '');
       UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
       $('copyLink').onclick = () => { navigator.clipboard.writeText(link); UI.feed('Ссылка скопирована — отправь её другу'); };
-      UI.feed('Пока никого нет — можно потренироваться строить.');
     });
     Net.host(mode());
   };
@@ -107,9 +106,6 @@ function setupMenu() {
   $('fatalBtn').onclick = () => location.href = location.pathname;
   $('pause').onclick = () => App.lock();
   $('shopClose').onclick = () => UI.closeShop();
-  $('chestClose').onclick = () => UI.closeChest();
-  $('chestPutAll').onclick = () => Game.chestMoveAll(true);
-  $('chestTakeAll').onclick = () => Game.chestMoveAll(false);
 }
 
 function startGame(name, team) {
@@ -126,22 +122,24 @@ function setupKeys() {
   addEventListener('keydown', (e) => {
     if (!App.started || e.repeat) return;
     const digit = e.code.startsWith('Digit') ? Number(e.code.slice(5)) : 0;
-    if (Game.chestOpen) {
+    if (Game.chestOpen) { // окно сундука
       if (e.code === 'Escape' || e.code === 'KeyE') UI.closeChest();
+      if (digit >= 1 && digit <= INV_HOTBAR) UI.hotSwap(digit - 1);
       return;
     }
     if (Game.shopOpen) {
-      if (e.code.startsWith('Digit')) { const i = (digit + 9) % 10; if (i < SHOP.length) Game.buy(i); } // 1…9, 0 = десятый
+      if (e.code.startsWith('Digit')) { const i = digit - 1; if (i >= 0 && i < SHOP.length) Game.buy(i); } // 1…4
       if (e.code === 'KeyB' || e.code === 'Escape') UI.closeShop();
       return;
     }
-    if (digit >= 1 && digit <= HOTBAR.length) { Game.slot = digit - 1; UI.hud(); }
+    if (digit >= 1 && digit <= INV_HOTBAR) { Game.slot = digit - 1; UI.hud(); }
     if (e.code === 'KeyB' && Input.locked) UI.openShop();
+    if (e.code === 'KeyR' && Input.locked && Game.heldItem() && Game.heldItem().kind === 'gun') Game.reload();
     if (e.code === 'KeyM') UI.feed(Sound.toggleMute() ? 'Звук выключен (M — включить)' : 'Звук включён');
   });
   addEventListener('wheel', (e) => {
     if (!Input.locked) return;
-    Game.slot = (Game.slot + (e.deltaY > 0 ? 1 : HOTBAR.length - 1)) % HOTBAR.length;
+    Game.slot = (Game.slot + (e.deltaY > 0 ? 1 : INV_HOTBAR - 1)) % INV_HOTBAR;
     UI.hud();
   }, { passive: true });
 }
@@ -157,13 +155,13 @@ function loop(now) {
   if (App.started) {
     App.player.update(dt);
     Game.update(dt);
-    UI.hint();
     $('pause').hidden = Input.locked || Game.panelOpen() || Game.phase === 'end' || !$('fatal').hidden;
   } else {
     // облёт карты за меню
     menuAngle += dt * 0.08;
-    App.camera.position.set(24 + Math.sin(menuAngle) * 40, 34, 48 + Math.cos(menuAngle) * 55);
-    App.camera.lookAt(24, 18, 48);
+    // камера выше ограды (стена до y=40), иначе в меню видно только стену
+    App.camera.position.set(24 + Math.sin(menuAngle) * 40, 62, 48 + Math.cos(menuAngle) * 55);
+    App.camera.lookAt(24, 20, 48);
   }
   App.world.update();
   Grass.update(dt);

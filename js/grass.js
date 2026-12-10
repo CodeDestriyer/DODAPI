@@ -7,7 +7,7 @@
 // ============================================================
 
 const GRASS = {
-  chance: 0.4,      // доля травяных блоков с пучком
+  chance: 0.3,      // доля травяных блоков с пучком
   radius: 0.75,     // насколько далеко от ног трава расступается
   push: 0.45,       // насколько сильно её отгибают ноги
   stiff: 55,        // жёсткость пружины травинки (больше — быстрее выпрямляется)
@@ -112,6 +112,7 @@ const Grass = {
     const list = [];
     if (App.started && App.player) list.push(App.player.pos);
     if (typeof Game !== 'undefined' && Game.remote && Game.remote.visible) list.push(Game.remote.root.position);
+    if (typeof Mobs !== 'undefined') for (const m of Mobs.list) if (m.alive && m.x !== undefined) list.push(m); // боевики тоже мнут
     return list;
   },
 
