@@ -14,7 +14,7 @@
 <div id="menu">
   <div class="panel">
     <h1>Небесные кровати</h1>
-    <div class="sub">кубическая битва на летающих островах · 1 на 1 · <span id="version"></span></div>
+    <div class="sub">кубическая битва на огороженном поле · 1 на 1 · <span id="version"></span></div>
 
     <label>Твой ник <input id="name" maxlength="14"></label>
 
@@ -33,11 +33,13 @@
 
     <details>
       <summary>Как играть</summary>
-      <p><b>Цель:</b> сломай кровать соперника и сбрось его с острова. Пока твоя кровать цела — ты возрождаешься.</p>
-      <p><b>WASD</b> — ходить, <b>Shift</b> — бежать, <b>Пробел</b> — прыжок, <b>C</b> — присесть (медленно, зато с края не упадёшь — удобно строить мост).</p>
-      <p><b>ЛКМ</b> делает то, что подходит предмету в руке: с <b>блоком</b> — ставит его (туда, где полупрозрачный призрак), с <b>мечом или кулаком</b> — бьёт, а если зажать — ломает блок. Соперника в прицеле ЛКМ бьёт всегда. Кирка, топор и ножницы (слоты 6–8) ломают свои блоки в разы быстрее; в прыжке ломать медленно. <b>M</b> — звук. <b>ПКМ</b> — съесть яблоко. Блок ниже твоих ног (мост) — держи кнопку чуть дольше; посмотри круто под ноги — призрак сам встанет мостом впереди.</p>
-      <p><b>Мост:</b> возьми блоки, смотри под ноги у края — появится полупрозрачный блок. Держи на нём кнопку мыши полсекунды — он проявится и станет настоящим блоком.</p>
-      <p><b>1–5</b> или колесо — выбор предмета. <b>Клик по торговцу</b> (или <b>B</b> рядом) — лавка, <b>клик по сундуку</b> — хранилище (не пропадает после смерти). Оба — в ангаре на твоей базе, там же генератор монеток.</p>
+      <p><b>Цель:</b> сломай кровать соперника и победи его в бою. Пока твоя кровать цела — ты возрождаешься.</p>
+      <p><b>WASD</b> — ходить, <b>Shift</b> — бежать, <b>Пробел</b> — прыжок, <b>C</b> — присесть (медленно, зато с края не упадёшь).</p>
+      <p><b>ЛКМ</b> — ударить или (зажать) сломать блок. <b>ПКМ</b> — поставить блок, открыть торговца или сундук. Как в Майнкрафте. В прыжке ломать медленно. <b>M</b> — звук.</p>
+      <p><b>Пистолет:</b> <b>ЛКМ</b> — выстрел, <b>ПКМ</b> (держать) — прицелиться, <b>R</b> — перезарядка. В голову — двойной урон. На бегу и в прыжке пули летят шире.</p>
+      <p><b>Стройка:</b> блок встаёт к той грани, на которую смотришь. Присед (C) — не упадёшь с края блоков.</p>
+      <p><b>1–4</b> или колесо — выбор предмета. <b>Клик по торговцу</b> (или <b>B</b> рядом) — лавка, <b>клик по сундуку</b> — хранилище (не пропадает после смерти). Оба — в ангаре на твоей базе, там же генератор монеток.</p>
+      <p><b>Центр</b> — разбитый квартал с заброшенной многоэтажкой. Там сидят боевики и стреляют из окон по всем, кого видят. Внутри, в холле, — быстрый генератор монеток. За каждого убитого боевика — монетки. Прячься за блоками и мешками.</p>
       <p>Появляешься с пустыми руками (кулак бьёт слабо). Всё покупается за 🪙 золотые монетки — они копятся на генераторе у базы, а в центре капают быстрее. <b>Esc</b> — отпустить мышь.</p>
           </details>
   </div>
@@ -49,13 +51,13 @@
   <div id="beds"></div>
   <div id="feed"></div>
   <div id="crosshair"></div>
-  <div id="breakbar"><div></div></div>
+  <div id="hitmark"></div>
   <div id="center"></div>
   <div id="respawn"></div>
   <div id="damage"></div>
   <div id="bottom">
-    <div id="hint"></div>
     <div id="sword"></div>
+    <div id="ammo" hidden></div>
     <div class="stats"><div id="hearts"></div><div id="res"></div></div>
     <div id="hotbar"></div>
   </div>
@@ -64,8 +66,6 @@
 <div id="pause" hidden>
   <div class="panel">
     <h2>Нажми, чтобы играть</h2>
-    <p>WASD — ходить · Shift — бег · Пробел — прыжок · C — присесть<br>
-       ЛКМ — бить/ломать (с блоком в руке — ставить) · ПКМ — яблоко · клик по торговцу/сундуку — открыть · 1–5 — предмет</p>
   </div>
 </div>
 
@@ -76,26 +76,22 @@
       <div id="shopCoins"></div>
     </div>
     <div id="shopList"></div>
-    <div class="shopFoot">
-      <div id="shopInfo"></div>
-      <div id="shopMsg"></div>
-    </div>
-    <div class="shopKeys"><span><b>Клик</b> или <b>1–9, 0</b> — купить сразу</span><button id="shopClose">Закрыть (B / Esc)</button></div>
+    <div class="shopKeys"><div id="shopMsg"></div><button id="shopClose">Закрыть</button></div>
   </div>
 </div>
 
+<!-- Окно сундука: ячейки как в Майнкрафте (сверху сундук, снизу 4 ячейки игрока) -->
 <div id="chest" hidden>
-  <div class="panel">
-    <h2>Сундук</h2>
-    <p class="chestHelp">Слева — что у тебя, справа — что в сундуке. Нажми, чтобы переложить.<br>
-       Вещи в сундуке не пропадают, когда тебя убивают.</p>
-    <div class="crow chead"><span>У тебя</span><span></span><span>В сундуке</span></div>
-    <div id="chestList"></div>
-    <div class="chestAll">
-      <button id="chestPutAll">Положить всё →</button><button id="chestTakeAll">← Забрать всё</button>
+  <div class="panel invPanel">
+    <div id="chestPart">
+      <h3>Армейский сундук</h3>
+      <div id="chestGrid" class="igrid"></div>
     </div>
-    <button id="chestClose">Закрыть (Esc)</button>
+    <h3>Инвентарь</h3>
+    <div id="hotGrid" class="igrid hot"></div>
   </div>
+  <div id="cursorItem" hidden></div>
+  <div id="tip" hidden></div>
 </div>
 
 <div id="end" hidden>
@@ -120,12 +116,14 @@
 <script src="lib/peerjs.min.js"></script>
 <!-- Игра. Порядок важен! -->
 <script src="js/config.js"></script>
+<script src="js/inventory.js"></script>
 <script src="js/textures.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/world.js"></script>
 <script src="js/map.js"></script>
 <script src="js/player.js"></script>
 <script src="js/avatars.js"></script>
+<script src="js/mobs.js"></script>
 <script src="js/net.js"></script>
 <script src="js/game.js"></script>
 <script src="js/ui.js"></script>

@@ -105,11 +105,27 @@ class Avatar {
     this.heldSlot.clear();
     const what = itemFromCode(code);
     const m = ItemMeshes.build(what);
-    if (what && (what.kind === 'sword' || what.kind === 'tool')) m.rotation.x = -Math.PI / 2; // клинок вперёд
+    if (what && what.kind === 'sword') m.rotation.x = -Math.PI / 2; // клинок вперёд
+    if (what && what.kind === 'gun') { m.rotation.x = -Math.PI / 2; m.position.set(0, 0.05, 0); m.scale.setScalar(1.3); } // рука поднята — ствол вперёд
+    this.hasGun = !!(what && what.kind === 'gun');
+    this.gunMesh = this.hasGun ? m : null;
     this.heldSlot.add(m);
   }
 
   swing() { this.swingT = 0; }
+
+  // Выстрел: вспышка у дула и рывок рук
+  fire() {
+    this.kickT = 1;
+    if (this.gunMesh && this.gunMesh.userData.flash) { this.gunMesh.userData.flash.visible = true; this.flashT = 0.06; }
+  }
+  // Где дуло (или примерно перед лицом, если пистолета не видно)
+  muzzlePos() {
+    this.root.updateMatrixWorld(true);
+    const m = this.gunMesh && this.gunMesh.userData.muzzle;
+    if (m) return m.getWorldPosition(new THREE.Vector3());
+    return new THREE.Vector3(this.root.position.x, this.root.position.y + 1.4, this.root.position.z);
+  }
   hurt() { this.hurtT = 0.3; }
 
   setVisible(v) { this.visible = v; this.root.visible = v; }
@@ -133,6 +149,15 @@ class Avatar {
     this.armL.rotation.x = -Math.sin(this.walk) * amp;
     this.swingT = Math.min(1, this.swingT + dt * 4);
     this.armR.rotation.x = Math.sin(this.walk) * amp - Math.sin(this.swingT * Math.PI) * 1.6;
+    this.armR.rotation.y = 0; this.armL.rotation.y = 0;
+    if (this.hasGun) {
+      // обе руки вперёд, держат пистолет; наклон — куда смотрит; при выстреле — рывок вверх
+      this.kickT = Math.max(0, (this.kickT || 0) - dt * 9);
+      const aim = Math.PI / 2 + this.head.rotation.x / 0.8 + Math.sin(this.kickT * Math.PI) * 0.25;
+      this.armR.rotation.x = aim; this.armR.rotation.y = 0.15;
+      this.armL.rotation.x = aim; this.armL.rotation.y = -0.45;
+      if ((this.flashT -= dt) <= 0 && this.gunMesh) this.gunMesh.userData.flash.visible = false;
+    }
     this.body.position.y = this.sneak ? 1.02 : 1.1;
     this.body.rotation.x = this.sneak ? 0.35 : 0;
 
