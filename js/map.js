@@ -110,6 +110,30 @@ function buildMap(world) {
   // Внутри: генератор монеток у задней стены, торговец слева, сундук справа.
   hangar();
 
+  // Тропинки — «протоптанные» дорожки по траве, как будто тут часто ходят.
+  // Ведём ломаную по точкам; кое-где дорожка шире на клетку, чтобы не была как по линейке.
+  const tread = (x, z) => {
+    if (world.get(x, TOP, z) === B.GRASS && world.get(x, TOP + 1, z) === B.AIR) setBoth(x, TOP, z, B.PATH);
+  };
+  function path(points) {
+    for (let i = 0; i + 1 < points.length; i++) {
+      let [x, z] = points[i];
+      const [x1, z1] = points[i + 1];
+      tread(x, z);
+      while (x !== x1 || z !== z1) {
+        // шаг по той оси, где осталось идти дальше (дорожка без «дыр» по диагонали)
+        if (Math.abs(x1 - x) >= Math.abs(z1 - z)) x += Math.sign(x1 - x); else z += Math.sign(z1 - z);
+        tread(x, z);
+        if (rnd() < 0.3) { const s = rnd() < 0.5 ? 1 : -1; if (rnd() < 0.5) tread(x + s, z); else tread(x, z + s); }
+      }
+    }
+  }
+  path([[MX, 12], [MX - 1, 13], [MX - 1, 17], [MX, 19], [MX, 21]]);   // от возрождения мимо кровати к краю (к мосту)
+  path([[MX - 2, 10], [MX - 4, 11], [MX - 5, 13]]);                   // к дереву
+  path([[MX + 2, 10], [MX + 3, 11]]);                                 // к холмику
+  path([[MX - 2, 9], [MX - 6, 9]]);                                   // вдоль входа в ангар
+  path([[MX + 2, 9], [MX + 6, 9]]);
+
   // ----- Центр -----
   island(MX, 48, 6, B.STONE, false);
   world.set(MX, TOP, 48, B.GOLD_PAD);
@@ -140,4 +164,7 @@ function buildMap(world) {
     { type: 'base_coin', team: 1, x: MX, y: TOP + 1, z: mirrorZ(4) },
     { type: 'center_coin', team: -1, x: MX, y: TOP + 1, z: 48 },
   ];
+
+  // живая трава на травяных блоках (grass.js)
+  Grass.build(world);
 }

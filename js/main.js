@@ -166,6 +166,7 @@ function loop(now) {
     App.camera.lookAt(24, 18, 48);
   }
   App.world.update();
+  Grass.update(dt);
   Input.endFrame();
   App.renderer.render(App.scene, App.camera);
 }

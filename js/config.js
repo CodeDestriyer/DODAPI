@@ -3,7 +3,7 @@
 // Баланс меняем здесь, логику — в других файлах.
 // ============================================================
 
-const VERSION = 'v0.12';
+const VERSION = 'v0.13';
 const GAME_TITLE = 'Небесные кровати';
 
 // Размер мира в блоках (x — ширина, y — высота, z — длина)
@@ -22,6 +22,7 @@ const B = {
   BED_R_HEAD: 14, BED_B_HEAD: 15, // изголовье кровати (с подушкой); BED_R/BED_B — изножье
   METAL: 16, TRIM_R: 17, TRIM_B: 18, // ангар: рифлёный металл и окантовка цвета команды
   LOG: 19, LEAVES: 20, CRATE: 21, LAMP: 22, // дерево, ящики торговца, лампа под потолком
+  PATH: 23, // тропинка: притоптанная земля, чуть ниже травы
 };
 const BED_HEIGHT = 0.5625;
 const BLOCKS = {
@@ -46,6 +47,7 @@ const BLOCKS = {
   [B.LEAVES]:   { name: 'Листва',        tiles: ['leaves', 'leaves', 'leaves'] },
   [B.CRATE]:    { name: 'Ящик',          tiles: ['crate', 'crate', 'crate'] },
   [B.LAMP]:     { name: 'Лампа',         tiles: ['lamp', 'lamp', 'lamp'] },
+  [B.PATH]:     { name: 'Тропинка',      tiles: ['path_top', 'path_side', 'dirt'], height: 0.9375 }, // на 1/16 ниже травы
 };
 
 // ---------- Команды ----------
