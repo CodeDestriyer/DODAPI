@@ -146,6 +146,85 @@ function buildMap(world) {
   }
   for (const [x, z] of [[MX - 9, 44], [MX + 9, 51], [MX - 8, 52], [MX + 8, 43], [MX + 7, 42]]) world.set(x, TOP + 1, z, B.BARREL);
 
+  // ----- Линия обороны поперёк карты (v0.17): пешком центр не обойти -----
+  // На z=47..48 (ровно посередине) от стены до стены — сплошные препятствия высотой 3 (не перепрыгнуть).
+  // Пройти можно только сквозь двери: многоэтажка в центре и два домика у стен, в домиках тоже боевики.
+  // Всё, кроме коренной породы, ломается — можно пробиться киркой или перелезть по своим блокам, но это долго.
+  //   x 1..3   — бетонный забор      x 4..11  — левый домик     x 12..18 — контейнер
+  //   x 19..29 — многоэтажка          x 30..35 — бетонные блоки  x 36..43 — правый домик   x 44..46 — забор
+  const mirrorX = (x) => WORLD.X - 1 - x;
+  // забор у стен (по краям обгоревший бетон для вида)
+  for (const x0 of [1, 2, 3]) for (const x of [x0, mirrorX(x0)])
+    for (let y = TOP + 1; y <= TOP + 3; y++) for (const z of [47, 48]) world.set(x, y, z, rnd() < 0.2 ? B.CONCRETE_D : B.CONCRETE);
+  // контейнер слева от многоэтажки: 7 × 4, высота 3, металлический
+  for (let x = 12; x <= 18; x++) for (let z = 46; z <= 49; z++) for (let y = TOP + 1; y <= TOP + 3; y++)
+    world.set(x, y, z, B.METAL);
+  // справа — ряд бетонных блоков с рваным верхом, перед ним с обеих сторон мешки
+  for (let x = 30; x <= 35; x++) {
+    for (const z of [47, 48]) {
+      for (let y = TOP + 1; y <= TOP + 3; y++) world.set(x, y, z, B.CONCRETE);
+      if (x % 2 === 0) world.set(x, TOP + 4, z, B.CONCRETE_D);
+    }
+    if (x !== 32) { world.set(x, TOP + 1, 45, B.SANDBAG); world.set(x, TOP + 1, mirrorZ(45), B.SANDBAG); }
+  }
+  // сгоревшие машины перед линией (укрытие на подходе), зеркально для обеих сторон
+  for (const [cx, cz] of [[14, 40], [33, 40]]) burntCar(cx, cz);
+
+  // Два домика с боевиками у стен (левый строим, правый — зеркальный по x)
+  const H = [TOP, TOP + 4, TOP + 8];                     // пол, второй этаж, крыша
+  for (const flip of [false, true]) house(flip);
+
+  // Сгоревшая машина: кузов 2 × 4 из металла, кабина посередине, колёса-бочки. Ставится и для синей стороны
+  function burntCar(cx, cz) {
+    for (const z0 of [cz, mirrorZ(cz) - 3]) {
+      for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 3; dz++) {
+        world.set(cx + dx, TOP + 1, z0 + dz, rnd() < 0.3 ? B.CONCRETE_D : B.METAL);
+        if (dz === 1 || dz === 2) world.set(cx + dx, TOP + 2, z0 + dz, rnd() < 0.5 ? B.CONCRETE_D : B.METAL);
+      }
+    }
+  }
+
+  // Домик 8 × 8 (x 4..11, z 44..51), два этажа и плоская крыша с парапетом.
+  // Сквозные двери на обе стороны (как у многоэтажки), окна, лестница у стены, на 2-м этаже — двое боевиков.
+  function house(flip) {
+    const X = (lx) => (flip ? mirrorX(4 + lx) : 4 + lx); // lx 0..7 — x внутри домика
+    const Z0 = 44, Z1 = 51;
+    const STAIR = 6;                                       // столбец лестницы (у стены, подальше от двери)
+    // полы и крыша (в полу второго этажа — дыра над лестницей)
+    for (let k = 0; k < H.length; k++)
+      for (let lx = 0; lx <= 7; lx++) for (let z = Z0; z <= Z1; z++) {
+        if (k === 1 && lx === STAIR && z >= 46 && z <= 48) continue;
+        world.set(X(lx), H[k], z, k === 2 ? B.CONCRETE : B.FLOOR);
+      }
+    // стены двух этажей
+    for (let k = 0; k < 2; k++)
+      for (let y = H[k] + 1; y <= H[k] + 3; y++)
+        for (let lx = 0; lx <= 7; lx++) for (let z = Z0; z <= Z1; z++) {
+          const onZ = z === Z0 || z === Z1, onX = lx === 0 || lx === 7;
+          if (!onZ && !onX) continue;
+          const corner = onZ && onX;
+          if (k === 0 && onZ && (lx === 3 || lx === 4) && y <= H[0] + 2) continue;        // дверь 2 × 2
+          const winCol = !corner && (onZ ? lx % 3 !== 0 : (z - Z0) % 3 !== 0);
+          if (winCol && (k === 1 || onX) && y === H[k] + 2) continue;                    // окно: 1 блок, на уровне глаз
+          if (!corner && rnd() < 0.04) continue;                                         // пробоина
+          world.set(X(lx), y, z, rnd() < 0.2 ? B.CONCRETE_D : B.CONCRETE);
+        }
+    // парапет на крыше
+    for (let lx = 0; lx <= 7; lx++) for (let z = Z0; z <= Z1; z++)
+      if ((lx === 0 || lx === 7 || z === Z0 || z === Z1) && rnd() < 0.75) world.set(X(lx), H[2] + 1, z, B.CONCRETE);
+    // лестница: 3 ступеньки вдоль z, верхняя упирается в пол второго этажа
+    for (let i = 0; i < 3; i++) for (let y = H[0] + 1; y <= H[0] + 1 + i; y++) world.set(X(STAIR), y, 46 + i, B.CONCRETE);
+    // хлам на первом этаже
+    world.set(X(1), H[0] + 1, Z0 + 1, B.CRATE); world.set(X(1), H[0] + 1, Z1 - 1, B.BARREL);
+    // боевики на втором этаже: один у окон на красную сторону, другой — на синюю; ходят вдоль x
+    const px = (lx) => (flip ? WORLD.X - (4 + lx + 0.5) : 4 + lx + 0.5); // центр клетки lx
+    const dir = flip ? -1 : 1;
+    mobs.push(
+      { x: px(1), y: H[1] + 1, z: Z0 + 1.5, yaw: 0, dx: dir, dz: 0, len: 4 },
+      { x: px(1), y: H[1] + 1, z: Z1 - 0.5, yaw: Math.PI, dx: dir, dz: 0, len: 4 },
+    );
+  }
+
   // Многоэтажка: 4 этажа + плоская крыша. Перекрытия через 4 блока, внутри — лестница
   // зигзагом (пролёты по 3 ступеньки), окна в два блока, сквозные двери на обе стороны.
   // Угол верхнего этажа обрушен, стены местами пробиты и закопчены.
