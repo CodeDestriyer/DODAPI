@@ -31,6 +31,7 @@ const TILE_PAINTERS = {
   grass_side: (p) => { p.noise([134, 96, 67], 0.2); p.noiseRect(0, 0, 16, 4, [86, 168, 62], 0.18); p.drips([86, 168, 62], 4); },
   dirt:       (p) => p.noise([134, 96, 67], 0.22),
   stone:      (p) => { p.noise([122, 122, 126], 0.16); p.blobs([98, 98, 102], 7); },
+  bedrock:    (p) => { p.noise([70, 70, 74], 0.3); p.blobs([32, 32, 34], 14); p.blobs([118, 118, 122], 6); },
   wool_r:     (p) => { p.noise([200, 52, 52], 0.1); p.weave(); },
   wool_b:     (p) => { p.noise([52, 90, 200], 0.1); p.weave(); },
   planks:     (p) => p.planks([168, 128, 78]),

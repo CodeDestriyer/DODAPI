@@ -3,7 +3,7 @@
 // Баланс меняем здесь, логику — в других файлах.
 // ============================================================
 
-const VERSION = 'v0.15';
+const VERSION = 'v0.16';
 const GAME_TITLE = 'Небесные кровати';
 
 // Размер мира в блоках (x — ширина, y — высота, z — длина)
@@ -15,7 +15,8 @@ const GROUND_DEPTH = 4;      // сколько блоков земли под т
 
 // ---------- Типы блоков ----------
 // tiles: [верх, бока, низ] — номера картинок в атласе (textures.js)
-// time: сколько секунд ломать рукой/мечом (нет time — нельзя сломать); tool — каким инструментом быстрее
+// time: сколько секунд ломать рукой/мечом (нет time — нельзя сломать, это только коренная порода); tool — каким инструментом быстрее
+// С v0.16 ломается всё (решение владельца), кроме коренной породы и своей кровати.
 // height: высота блока (1 — полный кубик; кровать — половинка, лавка-сундук чуть ниже)
 const B = {
   AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOL_R: 4, WOOL_B: 5,
@@ -25,12 +26,13 @@ const B = {
   LOG: 19, LEAVES: 20, CRATE: 21, LAMP: 22, // дерево, ящики торговца, лампа под потолком
   // центр — заброшенная многоэтажка:
   CONCRETE: 23, CONCRETE_D: 24, ASPHALT: 25, SANDBAG: 26, BARREL: 27, FLOOR: 28, SILL: 29,
+  BEDROCK: 30, // коренная порода: ограда по краю и самый нижний слой — не ломается
 };
 const BED_HEIGHT = 0.5625;
 const BLOCKS = {
-  [B.GRASS]:    { name: 'Трава',         tiles: ['grass_top', 'grass_side', 'dirt'] },
-  [B.DIRT]:     { name: 'Земля',         tiles: ['dirt', 'dirt', 'dirt'] },
-  [B.STONE]:    { name: 'Скала',         tiles: ['stone', 'stone', 'stone'] },
+  [B.GRASS]:    { name: 'Трава',         tiles: ['grass_top', 'grass_side', 'dirt'], time: 0.9 },
+  [B.DIRT]:     { name: 'Земля',         tiles: ['dirt', 'dirt', 'dirt'], time: 0.75 },
+  [B.STONE]:    { name: 'Скала',         tiles: ['stone', 'stone', 'stone'], time: 5.0, tool: 'pick' },
   [B.WOOL_R]:   { name: 'Шерсть',        tiles: ['wool_r', 'wool_r', 'wool_r'], time: 0.6, tool: 'shears' },
   [B.WOOL_B]:   { name: 'Шерсть',        tiles: ['wool_b', 'wool_b', 'wool_b'], time: 0.6, tool: 'shears' },
   [B.PLANKS]:   { name: 'Доски',         tiles: ['planks', 'planks', 'planks'], time: 2.0, tool: 'axe' },
@@ -39,23 +41,24 @@ const BLOCKS = {
   [B.BED_B]:      { name: 'Кровать', tiles: ['bed_b_foot', 'bed_b_side', 'planks'], time: 0.8, height: BED_HEIGHT },
   [B.BED_R_HEAD]: { name: 'Кровать', tiles: ['bed_r_head', 'bed_r_side', 'planks'], time: 0.8, height: BED_HEIGHT },
   [B.BED_B_HEAD]: { name: 'Кровать', tiles: ['bed_b_head', 'bed_b_side', 'planks'], time: 0.8, height: BED_HEIGHT },
-  [B.GOLD_PAD]: { name: 'Генератор',     tiles: ['gold_pad', 'stone', 'stone'] },
-  [B.CHEST]:    { name: 'Сундук',        tiles: ['chest_top', 'chest_side', 'planks'], height: 0.875 },
-  [B.BASE]:     { name: 'Плита базы',    tiles: ['base', 'stone', 'stone'] },
-  [B.METAL]:    { name: 'Металл',        tiles: ['metal', 'metal', 'metal'] },
-  [B.TRIM_R]:   { name: 'Окантовка',     tiles: ['trim_r', 'trim_r', 'trim_r'] },
-  [B.TRIM_B]:   { name: 'Окантовка',     tiles: ['trim_b', 'trim_b', 'trim_b'] },
-  [B.LOG]:      { name: 'Бревно',        tiles: ['log_top', 'log_side', 'log_top'] },
-  [B.LEAVES]:   { name: 'Листва',        tiles: ['leaves', 'leaves', 'leaves'] },
-  [B.CRATE]:    { name: 'Ящик',          tiles: ['crate', 'crate', 'crate'] },
-  [B.LAMP]:     { name: 'Лампа',         tiles: ['lamp', 'lamp', 'lamp'] },
-  [B.CONCRETE]:   { name: 'Бетонная панель', tiles: ['concrete', 'concrete', 'concrete'] },
-  [B.CONCRETE_D]: { name: 'Обгоревший бетон', tiles: ['concrete_d', 'concrete_d', 'concrete_d'] },
-  [B.ASPHALT]:    { name: 'Асфальт',       tiles: ['asphalt', 'asphalt', 'dirt'] },
-  [B.SANDBAG]:    { name: 'Мешки с песком', tiles: ['sandbag_top', 'sandbag', 'sandbag_top'] },
-  [B.BARREL]:     { name: 'Бочка',         tiles: ['barrel_top', 'barrel', 'barrel_top'] },
-  [B.FLOOR]:      { name: 'Перекрытие',    tiles: ['floor', 'concrete', 'concrete_d'] },
-  [B.SILL]:       { name: 'Подоконник',    tiles: ['concrete', 'concrete', 'concrete'], height: 0.5 },
+  [B.GOLD_PAD]: { name: 'Генератор',     tiles: ['gold_pad', 'stone', 'stone'], time: 5.0, tool: 'pick' },
+  [B.CHEST]:    { name: 'Сундук',        tiles: ['chest_top', 'chest_side', 'planks'], height: 0.875, time: 2.5, tool: 'axe' },
+  [B.BASE]:     { name: 'Плита базы',    tiles: ['base', 'stone', 'stone'], time: 5.0, tool: 'pick' },
+  [B.METAL]:    { name: 'Металл',        tiles: ['metal', 'metal', 'metal'], time: 5.0, tool: 'pick' },
+  [B.TRIM_R]:   { name: 'Окантовка',     tiles: ['trim_r', 'trim_r', 'trim_r'], time: 5.0, tool: 'pick' },
+  [B.TRIM_B]:   { name: 'Окантовка',     tiles: ['trim_b', 'trim_b', 'trim_b'], time: 5.0, tool: 'pick' },
+  [B.LOG]:      { name: 'Бревно',        tiles: ['log_top', 'log_side', 'log_top'], time: 2.5, tool: 'axe' },
+  [B.LEAVES]:   { name: 'Листва',        tiles: ['leaves', 'leaves', 'leaves'], time: 0.3, tool: 'shears' },
+  [B.CRATE]:    { name: 'Ящик',          tiles: ['crate', 'crate', 'crate'], time: 2.0, tool: 'axe' },
+  [B.LAMP]:     { name: 'Лампа',         tiles: ['lamp', 'lamp', 'lamp'], time: 0.5 },
+  [B.CONCRETE]:   { name: 'Бетонная панель', tiles: ['concrete', 'concrete', 'concrete'], time: 5.0, tool: 'pick' },
+  [B.CONCRETE_D]: { name: 'Обгоревший бетон', tiles: ['concrete_d', 'concrete_d', 'concrete_d'], time: 3.5, tool: 'pick' },
+  [B.ASPHALT]:    { name: 'Асфальт',       tiles: ['asphalt', 'asphalt', 'dirt'], time: 3.0, tool: 'pick' },
+  [B.SANDBAG]:    { name: 'Мешки с песком', tiles: ['sandbag_top', 'sandbag', 'sandbag_top'], time: 1.0, tool: 'shears' },
+  [B.BARREL]:     { name: 'Бочка',         tiles: ['barrel_top', 'barrel', 'barrel_top'], time: 3.0, tool: 'pick' },
+  [B.FLOOR]:      { name: 'Перекрытие',    tiles: ['floor', 'concrete', 'concrete_d'], time: 5.0, tool: 'pick' },
+  [B.SILL]:       { name: 'Подоконник',    tiles: ['concrete', 'concrete', 'concrete'], height: 0.5, time: 3.0, tool: 'pick' },
+  [B.BEDROCK]:    { name: 'Коренная порода', tiles: ['bedrock', 'bedrock', 'bedrock'] },
 };
 
 // ---------- Команды ----------
@@ -102,9 +105,9 @@ const HOTBAR = ['sword', 'wool', 'planks', 'hard', 'apple', 'pick', 'axe', 'shea
 // ---------- Инструменты: ломают «свои» блоки в speed раз быстрее ----------
 // Купленный инструмент остаётся навсегда (после смерти не пропадает).
 const TOOLS = {
-  pick:   { name: 'Кирка',   speed: 4, good: 'крепкий камень' },
-  axe:    { name: 'Топор',   speed: 3, good: 'доски' },
-  shears: { name: 'Ножницы', speed: 3, good: 'шерсть' },
+  pick:   { name: 'Кирка',   speed: 4, good: 'камень, бетон и металл' },
+  axe:    { name: 'Топор',   speed: 3, good: 'дерево' },
+  shears: { name: 'Ножницы', speed: 3, good: 'шерсть, мешки и листву' },
 };
 const AIR_BREAK_SLOW = 5;  // в прыжке/в воздухе ломаешь в 5 раз медленнее (как в настоящих кубических играх)
 const BREAK_DELAY = 0.25;  // пауза после сломанного блока, прежде чем начнёт ломаться следующий
@@ -122,9 +125,9 @@ const SHOP = [
   { name: 'Яблоко',         icon: 'apple',  cost: { coin: 10 }, give: { apple: 1 }, desc: `+${APPLE_HEAL / 2} ❤ здоровья. Держи ПКМ с яблоком в руке — съешь.` },
   { name: 'Доски',          icon: 'planks', count: 16, cost: { coin: 12 }, give: { planks: 16 }, desc: 'Ломаются дольше шерсти — для укрытий. Быстро ломаются топором.' },
   { name: 'Крепкий камень', icon: 'hard',   count: 12, cost: { coin: 24 }, give: { hard: 12 },   desc: 'Очень прочный — обложи им кровать. Без кирки ломать долго!' },
-  { name: 'Кирка',          icon: 'tool',   tool: 'pick',   cost: { coin: 16 }, desc: `Ломает крепкий камень в ${TOOLS.pick.speed} раза быстрее. Остаётся навсегда.` },
-  { name: 'Топор',          icon: 'tool',   tool: 'axe',    cost: { coin: 10 }, desc: `Ломает доски в ${TOOLS.axe.speed} раза быстрее. Остаётся навсегда.` },
-  { name: 'Ножницы',        icon: 'tool',   tool: 'shears', cost: { coin: 6 },  desc: `Ломают шерсть в ${TOOLS.shears.speed} раза быстрее. Остаются навсегда.` },
+  { name: 'Кирка',          icon: 'tool',   tool: 'pick',   cost: { coin: 16 }, desc: `Ломает ${TOOLS.pick.good} в ${TOOLS.pick.speed} раза быстрее. Остаётся навсегда.` },
+  { name: 'Топор',          icon: 'tool',   tool: 'axe',    cost: { coin: 10 }, desc: `Ломает ${TOOLS.axe.good} в ${TOOLS.axe.speed} раза быстрее. Остаётся навсегда.` },
+  { name: 'Ножницы',        icon: 'tool',   tool: 'shears', cost: { coin: 6 },  desc: `Ломают ${TOOLS.shears.good} в ${TOOLS.shears.speed} раза быстрее. Остаются навсегда.` },
 ];
 const PLACE_REPEAT = 0.2;    // зажатая ПКМ ставит блоки раз в столько секунд (как в Майнкрафте — 4 такта)
 const EAT_TIME = 1.6;        // сколько секунд держать ПКМ, чтобы съесть яблоко (как в Майнкрафте)

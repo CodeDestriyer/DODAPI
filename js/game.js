@@ -307,7 +307,21 @@ const Game = {
       if (team === this.myTeam) { if (tell) Sound.play('deny'); return false; }
       return true;
     }
-    return App.world.isPlaced(x, y, z); // ломать можно только то, что поставили игроки
+    return !!BLOCKS[App.world.get(x, y, z)].time; // ломается всё, у чего есть время поломки (не ломается только коренная порода)
+  },
+
+  // Чей сундук стоит в клетке? 0 / 1 или -1
+  chestTeam(x, y, z) { return MAP.chests.findIndex((c) => c.x === x && c.y === y && c.z === z); },
+
+  // Сундук сломали: вещи достаются тому, кто сломал (как будто выпали, и он подобрал).
+  // Содержимое знает только хозяин, поэтому чужой сундук «вытряхивает» хозяин — по сообщению 'block'.
+  chestBroken(team, byMe) {
+    if (team !== this.myTeam) return; // чужой — его хозяин сам пришлёт 'loot'
+    UI.closeChest();
+    const items = this.chest;
+    this.chest = this.newInventory();
+    if (byMe) { for (const it of CHEST_ITEMS) this.inv[it.id] += items[it.id]; UI.feed('Ты сломал свой сундук — вещи у тебя'); UI.hud(); }
+    else { Net.send({ t: 'loot', items }); UI.feed('Соперник сломал твой сундук и забрал всё!'); }
   },
 
   breakBlock(x, y, z) {
@@ -322,6 +336,7 @@ const Game = {
     Sound.block('break', type, { x, y, z });
     App.world.set(x, y, z, B.AIR);
     Net.send({ t: 'block', x, y, z, b: 0 });
+    if (type === B.CHEST) this.chestBroken(this.chestTeam(x, y, z), true);
   },
 
   // Трещины на ломаемом блоке: f — от 0 до 1
@@ -401,7 +416,7 @@ const Game = {
   placeAt(x, y, z, item) {
     if (!(this.inv[item] > 0) || !this.canPlaceAt(x, y, z)) return false;
     const type = this.blockOf(item);
-    App.world.set(x, y, z, type, true);
+    App.world.set(x, y, z, type);
     this.inv[item]--;
     App.player.hand.swing();
     Sound.block('place', type, { x, y, z });
@@ -667,7 +682,8 @@ const Game = {
           const old = App.world.get(m.x, m.y, m.z);
           this.spawnDebris(m.x, m.y, m.z, old); Sound.block('break', old, m);
           App.world.set(m.x, m.y, m.z, B.AIR);
-        } else { App.world.set(m.x, m.y, m.z, m.b, true); Sound.block('place', m.b, m); }
+          if (old === B.CHEST) this.chestBroken(this.chestTeam(m.x, m.y, m.z), false);
+        } else { App.world.set(m.x, m.y, m.z, m.b); Sound.block('place', m.b, m); }
         if (this.breaking && this.breaking.x === m.x && this.breaking.y === m.y && this.breaking.z === m.z) this.breaking = null;
         break;
       case 'bed':
@@ -707,6 +723,12 @@ const Game = {
         break;
       case 'win':
         this.endMatch(m.team);
+        break;
+      case 'loot': // мы сломали сундук соперника — его хозяин прислал содержимое
+        for (const it of CHEST_ITEMS) this.inv[it.id] += m.items[it.id] || 0;
+        Sound.play('coin');
+        UI.feed('Ты вытряхнул сундук соперника!');
+        UI.hud();
         break;
       // ----- боевики -----
       case 'mobs': // где они (шлёт хост)

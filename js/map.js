@@ -41,12 +41,14 @@ function buildMap(world) {
         world.set(x, TOP - k, z, k === 0 ? B.GRASS : k < 3 ? B.DIRT : B.STONE);
   }
 
-  // Ограда по краю карты: скальная стена от низа земли до самого верха мира — не перелезть.
+  // Ограда по краю карты и дно: коренная порода — не ломается (ломать можно всё остальное),
+  // поэтому из карты не выбраться ни сквозь стену, ни подкопом вниз. Ставится последней — поверх всего.
   function fence() {
     for (let y = TOP - GROUND_DEPTH; y < WORLD.Y; y++) {
-      for (let x = 0; x < WORLD.X; x++) { world.set(x, y, 0, B.STONE); world.set(x, y, WORLD.Z - 1, B.STONE); }
-      for (let z = 0; z < WORLD.Z; z++) { world.set(0, y, z, B.STONE); world.set(WORLD.X - 1, y, z, B.STONE); }
+      for (let x = 0; x < WORLD.X; x++) { world.set(x, y, 0, B.BEDROCK); world.set(x, y, WORLD.Z - 1, B.BEDROCK); }
+      for (let z = 0; z < WORLD.Z; z++) { world.set(0, y, z, B.BEDROCK); world.set(WORLD.X - 1, y, z, B.BEDROCK); }
     }
+    for (let x = 0; x < WORLD.X; x++) for (let z = 0; z < WORLD.Z; z++) world.set(x, TOP - GROUND_DEPTH, z, B.BEDROCK);
   }
 
   // Остров: круглый «пирог» травы, снизу сужающийся конус из земли и скалы
@@ -105,7 +107,6 @@ function buildMap(world) {
 
   // ----- Земля и ограда -----
   ground();
-  fence();
 
   // ----- Базы (строим красную, синяя появляется зеркально) -----
   // Рельеф, чтобы база не была плоской: холмик справа от кровати…
@@ -239,6 +240,7 @@ function buildMap(world) {
     { x: MX + 3, y: TOP + 1, z: 3 },
     { x: MX + 3, y: TOP + 1, z: mirrorZ(3) },
   ];
+  fence(); // последней: коренная порода поверх всего, что могло залезть в стену или дно
   MAP.mobs = mobs;
   MAP.gens = [
     { type: 'base_coin', team: 0, x: MX, y: TOP + 1, z: 4 },

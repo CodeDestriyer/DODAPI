@@ -193,7 +193,7 @@ const Mobs = {
   reset() {
     for (const m of this.list) {
       const p = m.post;
-      Object.assign(m, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, s: 0, dirSign: 1, hp: MOB.hp, alive: true,
+      Object.assign(m, { x: p.x, y: p.y, z: p.z, vy: 0, yaw: p.yaw, s: 0, dirSign: 1, hp: MOB.hp, alive: true,
         respawnT: 0, tgt: null, react: 0, fireT: MOB.fireEvery, pitch: 0 });
       m.view.setAlive(true);
       m.view.snap(m.x, m.y, m.z, m.yaw);
@@ -210,11 +210,19 @@ const Mobs = {
         // новый приходит на пост, только если рядом с постом никого нет (не появляться перед носом)
         const near = targets.some((t) => Math.hypot(t.pos.x - m.post.x, t.pos.y - m.post.y, t.pos.z - m.post.z) < 7);
         if (m.respawnT <= 0 && !near) {
-          Object.assign(m, { x: m.post.x, z: m.post.z, yaw: m.post.yaw, s: 0, hp: MOB.hp, alive: true, tgt: null });
+          Object.assign(m, { x: m.post.x, y: m.post.y, z: m.post.z, yaw: m.post.yaw, s: 0, hp: MOB.hp, alive: true, tgt: null, vy: 0 });
           m.view.setAlive(true); m.view.snap(m.x, m.y, m.z, m.yaw);
         }
         continue;
       }
+      // под ногами выломали пол — падает (как игрок, с ускорением). Упал в пустоту — погиб, без награды
+      if (!W.solid(Math.floor(m.x), Math.floor(m.y - 0.01), Math.floor(m.z))) {
+        m.vy = (m.vy || 0) - PLAYER.gravity * dt;
+        let ny = m.y + m.vy * dt;
+        if (W.solid(Math.floor(m.x), Math.floor(ny), Math.floor(m.z))) { ny = Math.floor(ny) + 1; m.vy = 0; }
+        m.y = ny;
+        if (m.y < VOID_Y) { m.alive = false; m.respawnT = MOB.respawn; m.view.setAlive(false); this.sendT = 0; continue; }
+      } else m.vy = 0;
       // кого видно: ближайший в пределах дальности, если луч от глаз до глаз не упирается в блок
       const eye = new THREE.Vector3(m.x, m.y + 1.55, m.z);
       let best = null, bestD = MOB.range;
@@ -253,6 +261,7 @@ const Mobs = {
   // Ходит туда-сюда вдоль поста. Упёрся в блок — разворачивается
   patrol(m, dt, W) {
     const p = m.post;
+    if (m.y !== p.y) return; // упал со своего этажа — стоит, где упал
     let s = m.s + m.dirSign * MOB.walk * dt;
     if (s > p.len || s < 0) { m.dirSign *= -1; s = Math.max(0, Math.min(p.len, s)); }
     const nx = p.x + p.dx * s, nz = p.z + p.dz * s;
@@ -307,12 +316,12 @@ const Mobs = {
     this.sendT = 0; // разослать сразу
   },
 
-  // Хост рассылает, где боевики: [x, z, yaw, жив, здоровье, наклон автомата]
+  // Хост рассылает, где боевики: [x, z, yaw, жив, здоровье, наклон автомата, y]
   broadcast(dt) {
     if (!Net.peers.size || (this.sendT -= dt) > 0) return;
     this.sendT = 1 / MOB_SEND_RATE;
     const r = (v) => Math.round(v * 100) / 100;
-    Net.send({ t: 'mobs', s: this.list.map((m) => [r(m.x), r(m.z), r(m.yaw), m.alive ? 1 : 0, m.hp, r(m.pitch)]) });
+    Net.send({ t: 'mobs', s: this.list.map((m) => [r(m.x), r(m.z), r(m.yaw), m.alive ? 1 : 0, m.hp, r(m.pitch), r(m.y)]) });
   },
 
   // Гость: пришло состояние от хоста
@@ -321,11 +330,11 @@ const Mobs = {
       const m = this.list[i];
       if (!m) return;
       const alive = st[3] === 1;
-      if (alive && !m.view.alive) m.view.snap(st[0], m.post.y, st[1], st[2]);
+      if (alive && !m.view.alive) m.view.snap(st[0], st[6], st[1], st[2]);
       m.alive = alive;
       m.hp = st[4];
       m.view.setAlive(alive);
-      m.view.setTarget(st[0], m.post.y, st[1], st[2]);
+      m.view.setTarget(st[0], st[6], st[1], st[2]);
       m.view.aimPitch = st[5];
       m.view.setHp(m.hp);
     });
