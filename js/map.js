@@ -12,7 +12,7 @@ const MAP = {
   spawns: [],   // [команда] → {x,y,z,yaw}
   beds: [],     // [команда] → [[x,y,z],[x,y,z]]
   shops: [],    // [команда] → {x,y,z} где стоит торговец (ноги)
-  chests: [],   // [команда] → {x,y,z} клетка сундука
+  chests: [],   // [команда] → {x,y,z, cells: [[x,y,z],[x,y,z]]} — длинный сундук из двух клеток
   gens: [],     // {type, team(-1 = общий), x,y,z}
   mobs: [],     // посты боевиков {x,y,z,yaw, dx,dz,len}
 };
@@ -102,7 +102,8 @@ function buildMap(world) {
     setBoth(MX - 4, TOP + 1, Z0 + 1, B.CRATE); setBoth(MX - 4, TOP + 2, Z0 + 1, B.CRATE); setBoth(MX - 4, TOP + 1, Z0 + 2, B.CRATE);
     setBoth(MX + 4, TOP + 1, Z0 + 1, B.CRATE);
     setBoth(MX, TOP, 4, B.GOLD_PAD);       // генератор монеток
-    setBoth(MX + 3, TOP + 1, 3, B.CHEST);  // сундук-хранилище
+    setBoth(MX + 4, TOP + 1, 6, B.CHEST);  // армейский сундук — две клетки вдоль правой стены, у самого выхода
+    setBoth(MX + 4, TOP + 1, 7, B.CHEST);
   }
 
   // ----- Земля и ограда -----
@@ -315,9 +316,9 @@ function buildMap(world) {
     { x: MX - 3 + 0.5, y: TOP + 1, z: 3.5, face: { x: MX + 0.5, z: 10.5 } },
     { x: MX - 3 + 0.5, y: TOP + 1, z: mirrorZ(3) + 0.5, face: { x: MX + 0.5, z: mirrorZ(10) + 0.5 } },
   ];
-  MAP.chests = [
-    { x: MX + 3, y: TOP + 1, z: 3 },
-    { x: MX + 3, y: TOP + 1, z: mirrorZ(3) },
+  MAP.chests = [ // cells — две клетки длинного сундука
+    { x: MX + 4, y: TOP + 1, z: 6, cells: [[MX + 4, TOP + 1, 6], [MX + 4, TOP + 1, 7]] },
+    { x: MX + 4, y: TOP + 1, z: mirrorZ(6), cells: [[MX + 4, TOP + 1, mirrorZ(6)], [MX + 4, TOP + 1, mirrorZ(7)]] },
   ];
   fence(); // последней: коренная порода поверх всего, что могло залезть в стену или дно
   MAP.mobs = mobs;

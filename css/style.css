@@ -126,16 +126,23 @@ details p { margin: 6px 0; }
 img.coin { width: 18px; height: 18px; image-rendering: pixelated; vertical-align: middle; }
 #shopMsg { color: #ffcf6a; white-space: nowrap; }
 #end, #fatal { background: rgba(0,0,0,0.55); text-align: center; }
-#chest { background: rgba(0,0,0,0.4); }
-#chestList { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 10px; }
-.crow { display: grid; grid-template-columns: 90px 1fr 90px; gap: 8px; align-items: center; margin-bottom: 6px; }
-.crow button { padding: 6px 4px; }
-.chead { color: #aaa; font-size: 13px; }
-.chestAll { display: flex; gap: 8px; justify-content: space-between; margin-bottom: 10px; }
-.chestAll button { flex: 1; }
-.chead span:last-child { text-align: right; }
-.cname { display: flex; align-items: center; gap: 6px; justify-content: center; }
-.cname img { width: 20px; height: 20px; image-rendering: pixelated; }
+#chest { background: rgba(0,0,0,0.45); }
+/* окно инвентаря/сундука — серая панель с утопленными ячейками, как в Майнкрафте */
+.invPanel { max-width: none; width: auto; background: #c6c6c6; border: 3px solid #fff; border-right-color: #555; border-bottom-color: #555;
+  box-shadow: 0 0 0 3px #000; padding: 14px 16px; color: #3f3f3f; user-select: none; }
+.invPanel h3 { margin: 4px 0 6px; font-size: 15px; color: #3f3f3f; }
+.igrid { display: grid; grid-template-columns: repeat(9, 44px); gap: 2px; }
+.igrid.hot { margin-top: 10px; }
+.islot { position: relative; width: 44px; height: 44px; background: #8b8b8b; border: 2px solid #373737; border-right-color: #fff;
+  border-bottom-color: #fff; box-sizing: border-box; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.islot:hover { background: #a7a7a7; }
+.islot.sel { outline: 2px solid #fff; outline-offset: -4px; }
+.islot .ico img { width: 32px; height: 32px; image-rendering: pixelated; display: block; pointer-events: none; }
+.islot .cnt { position: absolute; bottom: 0; right: 2px; font-size: 14px; font-weight: bold; color: #fff; text-shadow: 2px 2px 0 #3f3f3f; pointer-events: none; }
+#cursorItem { position: fixed; pointer-events: none; transform: translate(-50%, -50%); z-index: 30; }
+#cursorItem img { width: 34px; height: 34px; image-rendering: pixelated; display: block; }
+#cursorItem span { position: absolute; bottom: -4px; right: -6px; font-size: 14px; font-weight: bold; color: #fff; text-shadow: 2px 2px 0 #3f3f3f; }
+#tip { position: fixed; pointer-events: none; z-index: 31; background: #100010; color: #fff; border: 2px solid #2a0a5e; padding: 3px 7px; font-size: 14px; white-space: nowrap; }
 #end h2 { font-size: 44px; }
 #againWait { color: #bbb; }
 

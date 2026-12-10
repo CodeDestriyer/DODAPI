@@ -106,9 +106,6 @@ function setupMenu() {
   $('fatalBtn').onclick = () => location.href = location.pathname;
   $('pause').onclick = () => App.lock();
   $('shopClose').onclick = () => UI.closeShop();
-  $('chestClose').onclick = () => UI.closeChest();
-  $('chestPutAll').onclick = () => Game.chestMoveAll(true);
-  $('chestTakeAll').onclick = () => Game.chestMoveAll(false);
 }
 
 function startGame(name, team) {
@@ -125,8 +122,9 @@ function setupKeys() {
   addEventListener('keydown', (e) => {
     if (!App.started || e.repeat) return;
     const digit = e.code.startsWith('Digit') ? Number(e.code.slice(5)) : 0;
-    if (Game.chestOpen) {
+    if (Game.chestOpen || Game.invOpen) { // окно инвентаря/сундука
       if (e.code === 'Escape' || e.code === 'KeyE') UI.closeChest();
+      if (digit >= 1 && digit <= INV_HOTBAR) UI.hotSwap(digit - 1);
       return;
     }
     if (Game.shopOpen) {
@@ -134,14 +132,15 @@ function setupKeys() {
       if (e.code === 'KeyB' || e.code === 'Escape') UI.closeShop();
       return;
     }
-    if (digit >= 1 && digit <= HOTBAR.length) { Game.slot = digit - 1; UI.hud(); }
+    if (digit >= 1 && digit <= INV_HOTBAR) { Game.slot = digit - 1; UI.hud(); }
+    if (e.code === 'KeyE' && Input.locked) UI.openInv(false);
     if (e.code === 'KeyB' && Input.locked) UI.openShop();
-    if (e.code === 'KeyR' && Input.locked && HOTBAR[Game.slot] === 'gun') Game.reload();
+    if (e.code === 'KeyR' && Input.locked && Game.heldItem() && Game.heldItem().kind === 'gun') Game.reload();
     if (e.code === 'KeyM') UI.feed(Sound.toggleMute() ? 'Звук выключен (M — включить)' : 'Звук включён');
   });
   addEventListener('wheel', (e) => {
     if (!Input.locked) return;
-    Game.slot = (Game.slot + (e.deltaY > 0 ? 1 : HOTBAR.length - 1)) % HOTBAR.length;
+    Game.slot = (Game.slot + (e.deltaY > 0 ? 1 : INV_HOTBAR - 1)) % INV_HOTBAR;
     UI.hud();
   }, { passive: true });
 }

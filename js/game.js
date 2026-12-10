@@ -36,7 +36,9 @@ const Game = {
   pickT: [],
   shopOpen: false,
   chestOpen: false,
-  chest: null,        // что лежит в своём сундуке (хранится только у себя, смерть не трогает)
+  invOpen: false,     // открыт свой инвентарь (E)
+  chest: null,        // ячейки своего сундука (хранятся только у себя, смерть их не трогает)
+  chestAlive: [true, true],
   traders: [],
   time: 0,
 
@@ -66,15 +68,14 @@ const Game = {
     UI.hud();
   },
 
-  newInventory() { return { sword: -1, gun: 0, wool: 0, hard: 0, coin: 0 }; }, // пустые руки
-
   resetRound() {
     buildMap(App.world);
     this.beds = [true, true];
     this.gens = MAP.gens.map((g) => ({ ...g, ...GEN_TYPES[g.type], count: 0, t: 0 }));
     this.pickT = this.gens.map(() => 0);
-    this.inv = this.newInventory();
-    this.chest = this.newInventory();
+    this.inv = Inv.make(INV_SIZE);     // пустые руки
+    this.chest = Inv.make(CHEST_SIZE);
+    this.chestAlive = [true, true];
     this.ammo = GUN.mag; this.reloadT = 0; this.gunCd = 0; this.bloom = 0;
     this.hp = PLAYER.maxHp;
     this.alive = true; this.eliminated = false; this.remoteAlive = true;
@@ -183,7 +184,7 @@ const Game = {
 
   // ---------- Удары, стройка, поломка ----------
   canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.panelOpen(); },
-  panelOpen() { return this.shopOpen || this.chestOpen; },
+  panelOpen() { return this.shopOpen || this.chestOpen || this.invOpen; },
 
   // Как в Майнкрафте:
   //  ЛКМ — удар (соперник/боевик в прицеле) или ломание блока (зажать). Что в руке — неважно, блок тоже.
@@ -272,7 +273,7 @@ const Game = {
 
     // ---------- ПКМ: поставить блок к грани под прицелом ----------
     if (isBlock && block && Input.mouseRight && (Input.mouseRightPressed || this.placeCd <= 0))
-      if (this.placeAt(block.x + block.nx, block.y + block.ny, block.z + block.nz, HOTBAR[this.slot])) this.placeCd = PLACE_REPEAT;
+      if (this.placeAt(block.x + block.nx, block.y + block.ny, block.z + block.nz)) this.placeCd = PLACE_REPEAT;
   },
 
   // ---------- Пистолет ----------
@@ -292,7 +293,7 @@ const Game = {
 
   // R или пустой магазин
   reload() {
-    if (!this.inv.gun || this.reloadT > 0 || this.ammo >= GUN.mag || !this.alive) return;
+    if (!Inv.count(this.inv, 'gun') || this.reloadT > 0 || this.ammo >= GUN.mag || !this.alive) return;
     this.reloadT = GUN.reload;
     Sound.play('reload');
     UI.hud();
@@ -377,20 +378,41 @@ const Game = {
       return true;
     }
     if (hit && App.world.get(hit.x, hit.y, hit.z) === B.CHEST) {
-      const own = MAP.chests[this.myTeam];
-      if (own.x === hit.x && own.y === hit.y && own.z === hit.z) UI.openChest();
+      if (this.chestTeam(hit.x, hit.y, hit.z) === this.myTeam) UI.openChest();
       else Sound.play('deny');
       return true;
     }
     return false;
   },
 
+  // Что в руке: предмет из выбранной ячейки хотбара. Монетки в руке — как пустая рука (кулак)
   heldItem() {
-    const item = HOTBAR[this.slot];
-    if (item === 'sword') return this.inv.sword >= 0 ? { kind: 'sword', tier: this.inv.sword } : null;
-    if (this.inv[item] <= 0) return null;
-    if (item === 'gun') return { kind: 'gun' };
-    return { kind: 'block', type: this.blockOf(item) };
+    const s = this.inv[this.slot], it = s && ITEMS[s.id];
+    if (!it) return null;
+    if (it.sword !== undefined) return { kind: 'sword', tier: it.sword };
+    if (it.gun) return { kind: 'gun' };
+    if (it.block) return { kind: 'block', type: this.blockOf(s.id) };
+    return null;
+  },
+
+  // Потратить одну штуку из ячейки в руке (поставили блок)
+  useHeld() {
+    const s = this.inv[this.slot];
+    if (s && --s.n <= 0) this.inv[this.slot] = null;
+  },
+
+  // Получить предметы (монетки с генератора, добычу). Не влезло — пропадает, об этом пишем
+  give(id, n) {
+    const left = Inv.add(this.inv, id, n);
+    if (left > 0) UI.feed(`Инвентарь полон — ${ITEMS[id].name.toLowerCase()} ×${left} пропало`);
+    UI.hud();
+  },
+
+  // Лучший меч в инвентаре (-1 — нет)
+  bestSword() {
+    let b = -1;
+    for (const s of this.inv) if (s && ITEMS[s.id].sword !== undefined) b = Math.max(b, ITEMS[s.id].sword);
+    return b;
   },
 
   blockOf(item) {
@@ -406,17 +428,22 @@ const Game = {
     return !!BLOCKS[App.world.get(x, y, z)].time; // ломается всё, у чего есть время поломки (не ломается только коренная порода)
   },
 
-  // Чей сундук стоит в клетке? 0 / 1 или -1
-  chestTeam(x, y, z) { return MAP.chests.findIndex((c) => c.x === x && c.y === y && c.z === z); },
+  // Чей сундук стоит в клетке? 0 / 1 или -1 (сундук длинный — две клетки)
+  chestTeam(x, y, z) { return MAP.chests.findIndex((c) => c.cells.some(([cx, cy, cz]) => cx === x && cy === y && cz === z)); },
 
   // Сундук сломали: вещи достаются тому, кто сломал (как будто выпали, и он подобрал).
   // Содержимое знает только хозяин, поэтому чужой сундук «вытряхивает» хозяин — по сообщению 'block'.
+  // Сломали одну клетку — вторая половина сундука рассыпается сама (у обоих игроков).
   chestBroken(team, byMe) {
+    if (team < 0 || !this.chestAlive[team]) return;
+    this.chestAlive[team] = false;
+    for (const [x, y, z] of MAP.chests[team].cells)
+      if (App.world.get(x, y, z) === B.CHEST) { this.spawnDebris(x, y, z, B.CHEST); App.world.set(x, y, z, B.AIR); }
     if (team !== this.myTeam) return; // чужой — его хозяин сам пришлёт 'loot'
     UI.closeChest();
-    const items = this.chest;
-    this.chest = this.newInventory();
-    if (byMe) { for (const it of CHEST_ITEMS) this.inv[it.id] += items[it.id]; UI.feed('Ты сломал свой сундук — вещи у тебя'); UI.hud(); }
+    const items = Inv.list(this.chest);
+    this.chest = Inv.make(CHEST_SIZE);
+    if (byMe) { for (const it of items) this.give(it.id, it.n); UI.feed('Ты сломал свой сундук — вещи у тебя'); }
     else { Net.send({ t: 'loot', items }); UI.feed('Соперник сломал твой сундук и забрал всё!'); }
   },
 
@@ -508,12 +535,13 @@ const Game = {
     return true;
   },
 
-  // Поставить блок из ячейки item ('wool' / 'hard'). true — поставили
-  placeAt(x, y, z, item) {
-    if (!(this.inv[item] > 0) || !this.canPlaceAt(x, y, z)) return false;
-    const type = this.blockOf(item);
+  // Поставить блок из ячейки в руке. true — поставили
+  placeAt(x, y, z) {
+    const s = this.inv[this.slot];
+    if (!s || !ITEMS[s.id].block || !this.canPlaceAt(x, y, z)) return false;
+    const type = this.blockOf(s.id);
     App.world.set(x, y, z, type);
-    this.inv[item]--;
+    this.useHeld();
     App.player.hand.swing();
     Sound.block('place', type, { x, y, z });
     Net.send({ t: 'block', x, y, z, b: type });
@@ -521,10 +549,10 @@ const Game = {
     return true;
   },
 
-  // Сила нашего удара: меч или кулак, в падении — критический (×1.5)
+  // Сила нашего удара: меч в руке или кулак (как в Майнкрафте — важно, что держишь), в падении — критический (×1.5)
   hitDamage() {
-    const P = App.player;
-    const dmg = this.inv.sword >= 0 ? SWORDS[this.inv.sword].dmg : PLAYER.fistDmg;
+    const P = App.player, held = this.heldItem();
+    const dmg = held && held.kind === 'sword' ? SWORDS[held.tier].dmg : PLAYER.fistDmg;
     const crit = !P.onGround && P.vel.y < -1;
     return { dmg: crit ? Math.round(dmg * 1.5) : dmg, crit };
   },
@@ -573,7 +601,7 @@ const Game = {
 
   // Боевик убит (team — кто убил). Награда — монетки
   mobKilled(team, coin) {
-    if (team === this.myTeam) { this.inv.coin += coin; Sound.play('coin'); UI.feed(`Боевик убит +${coin} 🪙`); UI.hud(); }
+    if (team === this.myTeam) { this.give('coin', coin); Sound.play('coin'); UI.feed(`Боевик убит +${coin} 🪙`); UI.hud(); }
     else UI.feed(`${this.remoteName} убил боевика`);
   },
 
@@ -594,14 +622,14 @@ const Game = {
   die(byEnemy, how) {
     if (!this.alive) return;
     this.alive = false;
-    const loot = { coin: this.inv.coin };
+    UI.closeShop();
+    UI.closeChest(); // то, что держали мышкой в окне, вернётся в инвентарь — и пропадёт вместе с ним
+    const loot = { coin: Inv.count(this.inv, 'coin') };
     const final = !this.beds[this.myTeam];
-    this.inv = this.newInventory(); // всё пропадает (меч и пистолет тоже)
+    this.inv = Inv.make(INV_SIZE); // всё пропадает (меч и пистолет тоже); сундук на базе — цел
     this.ammo = GUN.mag; this.reloadT = 0; App.player.hand.reloadK = 0; App.player.aiming = false;
     this.hp = PLAYER.maxHp;
     this.breaking = null;
-    UI.closeShop();
-    UI.closeChest();
     Net.send({ t: 'dead', final, byEnemy, loot: byEnemy ? loot : null, how });
     // камера — над своей базой
     const s = MAP.spawns[this.myTeam];
@@ -646,14 +674,20 @@ const Game = {
       if (g.count <= 0) return;
       const dx = p.x - (g.x + 0.5), dz = p.z - (g.z + 0.5);
       if (Math.hypot(dx, dz) > PICKUP_RADIUS || Math.abs(p.y - g.y) > 1.5) return;
+      const room = Inv.room(this.inv, g.res); // берём столько, сколько влезет
+      if (room <= 0) {
+        if (this.time - (this.fullT || -99) > 3) { this.fullT = this.time; UI.feed('Инвентарь полон — положи лишнее в сундук'); }
+        return;
+      }
       if (Net.isHost) {
-        this.inv[g.res] += g.count;
-        g.count = 0; this.gensChanged = true;
+        const n = Math.min(g.count, room);
+        Inv.add(this.inv, g.res, n);
+        g.count -= n; this.gensChanged = true;
         Sound.play('coin');
         UI.hud();
       } else if (this.time - this.pickT[i] > 0.5) {
         this.pickT[i] = this.time;
-        Net.send({ t: 'pick', g: i });
+        Net.send({ t: 'pick', g: i, room });
       }
     });
   },
@@ -687,34 +721,32 @@ const Game = {
     const s = MAP.shops[this.myTeam], p = App.player.pos;
     return Math.hypot(p.x - s.x, p.z - s.z) < SHOP_RADIUS && Math.abs(p.y - s.y) < 2;
   },
-  nearChest() {
-    const s = MAP.chests[this.myTeam], p = App.player.pos;
-    return Math.hypot(p.x - (s.x + 0.5), p.z - (s.z + 0.5)) < SHOP_RADIUS && Math.abs(p.y - s.y) < 2;
-  },
-
-  // ---------- Сундук: переложить всё одного вида туда или обратно ----------
-  chestMove(id, toChest) {
-    const from = toChest ? this.inv : this.chest, to = toChest ? this.chest : this.inv;
-    if (!from[id]) return;
-    to[id] += from[id];
-    from[id] = 0;
-    UI.renderChest();
-    UI.hud();
-  },
-  chestMoveAll(toChest) { for (const it of CHEST_ITEMS) this.chestMove(it.id, toChest); },
 
   buy(i) {
     const item = SHOP[i];
     if (!item || !this.alive) return;
     const tr = this.traders[this.myTeam];
     const no = (msg, line) => { UI.shopMsg(msg); tr.react(line); UI.shopResult(i, false); Sound.play('deny'); };
-    if (item.sword !== undefined && this.inv.sword >= item.sword) return no('У тебя уже меч не хуже', 'sword');
-    if (item.gun && this.inv.gun) return no('Пистолет у тебя уже есть', 'have');
-    for (const r in item.cost) if (this.inv[r] < item.cost[r]) return no(`Не хватает ${item.cost[r] - this.inv[r]} монеток`, 'poor');
-    for (const r in item.cost) this.inv[r] -= item.cost[r];
-    if (item.give) for (const r in item.give) this.inv[r] += item.give[r];
-    if (item.sword !== undefined) { this.inv.sword = item.sword; this.slot = 0; }
-    if (item.gun) { this.inv.gun = 1; this.ammo = GUN.mag; this.slot = 1; }
+    if (item.sword !== undefined && this.bestSword() >= item.sword) return no('У тебя уже меч не хуже', 'sword');
+    if (item.gun && Inv.count(this.inv, 'gun')) return no('Пистолет у тебя уже есть', 'have');
+    const price = item.cost.coin, coins = Inv.count(this.inv, 'coin');
+    if (coins < price) return no(`Не хватает ${price - coins} монеток`, 'poor');
+    // покупаем «на черновике»: если товар не влезет — ничего не меняем
+    const tmp = Inv.clone(this.inv);
+    Inv.take(tmp, 'coin', price);
+    let id, n = 1, at = -1;
+    if (item.sword !== undefined) {
+      id = 'sword' + item.sword;
+      at = tmp.findIndex((s) => s && ITEMS[s.id].sword !== undefined); // меч похуже меняем на новый в той же ячейке
+      tmp.forEach((s, k) => { if (s && ITEMS[s.id].sword !== undefined) tmp[k] = null; });
+    } else if (item.gun) id = 'gun';
+    else { id = Object.keys(item.give)[0]; n = item.give[id]; }
+    if (at >= 0) tmp[at] = { id, n };
+    else if (Inv.add(tmp, id, n) > 0) return no('Нет места в инвентаре', 'full');
+    this.inv = tmp;
+    if (item.gun) this.ammo = GUN.mag;
+    // новый меч/пистолет попал в хотбар — сразу берём в руку
+    if (item.sword !== undefined || item.gun) { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
     UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
     tr.react('buy');
     Sound.play('coin');
@@ -790,7 +822,7 @@ const Game = {
       case 'dead':
         this.remoteAlive = false;
         if (this.remote) this.remote.setVisible(false);
-        if (m.loot && m.loot.coin) this.inv.coin += m.loot.coin;
+        if (m.loot && m.loot.coin) this.give('coin', m.loot.coin);
         UI.feed(m.byEnemy
           ? `${this.remoteName} ${m.how === 'убит' ? 'сражён' : 'сброшен в пустоту'} тобой!` + (m.loot && m.loot.coin ? ` +${m.loot.coin} 🪙` : '')
           : `${this.remoteName}: ${m.how}`);
@@ -807,20 +839,21 @@ const Game = {
       case 'pick': { // гость подобрал ресурсы (видит только хост)
         const g = this.gens[m.g];
         if (!g || g.count <= 0) return;
-        Net.send({ t: 'got', res: g.res, n: g.count });
-        g.count = 0; this.gensChanged = true; this.gensSendT = 0;
+        const n = Math.min(g.count, m.room !== undefined ? m.room : g.count); // гостю — сколько у него влезет
+        if (n <= 0) return;
+        Net.send({ t: 'got', res: g.res, n });
+        g.count -= n; this.gensChanged = true; this.gensSendT = 0;
         break;
       }
       case 'got':
-        this.inv[m.res] += m.n;
+        this.give(m.res, m.n);
         Sound.play('coin');
-        UI.hud();
         break;
       case 'win':
         this.endMatch(m.team);
         break;
       case 'loot': // мы сломали сундук соперника — его хозяин прислал содержимое
-        for (const it of CHEST_ITEMS) this.inv[it.id] += m.items[it.id] || 0;
+        for (const it of m.items) if (ITEMS[it.id]) this.give(it.id, it.n);
         Sound.play('coin');
         UI.feed('Ты вытряхнул сундук соперника!');
         UI.hud();

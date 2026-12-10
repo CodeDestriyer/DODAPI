@@ -9,20 +9,36 @@ const UI = {
   icons: {},
 
   init() {
-    // иконки блоков берём прямо из атласа текстур
-    this.icons = {
-      wool: () => tileDataURL(App.atlas.canvas, Game.myTeam === 0 ? 'wool_r' : 'wool_b'),
-      hard: () => tileDataURL(App.atlas.canvas, 'hard'),
-    };
     const bar = $('hotbar');
     bar.innerHTML = '';
-    HOTBAR.forEach((item, i) => {
+    for (let i = 0; i < INV_HOTBAR; i++) {
       const d = document.createElement('div');
       d.className = 'slot';
       d.innerHTML = `<span class="key">${i + 1}</span><span class="ico"></span><span class="cnt"></span>`;
       d.onclick = () => { Game.slot = i; this.hud(); };
       bar.appendChild(d);
-    });
+    }
+    this.initInvWindow();
+  },
+
+  // Картинка предмета: блоки — кубиком, остальное — пиксельной иконкой
+  itemIcon(id) {
+    const it = ITEMS[id];
+    if (id === 'coin') return itemIconURL('coin', 0);
+    if (it.gun) return itemIconURL('gun', 0);
+    if (it.sword !== undefined) return itemIconURL('sword', it.sword);
+    const tile = id === 'wool' ? (Game.myTeam === 1 ? 'wool_b' : 'wool_r') : id;
+    return blockIconURL(tile, tile);
+  },
+
+  // Нарисовать ячейку: картинка + количество (если больше одного; у пистолета — патроны)
+  drawSlot(el, s) {
+    const key = s ? s.id + ':' + s.n + (s.id === 'gun' ? ':' + Game.ammo : '') + ':' + Game.myTeam : '';
+    if (el.dataset.k === key) return; // не изменилось — не трогаем (чтобы не мигало)
+    el.dataset.k = key;
+    const cnt = !s ? '' : s.id === 'gun' ? Game.ammo : s.n > 1 ? s.n : '';
+    el.querySelector('.ico').innerHTML = s ? `<img src="${this.itemIcon(s.id)}">` : '';
+    el.querySelector('.cnt').textContent = cnt;
   },
 
   // Обновить нижнюю панель и кровати
@@ -34,29 +50,22 @@ const UI = {
     let h = '';
     for (let i = 0; i < PLAYER.maxHp / 2; i++) h += hp >= (i + 1) * 2 ? '<i class="full">♥</i>' : hp === i * 2 + 1 ? '<i class="half">♥</i>' : '<i>♥</i>';
     $('hearts').innerHTML = h;
-    $('res').innerHTML = `<img class="coin" src="${itemIconURL('coin', 0)}"> ${inv.coin}`;
+    $('res').innerHTML = `<img class="coin" src="${itemIconURL('coin', 0)}"> ${Inv.count(inv, 'coin')}`;
     this.updateShop(); // монетки могли прийти, пока лавка открыта
 
     const slots = $('hotbar').children;
-    HOTBAR.forEach((item, i) => {
-      const s = slots[i];
-      s.classList.toggle('sel', i === Game.slot);
-      const ico = s.querySelector('.ico'), cnt = s.querySelector('.cnt');
-      if (item === 'sword') { ico.innerHTML = inv.sword >= 0 ? `<img src="${itemIconURL('sword', inv.sword)}">` : ''; ico.title = inv.sword >= 0 ? SWORDS[inv.sword].name : 'Пустая рука'; cnt.textContent = ''; }
-      else if (item === 'gun') { ico.innerHTML = inv.gun ? `<img src="${itemIconURL('gun', 0)}">` : ''; ico.title = GUN.name; cnt.textContent = inv.gun ? Game.ammo : ''; }
-      else {
-        const src = this.icons[item]();
-        ico.innerHTML = inv[item] ? `<img src="${src}">` : '';
-        cnt.textContent = inv[item] || '';
-      }
-    });
+    for (let i = 0; i < INV_HOTBAR; i++) {
+      slots[i].classList.toggle('sel', i === Game.slot);
+      this.drawSlot(slots[i], inv[i]);
+    }
+    if (Game.chestOpen || Game.invOpen) this.renderInv(); // окно открыто — тоже обновить
 
     const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${Game.beds[t] ? '🛏️ цела' : '❌ сломана'}</span>`;
     $('beds').innerHTML = bed(0) + bed(1);
     this.itemName();
     // патроны — только когда пистолет в руке
     const a = $('ammo');
-    const showAmmo = HOTBAR[Game.slot] === 'gun' && inv.gun;
+    const showAmmo = !!inv[Game.slot] && inv[Game.slot].id === 'gun';
     a.hidden = !showAmmo;
     if (showAmmo) {
       a.classList.toggle('low', Game.ammo <= 3);
@@ -73,10 +82,8 @@ const UI = {
 
   // Название предмета над хотбаром — мелькает на секунду, когда берёшь другой предмет
   itemName() {
-    const inv = Game.inv, it = HOTBAR[Game.slot];
-    const name = it === 'sword' ? (inv.sword >= 0 ? SWORDS[inv.sword].name : '')
-      : it === 'gun' ? (inv.gun ? GUN.name : '')
-      : inv[it] ? BLOCKS[Game.blockOf(it)].name : '';
+    const cur = Game.inv[Game.slot];
+    const name = cur ? ITEMS[cur.id].name : '';
     if (name === this.shownName) return;
     this.shownName = name;
     const s = $('sword');
@@ -166,12 +173,12 @@ const UI = {
   // Что по карману, что уже есть — перекрашиваем плитки
   updateShop() {
     if (!Game.shopOpen) return;
-    const inv = Game.inv, coinImg = `<img src="${itemIconURL('coin', 0)}">`;
-    $('shopCoins').innerHTML = `${coinImg} ${inv.coin}`;
+    const inv = Game.inv, coins = Inv.count(inv, 'coin'), coinImg = `<img src="${itemIconURL('coin', 0)}">`;
+    $('shopCoins').innerHTML = `${coinImg} ${coins}`;
     [...$('shopList').children].forEach((b, i) => {
       const it = SHOP[i];
-      const owned = (it.sword !== undefined && inv.sword >= it.sword) || (it.gun && inv.gun > 0);
-      const poor = !owned && Object.keys(it.cost).some((r) => inv[r] < it.cost[r]);
+      const owned = (it.sword !== undefined && Game.bestSword() >= it.sword) || (it.gun && Inv.count(inv, 'gun') > 0);
+      const poor = !owned && coins < it.cost.coin;
       b.classList.toggle('owned', owned);
       b.classList.toggle('poor', poor);
       b.querySelector('.tprice').innerHTML = owned ? '✔ есть' : `${coinImg} ${it.cost.coin} <i class="lock">🔒</i>`;
@@ -195,31 +202,145 @@ const UI = {
     this.updateShop();
   },
 
-  // ---------- Сундук-хранилище ----------
-  openChest() {
-    if (!Game.alive) return;
-    Game.chestOpen = true;
+  // ---------- Окно инвентаря и сундука (как в Майнкрафте) ----------
+  // Сверху — сундук (если открыт сундук), ниже — рюкзак и хотбар. Мышка:
+  //   ЛКМ — взять стопку / положить / сложить в одну / поменять местами;
+  //   ПКМ — взять половину / положить одну штуку;
+  //   Shift + ЛКМ — перекинуть стопку в другую часть (сундук ⇄ инвентарь, или рюкзак ⇄ хотбар);
+  //   цифра 1–9 над ячейкой — поменять её с ячейкой хотбара. E или Esc — закрыть.
+  cursor: null,  // стопка, которую держим мышкой
+  hover: null,   // над какой ячейкой мышка: { box: 'inv' | 'chest', i }
+
+  initInvWindow() {
+    const grid = (id, box, from, to) => {
+      const g = $(id);
+      g.innerHTML = '';
+      for (let i = from; i < to; i++) {
+        const d = document.createElement('div');
+        d.className = 'islot';
+        d.innerHTML = '<span class="ico"></span><span class="cnt"></span>';
+        d.dataset.box = box; d.dataset.i = i;
+        d.onmousedown = (e) => { e.preventDefault(); this.slotClick(box, i, e); };
+        d.onmouseenter = () => { this.hover = { box, i }; this.showTip(); };
+        d.onmouseleave = () => { this.hover = null; this.showTip(); };
+        g.appendChild(d);
+      }
+    };
+    grid('chestGrid', 'chest', 0, CHEST_SIZE);
+    grid('packGrid', 'inv', INV_HOTBAR, INV_SIZE);
+    grid('hotGrid', 'inv', 0, INV_HOTBAR);
+    const win = $('chest');
+    win.oncontextmenu = (e) => e.preventDefault();
+    win.onmousemove = (e) => {
+      const c = $('cursorItem');
+      c.style.left = e.clientX + 'px'; c.style.top = e.clientY + 'px';
+      const t = $('tip');
+      t.style.left = e.clientX + 14 + 'px'; t.style.top = e.clientY - 30 + 'px';
+    };
+    // клик мимо окна — закрыть (стопка с мышки вернётся в инвентарь)
+    win.onmousedown = (e) => { if (e.target === win) this.closeChest(); };
+  },
+
+  openChest() { this.openInv(true); },
+  openInv(withChest) {
+    if (!Game.alive || Game.panelOpen()) return;
+    Game.chestOpen = withChest;
+    Game.invOpen = !withChest;
+    $('chestPart').hidden = !withChest;
+    this.cursor = null;
     $('chest').hidden = false;
-    this.renderChest();
+    this.renderInv();
     document.exitPointerLock();
+    Sound.play(withChest ? 'chest' : 'swing');
   },
+  // Закрыть окно (и сундук, и свой инвентарь)
   closeChest() {
-    if (!Game.chestOpen) return;
-    Game.chestOpen = false;
+    if (!Game.chestOpen && !Game.invOpen) return;
+    this.dropCursor();
+    Game.chestOpen = Game.invOpen = false;
     $('chest').hidden = true;
+    this.hover = null; this.showTip();
     App.lock();
+    this.hud();
   },
-  // Таблица: слева — что у тебя, справа — что в сундуке. Клик переносит всё этого вида.
-  renderChest() {
-    const icon = (id) => id === 'coin' ? `<img src="${itemIconURL('coin', 0)}">`
-      : `<img src="${tileDataURL(App.atlas.canvas, id === 'wool' ? (Game.myTeam === 0 ? 'wool_r' : 'wool_b') : id)}">`;
-    $('chestList').innerHTML = CHEST_ITEMS.map((it) => `
-      <div class="crow">
-        <button data-id="${it.id}" data-to="1" ${Game.inv[it.id] ? '' : 'disabled'}>${Game.inv[it.id]} →</button>
-        <span class="cname">${icon(it.id)} ${it.name}</span>
-        <button data-id="${it.id}" data-to="0" ${Game.chest[it.id] ? '' : 'disabled'}>← ${Game.chest[it.id]}</button>
-      </div>`).join('');
-    $('chestList').querySelectorAll('button').forEach((b) => b.onclick = () => Game.chestMove(b.dataset.id, b.dataset.to === '1'));
+
+  // Стопку с мышки — обратно: в инвентарь, а не влезет — в сундук
+  dropCursor() {
+    const c = this.cursor;
+    this.cursor = null;
+    if (!c) return;
+    let left = Inv.add(Game.inv, c.id, c.n);
+    if (left && Game.chestOpen) left = Inv.add(Game.chest, c.id, left);
+  },
+
+  boxOf(box) { return box === 'chest' ? Game.chest : Game.inv; },
+
+  slotClick(box, i, e) {
+    const arr = this.boxOf(box), s = arr[i], c = this.cursor;
+    if (e.button === 0 && e.shiftKey) { if (s && !c) this.quickMove(box, i); }
+    else if (e.button === 0) {
+      if (!c) { this.cursor = s; arr[i] = null; }                            // взять стопку
+      else if (!s) { arr[i] = c; this.cursor = null; }                       // положить
+      else if (s.id === c.id) {                                              // сложить в одну
+        const k = Math.min(c.n, Inv.max(s.id) - s.n);
+        s.n += k; c.n -= k;
+        if (!c.n) this.cursor = null;
+      } else { arr[i] = c; this.cursor = s; }                                // поменять местами
+    } else if (e.button === 2) {
+      if (!c) {                                                              // взять половину
+        if (s) { const k = Math.ceil(s.n / 2); this.cursor = { id: s.id, n: k }; s.n -= k; if (!s.n) arr[i] = null; }
+      } else if (!s || (s.id === c.id && s.n < Inv.max(s.id))) {             // положить одну
+        if (s) s.n++; else arr[i] = { id: c.id, n: 1 };
+        if (!--c.n) this.cursor = null;
+      } else if (s.id !== c.id) { arr[i] = c; this.cursor = s; }
+    } else return;
+    Sound.play('click');
+    this.hud();
+  },
+
+  // Shift + клик: стопку — в другую часть окна
+  quickMove(box, i) {
+    const arr = this.boxOf(box), s = arr[i];
+    let left;
+    if (box === 'chest') left = Inv.add(Game.inv, s.id, s.n);
+    else if (Game.chestOpen) left = Inv.add(Game.chest, s.id, s.n);
+    else { // открыт только инвентарь: хотбар ⇄ рюкзак
+      const [a, b] = i < INV_HOTBAR ? [INV_HOTBAR, INV_SIZE] : [0, INV_HOTBAR];
+      const part = Game.inv.slice(a, b);
+      left = Inv.add(part, s.id, s.n);
+      part.forEach((p, k) => (Game.inv[a + k] = p));
+    }
+    if (left) s.n = left; else arr[i] = null;
+  },
+
+  // Цифра над ячейкой — поменять её с ячейкой хотбара h
+  hotSwap(h) {
+    const hv = this.hover;
+    if (!hv || this.cursor || h >= INV_HOTBAR) return;
+    const arr = this.boxOf(hv.box);
+    if (arr === Game.inv && hv.i === h) return;
+    const t = arr[hv.i]; arr[hv.i] = Game.inv[h]; Game.inv[h] = t;
+    Sound.play('click');
+    this.hud();
+  },
+
+  renderInv() {
+    if (!Game.chestOpen && !Game.invOpen) return;
+    for (const el of document.querySelectorAll('#chest .islot')) {
+      this.drawSlot(el, this.boxOf(el.dataset.box)[+el.dataset.i]);
+      el.classList.toggle('sel', el.dataset.box === 'inv' && +el.dataset.i === Game.slot);
+    }
+    const c = $('cursorItem'), cur = this.cursor;
+    c.hidden = !cur;
+    if (cur) c.innerHTML = `<img src="${this.itemIcon(cur.id)}"><span>${cur.n > 1 ? cur.n : ''}</span>`;
+    this.showTip();
+  },
+
+  // Подсказка с названием предмета под мышкой
+  showTip() {
+    const t = $('tip'), hv = this.hover, s = hv && !this.cursor && this.boxOf(hv.box)[hv.i];
+    t.hidden = !s;
+    if (s) t.textContent = ITEMS[s.id].name + (s.n > 1 ? ' ×' + s.n : '');
   },
 
   // ---------- Конец матча ----------

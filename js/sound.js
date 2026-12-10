@@ -149,6 +149,15 @@ const Sound = {
         this.tone(1320, 0.08, 0.25 * k, 'square');
         this.tone(1980, 0.12, 0.2 * k, 'square', 0, 0.06);
         break;
+      case 'click': // переложил предмет в инвентаре
+        this.noise(0.025, 'bandpass', 3000, 2, 0.25 * k);
+        break;
+      case 'chest': // открыл армейский сундук: металлические защёлки и крышка
+        this.noise(0.03, 'highpass', 3500, 2, 0.5 * k);
+        this.noise(0.03, 'highpass', 3500, 2, 0.5 * k, 0.07);
+        this.noise(0.18, 'lowpass', 600, 1, 0.5 * k, 0.12);
+        this.tone(180, 0.15, 0.25 * k, 'square', 120, 0.12);
+        break;
       case 'deny':  // не хватает / нельзя
         this.tone(180, 0.15, 0.3 * k, 'square', 140);
         break;
