@@ -177,11 +177,14 @@ const UI = {
     $('shopCoins').innerHTML = `${coinImg} ${coins}`;
     [...$('shopList').children].forEach((b, i) => {
       const it = SHOP[i];
-      const owned = (it.sword !== undefined && Game.bestSword() >= it.sword) || (it.gun && Inv.count(inv, 'gun') > 0);
-      const poor = !owned && coins < it.cost.coin;
-      b.classList.toggle('owned', owned);
-      b.classList.toggle('poor', poor);
-      b.querySelector('.tprice').innerHTML = owned ? '✔ есть' : `${coinImg} ${it.cost.coin} <i class="lock">🔒</i>`;
+      // нельзя купить (уже есть / не хватает монеток / нет места) — плитка серая
+      const why = Game.planBuy(i).why;
+      b.classList.toggle('owned', why === 'owned');
+      b.classList.toggle('cant', !!why && why !== 'owned');
+      b.querySelector('.tprice').innerHTML =
+        why === 'owned' ? '✔ есть' :
+        why === 'full' ? 'нет места' :
+        `${coinImg} ${it.cost.coin} <i class="lock">🔒</i>`;
     });
   },
 

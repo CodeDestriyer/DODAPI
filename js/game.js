@@ -721,16 +721,15 @@ const Game = {
     return Math.hypot(p.x - s.x, p.z - s.z) < SHOP_RADIUS && Math.abs(p.y - s.y) < 2;
   },
 
-  buy(i) {
+  // Можно ли купить товар i? Покупаем «на черновике»: возвращает либо причину отказа
+  // { why: 'owned' | 'poor' | 'full', msg, line }, либо { inv, id } — каким станет инвентарь.
+  // Одна проверка и для покупки, и для цвета плиток в лавке — чтобы они не расходились.
+  planBuy(i) {
     const item = SHOP[i];
-    if (!item || !this.alive) return;
-    const tr = this.traders[this.myTeam];
-    const no = (msg, line) => { UI.shopMsg(msg); tr.react(line); UI.shopResult(i, false); Sound.play('deny'); };
-    if (item.sword !== undefined && this.bestSword() >= item.sword) return no('У тебя уже меч не хуже', 'sword');
-    if (item.gun && Inv.count(this.inv, 'gun')) return no('Пистолет у тебя уже есть', 'have');
+    if (item.sword !== undefined && this.bestSword() >= item.sword) return { why: 'owned', msg: 'У тебя уже меч не хуже', line: 'sword' };
+    if (item.gun && Inv.count(this.inv, 'gun')) return { why: 'owned', msg: 'Пистолет у тебя уже есть', line: 'have' };
     const price = item.cost.coin, coins = Inv.count(this.inv, 'coin');
-    if (coins < price) return no(`Не хватает ${price - coins} монеток`, 'poor');
-    // покупаем «на черновике»: если товар не влезет — ничего не меняем
+    if (coins < price) return { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' };
     const tmp = Inv.clone(this.inv);
     Inv.take(tmp, 'coin', price);
     let id, n = 1, at = -1;
@@ -741,7 +740,17 @@ const Game = {
     } else if (item.gun) id = 'gun';
     else { id = Object.keys(item.give)[0]; n = item.give[id]; }
     if (at >= 0) tmp[at] = { id, n };
-    else if (Inv.add(tmp, id, n) > 0) return no('Нет места в инвентаре', 'full');
+    else if (Inv.add(tmp, id, n) > 0) return { why: 'full', msg: 'Нет места в инвентаре', line: 'full' };
+    return { inv: tmp, id };
+  },
+
+  buy(i) {
+    const item = SHOP[i];
+    if (!item || !this.alive) return;
+    const tr = this.traders[this.myTeam];
+    const plan = this.planBuy(i);
+    if (plan.why) { UI.shopMsg(plan.msg); tr.react(plan.line); UI.shopResult(i, false); Sound.play('deny'); return; }
+    const tmp = plan.inv, id = plan.id;
     this.inv = tmp;
     if (item.gun) this.ammo = GUN.mag;
     // новый меч/пистолет попал в хотбар — сразу берём в руку

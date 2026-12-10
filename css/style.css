@@ -106,12 +106,11 @@ details p { margin: 6px 0; }
   background: #1b1d26; font-size: 20px; font-weight: bold; color: #ffe27a; text-shadow: 1px 1px 0 #000; }
 .tile .tprice img { width: 22px; height: 22px; image-rendering: pixelated; }
 .tile .lock { display: none; font-style: normal; font-size: 16px; }
-/* не хватает монеток — плитка красноватая, цена красная, замочек */
-.tile.poor { background: #5e3434; box-shadow: inset 0 -3px 0 #432424, inset 0 3px 0 #7d4a4a; border-color: #1e0e0e; }
-.tile.poor:hover { background: #6e3c3c; }
-.tile.poor .tprice { color: #ff7a6a; }
-.tile.poor .lock { display: inline; }
-/* меч уже есть (или лучше) — серая плитка с галочкой */
+/* нельзя купить (не хватает монеток / нет места) — серая, как купленное, но с ценой и замком */
+.tile.cant { background: #3a3d48; box-shadow: none; border-color: #111; filter: grayscale(1); }
+.tile.cant:hover { background: #42454f; transform: none; }
+.tile.cant .tprice { color: #9a9ca4; }
+.tile.cant .lock { display: inline; }
 .tile.owned { background: #3a3d48; box-shadow: none; border-color: #111; filter: grayscale(0.7); }
 .tile.owned .tprice { color: #9fe39a; font-size: 16px; }
 /* вспышка после клика: зелёная — куплено, красная с тряской — нельзя */
