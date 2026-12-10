@@ -40,7 +40,6 @@ class World {
     this.scene = scene;
     this.atlas = atlas;
     this.data = new Uint8Array(WORLD.X * WORLD.Y * WORLD.Z);
-    this.placed = new Uint8Array(WORLD.X * WORLD.Y * WORLD.Z); // 1 = блок поставил игрок (его можно сломать)
     this.material = new THREE.MeshBasicMaterial({ map: atlas.texture, vertexColors: true });
     this.meshes = {};           // ключ "cx,cy,cz" → THREE.Mesh
     this.dirty = new Set();     // какие куски надо перерисовать
@@ -51,17 +50,14 @@ class World {
   inside(x, y, z) { return x >= 0 && y >= 0 && z >= 0 && x < WORLD.X && y < WORLD.Y && z < WORLD.Z; }
   idx(x, y, z) { return x + WORLD.X * (z + WORLD.Z * y); }
   get(x, y, z) { return this.inside(x, y, z) ? this.data[this.idx(x, y, z)] : B.AIR; }
-  isPlaced(x, y, z) { return this.inside(x, y, z) && this.placed[this.idx(x, y, z)] === 1; }
   solid(x, y, z) { return this.get(x, y, z) !== B.AIR; }
   // Полный ли это кубик? (кровать и лавка ниже — они не закрывают соседей и не дают тени)
   full(x, y, z) { const t = this.get(x, y, z); return t !== B.AIR && blockHeight(t) === 1; }
 
-  // Поставить блок. placed=true — его поставил игрок.
-  set(x, y, z, type, placed = false) {
+  // Поставить блок
+  set(x, y, z, type) {
     if (!this.inside(x, y, z)) return;
-    const i = this.idx(x, y, z);
-    this.data[i] = type;
-    this.placed[i] = placed && type !== B.AIR ? 1 : 0;
+    this.data[this.idx(x, y, z)] = type;
     this.markDirty(x, y, z);
   }
 
@@ -81,7 +77,6 @@ class World {
   // Очистить весь мир
   clear() {
     this.data.fill(0);
-    this.placed.fill(0);
     for (let cy = 0; cy < Math.ceil(WORLD.Y / CHUNK); cy++)
       for (let cz = 0; cz < Math.ceil(WORLD.Z / CHUNK); cz++)
         for (let cx = 0; cx < Math.ceil(WORLD.X / CHUNK); cx++) this.dirty.add(`${cx},${cy},${cz}`);

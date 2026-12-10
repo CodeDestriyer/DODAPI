@@ -31,6 +31,7 @@ const TILE_PAINTERS = {
   grass_side: (p) => { p.noise([134, 96, 67], 0.2); p.noiseRect(0, 0, 16, 4, [86, 168, 62], 0.18); p.drips([86, 168, 62], 4); },
   dirt:       (p) => p.noise([134, 96, 67], 0.22),
   stone:      (p) => { p.noise([122, 122, 126], 0.16); p.blobs([98, 98, 102], 7); },
+  bedrock:    (p) => { p.noise([70, 70, 74], 0.3); p.blobs([32, 32, 34], 14); p.blobs([118, 118, 122], 6); },
   wool_r:     (p) => { p.noise([200, 52, 52], 0.1); p.weave(); },
   wool_b:     (p) => { p.noise([52, 90, 200], 0.1); p.weave(); },
   planks:     (p) => p.planks([168, 128, 78]),
@@ -45,8 +46,10 @@ const TILE_PAINTERS = {
   bed_r_side: (p) => p.bedSide([200, 45, 45]),
   bed_b_side: (p) => p.bedSide([45, 85, 200]),
   gold_pad:   (p) => { p.noise([235, 196, 60], 0.1); p.frame([190, 150, 30]); },
-  chest_top:  (p) => { p.planks([150, 110, 66]); p.frame([100, 70, 40]); },
-  chest_side: (p) => { p.planks([150, 110, 66]); for (let x = 0; x < 16; x++) p.noiseRect(x, 6, 1, 1, [90, 62, 36], 0.05); p.noiseRect(7, 5, 2, 4, [240, 200, 60], 0.05); p.frame([100, 70, 40]); },
+  // Армейский сундук: оливковый металл, тёмные оковки по углам, защёлка, трафаретная надпись
+  chest_top:    (p) => { p.noise([92, 106, 60], 0.07); p.frame([54, 60, 40]); p.noiseRect(5, 7, 6, 2, [44, 46, 40], 0.1); p.rivets([150, 150, 140]); },
+  chest_side:   (p) => p.armyBox([92, 106, 60]),
+  chest_bottom: (p) => p.noise([60, 68, 42], 0.08),
   base:       (p) => { p.noise([90, 90, 96], 0.1); p.frame([60, 60, 66]); },
   // Ангар: рифлёный металл (светлые и тёмные полосы) с заклёпками сверху и снизу
   metal:      (p) => p.metal([150, 158, 166]),
@@ -57,6 +60,15 @@ const TILE_PAINTERS = {
   leaves:     (p) => { p.noise([66, 132, 50], 0.22); p.blobs([40, 92, 34], 10); p.blobs([96, 168, 70], 5); },
   crate:      (p) => p.crate([176, 132, 80]),
   lamp:       (p) => { p.noise([255, 222, 120], 0.06); p.noiseRect(4, 4, 8, 8, [255, 246, 200], 0.03); p.frame([70, 70, 76]); },
+  // Заброшенная многоэтажка: бетонные панели со швами, копоть, асфальт с трещинами, мешки, бочки
+  concrete:   (p) => { p.noise([164, 162, 154], 0.05); p.blobs([150, 148, 140], 4); p.seams([128, 126, 120]); p.streaks([146, 142, 132], 2); },
+  concrete_d: (p) => { p.noise([86, 84, 80], 0.2); p.blobs([52, 50, 48], 9); p.streaks([40, 38, 36], 5); p.cracks([30, 28, 26], 2); },
+  asphalt:    (p) => { p.noise([64, 64, 68], 0.22); p.blobs([84, 84, 88], 6); p.cracks([34, 34, 36], 2); },
+  sandbag:    (p) => p.sandbags([178, 158, 112]),
+  sandbag_top:(p) => { p.noise([178, 158, 112], 0.12); p.cracks([132, 114, 76], 2); },
+  barrel:     (p) => p.drum([84, 98, 58]),
+  barrel_top: (p) => p.lid([84, 98, 58]),
+  floor:      (p) => p.tilesFloor([150, 140, 122]),
 };
 const TILE_NAMES = Object.keys(TILE_PAINTERS);
 const TILE_INDEX = {};
@@ -127,6 +139,17 @@ function buildAtlas() {
         for (let x = 2; x < 16; x += 4) { px(x, 1, shade(rgb, 0.55)); px(x, 14, shade(rgb, 0.55)); } // заклёпки
         px((rnd() * 16) | 0, (rnd() * 16) | 0, 'rgb(150,104,78)'); // пятнышко ржавчины
       },
+      armyBox(rgb) { // бок армейского сундука (видно ряды 2–15: он чуть ниже блока)
+        p.noise(rgb, 0.06);
+        p.noiseRect(0, 2, 16, 2, shade3(rgb, 0.8), 0.05);              // кромка крышки
+        for (let x = 0; x < 16; x++) { px(x, 5, shade(rgb, 0.55)); px(x, 4, shade(rgb, 1.15)); } // щель между крышкой и коробом
+        p.noiseRect(0, 14, 16, 2, shade3(rgb, 0.6), 0.05);             // низ
+        p.noiseRect(0, 2, 2, 14, [58, 60, 54], 0.08);                   // оковки по краям
+        p.noiseRect(14, 2, 2, 14, [58, 60, 54], 0.08);
+        p.noiseRect(6, 4, 4, 4, [160, 162, 152], 0.06);                 // защёлка
+        for (let y = 4; y < 8; y++) { px(6, y, 'rgb(70,70,66)'); px(9, y, 'rgb(70,70,66)'); }
+        for (let x = 3; x < 13; x++) if (x % 3 !== 2) { px(x, 10, 'rgb(206,196,150)'); if (rnd() < 0.6) px(x, 11, 'rgb(206,196,150)'); } // трафарет
+      },
       rivets(rgb) { for (const [x, y] of [[2, 2], [13, 2], [2, 13], [13, 13]]) px(x, y, shade(rgb, 1)); },
       rings(light, dark) { // спил бревна — годовые кольца
         for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
@@ -147,6 +170,65 @@ function buildAtlas() {
         for (let i = 0; i < 16; i++) { px(i, i, shade(rgb, 0.72)); if (i < 15) px(i + 1, i, shade(rgb, 0.85)); }
         for (let i = 0; i < 16; i++) for (const j of [0, 1, 14, 15]) { px(i, j, shade(rgb, 0.6)); px(j, i, shade(rgb, 0.6)); }
         for (const [x, y] of [[1, 1], [14, 1], [1, 14], [14, 14]]) px(x, y, 'rgb(70,70,74)'); // гвозди
+      },
+      seams(rgb) { // шов бетонной панели по нижнему и правому краю
+        for (let i = 0; i < 16; i++) { px(i, 15, shade(rgb, 0.95 + rnd() * 0.1)); px(15, i, shade(rgb, 0.95 + rnd() * 0.1)); }
+      },
+      streaks(rgb, n) { // потёки сверху вниз (дождь, копоть)
+        for (let i = 0; i < n; i++) {
+          const x = (rnd() * 15) | 0, len = 3 + ((rnd() * 9) | 0);
+          for (let y = 0; y < len; y++) px(x, y, shade(rgb, 0.9 + rnd() * 0.2));
+        }
+      },
+      cracks(rgb, n) { // ломаные трещины
+        for (let i = 0; i < n; i++) {
+          let x = (rnd() * 16) | 0, y = (rnd() * 16) | 0;
+          for (let k = 0; k < 9; k++) {
+            px(x, y, shade(rgb, 1));
+            x = Math.max(0, Math.min(15, x + ((rnd() * 3) | 0) - 1));
+            y = Math.max(0, Math.min(15, y + (rnd() < 0.7 ? 1 : 0)));
+          }
+        }
+      },
+      sandbags(rgb) { // два ряда мешков, нижний сдвинут на полмешка
+        p.noise(shade3(rgb, 0.55), 0.1);
+        for (let row = 0; row < 2; row++) {
+          const y0 = row * 8, off = row ? 4 : 0;
+          for (let b = -1; b < 2; b++) {
+            const x0 = b * 8 + off;
+            for (let y = y0 + 1; y < y0 + 7; y++) for (let x = x0 + 1; x < x0 + 8; x++) {
+              if (x < 0 || x > 15) continue;
+              const corner = (y === y0 + 1 || y === y0 + 6) && (x === x0 + 1 || x === x0 + 7); // скруглённые углы
+              if (!corner) px(x, y, shade(rgb, (y === y0 + 1 ? 1.12 : y === y0 + 6 ? 0.8 : 1) * (0.92 + rnd() * 0.12)));
+            }
+          }
+        }
+      },
+      drum(rgb) { // бочка: краска, два обруча, ржавчина
+        p.noise(rgb, 0.08);
+        for (let x = 0; x < 16; x++) {
+          const k = x < 3 ? 0.75 : x > 12 ? 0.8 : x < 6 ? 1.12 : 1; // круглый бок
+          for (let y = 0; y < 16; y++) px(x, y, shade(rgb, k * (0.94 + rnd() * 0.12)));
+          for (const y of [0, 4, 11, 15]) px(x, y, shade(rgb, 0.62));
+        }
+        for (let i = 0; i < 9; i++) px((rnd() * 16) | 0, (rnd() * 16) | 0, shade([150, 82, 44], 0.9 + rnd() * 0.3));
+      },
+      lid(rgb) {
+        p.noise(shade3(rgb, 0.7), 0.1);
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+          const d = Math.hypot(x - 7.5, y - 7.5);
+          if (d < 7.2) px(x, y, shade(rgb, (d > 6 ? 0.7 : 1) * (0.94 + rnd() * 0.12)));
+        }
+        p.noiseRect(10, 4, 2, 2, [40, 40, 40], 0.1); // пробка
+      },
+      tilesFloor(rgb) { // грязная плитка 4×4 с отбитыми кусками
+        for (let ty = 0; ty < 4; ty++) for (let tx = 0; tx < 4; tx++) {
+          const broken = rnd() < 0.15, k = 0.9 + rnd() * 0.2;
+          for (let y = ty * 4; y < ty * 4 + 4; y++) for (let x = tx * 4; x < tx * 4 + 4; x++) {
+            const grout = x % 4 === 3 || y % 4 === 3;
+            px(x, y, broken ? shade([96, 94, 90], 0.85 + rnd() * 0.3) : shade(rgb, (grout ? 0.7 : k) * (0.95 + rnd() * 0.1)));
+          }
+        }
       },
       frame(rgb) {
         for (let i = 0; i < 16; i++) { px(i, 0, shade(rgb, 1)); px(i, 15, shade(rgb, 1)); px(0, i, shade(rgb, 1)); px(15, i, shade(rgb, 1)); }
@@ -182,8 +264,8 @@ function itemIconURL(kind, tier) {
   const px = (x, y, color) => { ctx.fillStyle = color; ctx.fillRect(x, y, 1, 1); };
   const hex = (n, k = 1) => { const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255; return shade([r, g, b], k); };
   if (kind === 'sword') {
-    // меч рисуем «толстыми линиями» по диагонали, потом обводим тёмным контуром
-    const blade = SWORDS[tier].color;
+    // нож рисуем «толстыми линиями» по диагонали, потом обводим тёмным контуром
+    const blade = SWORDS[tier].color, handle = SWORDS[tier].handle;
     const seg = (x, y, ax, ay, bx, by) => { // расстояние от точки до отрезка
       const dx = bx - ax, dy = by - ay;
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
@@ -191,9 +273,9 @@ function itemIconURL(kind, tier) {
     };
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
       const cx = x + 0.5, cy = y + 0.5;
-      if (seg(cx, cy, 6, 10, 13.5, 2.5) < 1.25) px(x, y, hex(blade, cx - cy > 3.5 ? 0.75 : 1.08)); // клинок с бликом
-      else if (seg(cx, cy, 3, 8, 8, 13) < 0.8) px(x, y, '#5a3b1e');                                // гарда
-      else if (seg(cx, cy, 2.2, 13.8, 5.5, 10.5) < 0.85) px(x, y, '#8a5a2c');                       // рукоять
+      if (seg(cx, cy, 7.5, 8.5, 12.5, 3.5) < 1.3 && cx + cy < 17.2) px(x, y, hex(blade, cx - cy > 4.5 ? 0.7 : 1.1)); // клинок с бликом
+      else if (seg(cx, cy, 5, 8, 8, 11) < 0.7) px(x, y, '#2a2b2f');                                // упор
+      else if (seg(cx, cy, 2.5, 13.5, 6, 10) < 1.05) px(x, y, hex(handle, (x + y) % 3 ? 1.15 : 0.8)); // рукоять с насечками
     }
     const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
     const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0 && d[(y * 16 + x) * 4] !== 26;
@@ -201,35 +283,22 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(26,20,16)');
-  } else if (kind === 'tool') {
-    // инструмент: ручка по диагонали + железная голова, потом тёмный контур
-    const seg = (x, y, ax, ay, bx, by) => {
-      const dx = bx - ax, dy = by - ay;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
-      return Math.hypot(x - ax - t * dx, y - ay - t * dy);
-    };
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      const cx = x + 0.5, cy = y + 0.5;
-      let c = null;
-      if (tier === 'pick') {
-        if (seg(cx, cy, 3, 5.5, 13, 3) < 1.1 && cy < 6.8 && Math.hypot(cx - 8, cy - 12) > 7.2) c = cx < 6 || cx > 11 ? '#9aa0a8' : '#d8dce2';
-        else if (seg(cx, cy, 2.5, 13.5, 9.5, 5.5) < 0.85) c = '#8a5a2c';
-      } else if (tier === 'axe') {
-        if (cx > 7.5 && cx < 13.5 && cy > 1.5 && cy < 8.5 && seg(cx, cy, 13.5, 1.5, 13.5, 8.5) < 4.6) c = cx > 12 ? '#9aa0a8' : '#d8dce2';
-        else if (seg(cx, cy, 2.5, 13.5, 10.5, 4.5) < 0.85) c = '#8a5a2c';
-      } else { // ножницы
-        if (seg(cx, cy, 6.5, 8.5, 13, 2) < 0.9 || seg(cx, cy, 8.5, 9.5, 14, 3.5) < 0.9) c = '#d8dce2';
-        else if (Math.hypot(cx - 4.5, cy - 11.5) < 2.3 && Math.hypot(cx - 4.5, cy - 11.5) > 0.9) c = '#c83434';
-        else if (Math.hypot(cx - 8.5, cy - 12.5) < 2.3 && Math.hypot(cx - 8.5, cy - 12.5) > 0.9) c = '#c83434';
-      }
-      if (c) px(x, y, c);
-    }
+  } else if (kind === 'gun') {
+    // пистолет боком: ствол вправо, рукоять вниз-влево, тёмный контур
+    const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
+    fill(3, 4, 14, 6, '#4a4d54');   // затвор
+    fill(3, 4, 14, 4, '#6a6e76');   // блик сверху
+    fill(13, 3, 13, 3, '#2a2c30');  // мушка
+    fill(3, 7, 12, 7, '#34363b');   // рамка
+    fill(3, 8, 6, 13, '#5a3b26');   // рукоять
+    fill(4, 9, 5, 12, '#7a5236');   // накладка
+    fill(7, 8, 8, 9, '#34363b');    // скоба
     const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
     const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
     const outline = [];
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
-    for (const [x, y] of outline) px(x, y, 'rgb(26,20,16)');
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'coin') {
     // золотая монетка с ободком и бликом
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
@@ -238,13 +307,6 @@ function itemIconURL(kind, tier) {
     }
     for (let y = 5; y < 11; y++) { px(7, y, '#c48a14'); px(8, y, '#c48a14'); }  // насечка в центре
     px(5, 4, '#fff3b0'); px(4, 5, '#fff3b0'); px(4, 6, '#fff3b0');              // блик
-  } else if (kind === 'apple') {
-    for (let y = 4; y < 15; y++) for (let x = 2; x < 14; x++) {
-      const dx = x - 7.5, dy = y - 9.2;
-      if (dx * dx / 34 + dy * dy / 30 < 1) px(x, y, shade([212, 40, 40], 0.85 + 0.25 * (dx < -1 && dy < -1 ? 1 : 0.4)));
-    }
-    px(5, 6, '#ff8a8a'); px(5, 7, '#ff8a8a');
-    px(8, 2, '#5a3a1a'); px(8, 3, '#5a3a1a'); px(9, 1, '#3a8a2a'); px(10, 1, '#3a8a2a'); px(10, 2, '#2e7022');
   }
   return (_iconCache[key] = c.toDataURL());
 }

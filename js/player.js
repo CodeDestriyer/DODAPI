@@ -25,7 +25,12 @@ const Input = {
       if (e.button === 2) { this.mouseRight = true; this.mouseRightPressed = true; }
     });
     addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseLeft = false; if (e.button === 2) this.mouseRight = false; });
-    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Меню браузера по ПКМ («Копировать» и т.п.) запрещаем во ВСЕЙ игре, а не только на холсте:
+    // ПКМ по торговцу/сундуку открывает окно прямо под курсором, и кнопку отпускаешь уже над ним.
+    // Оставляем меню только в полях ввода (ник, код комнаты) — чтобы можно было вставить код.
+    addEventListener('contextmenu', (e) => {
+      if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+    });
     addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       this.dx += e.movementX; this.dy += e.movementY;
@@ -137,7 +142,8 @@ class LocalPlayer {
       const len = Math.hypot(fx, fz) || 1;
       fx /= len; fz /= len;
       const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
-      const speed = this.sneaking ? PLAYER.sneak : this.sprinting ? PLAYER.sprint : PLAYER.walk;
+      if (this.aiming) this.sprinting = false;
+      const speed = this.sneaking ? PLAYER.sneak : this.sprinting ? PLAYER.sprint : this.aiming ? PLAYER.walk * 0.6 : PLAYER.walk;
       const wx = (fx * cos + fz * sin) * speed;
       const wz = (-fx * sin + fz * cos) * speed;
       // на земле слушаемся сразу, в воздухе — слабо (поэтому отбрасывание после удара работает)
@@ -165,14 +171,18 @@ class LocalPlayer {
     // ----- камера в глазах -----
     const eye = this.sneaking ? PLAYER.eyeSneak : PLAYER.eye;
     this.camera.position.set(this.pos.x, this.pos.y + eye, this.pos.z);
-    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    // отдача: прицел подкидывает и он плавно возвращается (recoil — добавка к наклону)
+    this.recoil = (this.recoil || 0) * Math.max(0, 1 - GUN.recoilBack * dt);
+    this.camera.rotation.set(Math.min(1.55, this.pitch + this.recoil), this.yaw, 0, 'YXZ');
     if (this.frozen) this.sprinting = false;
-    const fov = this.sprinting ? PLAYER.fovSprint : PLAYER.fov;
+    if (this.aiming) this.sprinting = false;
+    const fov = this.aiming ? GUN.aimFov : this.sprinting ? PLAYER.fovSprint : PLAYER.fov;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
-      this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 8);
+      this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 14);
       this.camera.updateProjectionMatrix();
     }
-    this.hand.update(dt, Math.hypot(this.vel.x, this.vel.z) * (this.onGround ? 1 : 0));
+    this.hand.aiming = this.aiming;
+    this.hand.update(dt, Math.hypot(this.vel.x, this.vel.z) * (this.onGround ? 1 : 0) * (this.aiming ? 0.25 : 1));
   }
 
   eyePos() { return this.camera.position.clone(); }
@@ -195,7 +205,7 @@ const ItemMeshes = {
     }
     return this.tileMats[tileName];
   },
-  // what: {kind:'sword', tier} | {kind:'block', type} | {kind:'apple'} | null
+  // what: {kind:'sword', tier} | {kind:'block', type} | {kind:'gun'} | null
   build(what) {
     const g = new THREE.Group();
     if (!what) return g;
@@ -205,52 +215,50 @@ const ItemMeshes = {
       const mats = [1, 1, 0, 2, 1, 1].map((s) => this.tileMaterial(def.tiles[s]));
       g.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), mats));
     } else if (what.kind === 'sword') {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 0.04), basic(SWORDS[what.tier].color));
-      blade.position.y = 0.36;
-      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.04), basic(SWORDS[what.tier].color));
-      tip.position.y = 0.7;
-      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.07), basic(0x5a3b1e));
-      guard.position.y = 0.04;
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06), basic(0x6b4423));
-      handle.position.y = -0.08;
-      g.add(blade, tip, guard, handle);
-    } else if (what.kind === 'tool') {
-      // инструмент: деревянная ручка + железная «голова»
-      const box = (w, h, d, c, x, y, z, rz = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); m.rotation.z = rz; g.add(m); };
-      const iron = 0xcfd3d8, dark = 0x8a8f96;
-      if (what.tool === 'pick') {
-        box(0.06, 0.62, 0.06, 0x8a5a2c, 0, 0.2, 0);
-        box(0.44, 0.08, 0.07, iron, 0, 0.5, 0);
-        box(0.08, 0.08, 0.07, dark, -0.24, 0.46, 0); box(0.08, 0.08, 0.07, dark, 0.24, 0.46, 0);
-      } else if (what.tool === 'axe') {
-        box(0.06, 0.62, 0.06, 0x8a5a2c, 0, 0.2, 0);
-        box(0.2, 0.22, 0.05, iron, 0.11, 0.44, 0);
-        box(0.04, 0.24, 0.055, dark, 0.22, 0.44, 0);
-      } else {
-        box(0.05, 0.36, 0.04, iron, -0.04, 0.32, 0, -0.18); box(0.05, 0.36, 0.04, iron, 0.04, 0.32, 0, 0.18);
-        box(0.1, 0.12, 0.05, 0xc83434, -0.08, 0.06, 0); box(0.1, 0.12, 0.05, 0xc83434, 0.08, 0.06, 0);
-      }
-    } else if (what.kind === 'apple') {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), basic(0xd43030));
-      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.05), basic(0x3a8a2a));
-      leaf.position.y = 0.16;
-      g.add(m, leaf);
+      // нож: короткий клинок с тёмным обухом и скосом к острию, маленький упор, тёмная рукоять с навершием
+      const k = SWORDS[what.tier];
+      const box = (w, h, d, c, x, y) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, 0); g.add(m); return m; };
+      box(0.065, 0.22, 0.025, k.color, 0, 0.18);                       // клинок
+      box(0.018, 0.22, 0.03, new THREE.Color(k.color).multiplyScalar(0.6).getHex(), -0.03, 0.18); // обух (потемнее)
+      box(0.045, 0.05, 0.025, k.color, 0.01, 0.315);                   // скос к острию
+      box(0.022, 0.035, 0.025, k.color, 0.02, 0.355);                  // самый кончик
+      box(0.13, 0.035, 0.06, 0x1e1f22, 0, 0.055);                     // упор (маленькая гарда)
+      box(0.06, 0.17, 0.06, k.handle, 0, -0.05);                      // рукоять
+      box(0.065, 0.025, 0.065, 0x1e1f22, 0, -0.02);                   // насечки на рукояти
+      box(0.065, 0.025, 0.065, 0x1e1f22, 0, -0.08);
+      box(0.07, 0.03, 0.07, 0x1e1f22, 0, -0.145);                     // навершие
+    } else if (what.kind === 'gun') {
+      // пистолет: ствол смотрит вперёд (−z), рукоять вниз. Затвор, рамка, рукоять с накладками, мушка.
+      const box = (w, h, d, c, x, y, z, rx = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m; };
+      box(0.075, 0.075, 0.36, 0x2b2d31, 0, 0.06, -0.1);          // затвор
+      box(0.02, 0.035, 0.03, 0xe8e8e8, 0, 0.115, -0.25);         // мушка (светлая точка — видно в прицеле)
+      box(0.022, 0.035, 0.03, 0x111214, -0.026, 0.115, 0.06);    // целик: две стоечки сзади,
+      box(0.022, 0.035, 0.03, 0x111214, 0.026, 0.115, 0.06);     //   мушка — между ними
+      box(0.07, 0.05, 0.3, 0x3a3c41, 0, 0.0, -0.08);             // рамка
+      box(0.035, 0.035, 0.05, 0x111214, 0, 0.065, -0.3);         // дуло
+      box(0.065, 0.19, 0.09, 0x1c1d20, 0, -0.1, 0.02, -0.25);    // рукоять
+      box(0.07, 0.12, 0.07, 0x5a3b26, 0, -0.09, 0.025, -0.25);   // деревянные накладки
+      box(0.02, 0.05, 0.08, 0x1c1d20, 0, -0.04, -0.05);          // спусковая скоба
+      const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.065, -0.34); g.add(muzzle);
+      const flash = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.16), new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0.95 }));
+      flash.position.z = -0.06; flash.visible = false; muzzle.add(flash);
+      g.userData.muzzle = muzzle; g.userData.flash = flash;
     }
     return g;
   },
 };
 
-// Короткая запись предмета для сети: 's1' меч, 'b4' блок, 'a' яблоко, '' пусто
+// Короткая запись предмета для сети: 's0' меч, 'b4' блок, 'g' пистолет, '' пусто
 function itemCode(what) {
   if (!what) return '';
-  return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : what.kind === 'tool' ? 't' + what.tool : 'a';
+  return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : 'g';
 }
 function itemFromCode(code) {
   if (!code) return null;
-  if (code[0] === 's') return { kind: 'sword', tier: +code.slice(1) };
+  if (code[0] === 's') return { kind: 'sword', tier: Math.min(+code.slice(1), SWORDS.length - 1) };
   if (code[0] === 'b') return { kind: 'block', type: +code.slice(1) };
-  if (code[0] === 't') return { kind: 'tool', tool: code.slice(1) };
-  return { kind: 'apple' };
+  if (code[0] === 'g') return { kind: 'gun' };
+  return null;
 }
 
 // ---------- Своя рука с предметом (вид от первого лица) ----------
@@ -288,9 +296,20 @@ class HeldItem {
     this.key = key;
     if (this.current) this.slot.remove(this.current);
     this.current = ItemMeshes.build(what);
-    if (what && (what.kind === 'sword' || what.kind === 'tool')) this.current.rotation.set(-0.6, 0, 0.15);
+    if (what && what.kind === 'sword') this.current.rotation.set(-0.6, 0, 0.15);
     if (what && what.kind === 'block') this.current.rotation.set(0, 0.6, 0);
+    this.gun = what && what.kind === 'gun';
     this.slot.add(this.current);
+  }
+
+  // Выстрел: вспышка у дула и рывок руки назад-вверх
+  fire() { this.kickT = 1; this.flashT = 0.05; }
+  // Где дуло (в координатах мира) — оттуда летит трассер
+  muzzlePos() {
+    const m = this.current && this.current.userData.muzzle;
+    if (!m) return null;
+    this.root.updateMatrixWorld(true);
+    return m.getWorldPosition(new THREE.Vector3());
   }
 
   setVisible(v) { this.root.visible = v; }
@@ -304,5 +323,25 @@ class HeldItem {
     const bobY = Math.abs(Math.sin(this.bob)) * 0.035, bobX = Math.sin(this.bob) * 0.02;
     this.root.position.set(0.4 + bobX - s * 0.2, HAND_Y + bobY + s * 0.05, -0.72 - s * 0.1);
     this.root.rotation.set(-s * 0.7, s * 0.4, 0);
+    // пистолет: рука вытянута вперёд, в прицеле (ПКМ) — по центру экрана, мушка под перекрестием
+    const gk = this.gunK = Math.max(0, Math.min(1, (this.gunK || 0) + (this.gun ? dt : -dt) * 10));
+    const ak = this.aimK = Math.max(0, Math.min(1, (this.aimK || 0) + (this.gun && this.aiming ? dt : -dt) * 9));
+    this.arm.rotation.set(0.35 * (1 - gk), 0.32 * (1 - gk), 0);
+    if (gk > 0) {
+      this.kickT = Math.max(0, (this.kickT || 0) - dt * 9);
+      const kick = Math.sin(this.kickT * Math.PI) * (1 - ak * 0.5);
+      const dip = Math.sin((this.reloadK || 0) * Math.PI); // перезарядка: пистолет уходит вниз и наклоняется
+      // где держим: с бедра — справа внизу, в прицеле — по центру, верх затвора чуть ниже перекрестия
+      const hx = 0.3 + bobX, hy = HAND_Y + 0.03 + bobY, hz = -0.68;
+      const gx = hx + (0 - hx) * ak, gy = hy + (-0.205 - hy) * ak, gz = hz + (-0.9 - hz) * ak;
+      const p = this.root.position;
+      p.set(p.x + (gx - p.x) * gk, p.y + (gy - p.y) * gk - dip * 0.25 + kick * 0.03, p.z + (gz - p.z) * gk + kick * 0.08);
+      this.root.rotation.set(this.root.rotation.x * (1 - gk) + kick * 0.3 + dip * 0.9, this.root.rotation.y * (1 - gk), dip * 0.5);
+    }
+    this.sleeve.visible = ak < 0.35; // в прицеле рукав закрывал бы пол-экрана
+    this.fist.scale.set(1 - 0.45 * gk, 1, 1 - 0.3 * gk); // с пистолетом кулак уже — обхватывает рукоять
+    this.root.rotation.x -= 0.05 * ak;                // в прицеле чуть видно затвор сверху
+    const fl = this.current && this.current.userData.flash;
+    if (fl) { this.flashT = (this.flashT || 0) - dt; fl.visible = this.flashT > 0; fl.rotation.z = Math.random() * 3; }
   }
 }

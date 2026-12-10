@@ -65,17 +65,17 @@ const Sound = {
 
   // Из чего блок: ткань / дерево / камень
   material(type) {
-    if (type === B.WOOL_R || type === B.WOOL_B || type === B.LEAVES || bedTeam(type) >= 0) return 'cloth';
+    if (type === B.WOOL_R || type === B.WOOL_B || type === B.LEAVES || type === B.SANDBAG || bedTeam(type) >= 0) return 'cloth';
     if (type === B.PLANKS || type === B.CRATE || type === B.LOG || type === B.CHEST) return 'wood';
     return 'stone';
   },
 
   // Тише, если далеко от нас (pos — {x,y,z} или ничего = рядом)
-  far(pos) {
+  far(pos, range = 28) {
     if (!pos || !App.player) return 1;
     const p = App.player.pos;
     const d = Math.hypot(pos.x + 0.5 - p.x, pos.y + 0.5 - p.y, pos.z + 0.5 - p.z);
-    return Math.max(0, 1 - d / 28);
+    return Math.max(0, 1 - d / range);
   },
 
   // Звук блока: what — dig (стук при ломании), break (сломали), place (поставили)
@@ -101,9 +101,39 @@ const Sound = {
   // Прочие звуки
   play(name, pos) {
     if (!this.ensure()) return;
-    const k = this.far(pos);
+    const k = this.far(pos, name === 'shot' || name === 'pistol' ? 70 : 28); // выстрелы слышно издалека
     if (k <= 0) return;
     switch (name) {
+      case 'pistol': // пистолет игрока: резкий хлопок + щелчок затвора
+        this.noise(0.04, 'highpass', 3500, 0.7, 0.8 * k);
+        this.noise(0.16, 'bandpass', 1100, 0.9, 1.0 * k);
+        this.tone(160, 0.1, 0.6 * k, 'square', 60);
+        this.noise(0.02, 'highpass', 5000, 2, 0.25 * k, 0.07);
+        break;
+      case 'empty':  // пустой магазин — сухой щелчок
+        this.noise(0.02, 'highpass', 4000, 2, 0.5 * k);
+        break;
+      case 'reload':  // магазин вынули
+        this.noise(0.03, 'bandpass', 2500, 3, 0.5 * k);
+        this.tone(700, 0.04, 0.15 * k, 'square', 400, 0.05);
+        break;
+      case 'reload2': // магазин вставили и передёрнули затвор
+        this.noise(0.03, 'bandpass', 2000, 3, 0.6 * k);
+        this.noise(0.04, 'highpass', 3000, 2, 0.6 * k, 0.12);
+        this.tone(900, 0.03, 0.15 * k, 'square', 500, 0.14);
+        break;
+      case 'hitmark':  // попал в тело
+        this.tone(1500, 0.05, 0.25 * k, 'square');
+        break;
+      case 'headshot': // попал в голову — звонче
+        this.tone(2200, 0.06, 0.3 * k, 'square');
+        this.tone(3000, 0.08, 0.2 * k, 'square', 0, 0.04);
+        break;
+      case 'shot':  // выстрел боевика: хлопок + низкий «бум»
+        this.noise(0.05, 'highpass', 2500, 0.7, 0.7 * k);
+        this.noise(0.22, 'lowpass', 1400, 0.8, 0.9 * k);
+        this.tone(110, 0.16, 0.5 * k, 'sine', 45);
+        break;
       case 'hit':   // удар по игроку
         this.noise(0.1, 'lowpass', 900, 1, 0.9 * k);
         this.tone(140, 0.12, 0.6 * k, 'sine', 60);
@@ -119,11 +149,17 @@ const Sound = {
         this.tone(1320, 0.08, 0.25 * k, 'square');
         this.tone(1980, 0.12, 0.2 * k, 'square', 0, 0.06);
         break;
+      case 'click': // переложил предмет в инвентаре
+        this.noise(0.025, 'bandpass', 3000, 2, 0.25 * k);
+        break;
+      case 'chest': // открыл армейский сундук: металлические защёлки и крышка
+        this.noise(0.03, 'highpass', 3500, 2, 0.5 * k);
+        this.noise(0.03, 'highpass', 3500, 2, 0.5 * k, 0.07);
+        this.noise(0.18, 'lowpass', 600, 1, 0.5 * k, 0.12);
+        this.tone(180, 0.15, 0.25 * k, 'square', 120, 0.12);
+        break;
       case 'deny':  // не хватает / нельзя
         this.tone(180, 0.15, 0.3 * k, 'square', 140);
-        break;
-      case 'eat':   // хрум
-        for (let i = 0; i < 3; i++) this.noise(0.06, 'bandpass', 1400, 1.2, 0.5 * k, i * 0.09);
         break;
       case 'bed':   // кровать сломана
         this.tone(660, 0.25, 0.4 * k, 'square', 330);
