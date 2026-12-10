@@ -75,7 +75,7 @@ const Game = {
     this.inv = Inv.make(INV_SIZE);     // пустые руки
     this.chest = Inv.make(CHEST_SIZE);
     this.chestAlive = [true, true];
-    this.ammo = this.fullAmmo(); this.reloadT = 0; this.gunCd = 0; this.bloom = 0;
+    this.ammo = this.fullAmmo(); this.reloadT = 0; this.gunCd = 0; this.bloom = 0; this.xhairX = 0; this.xhairY = 0;
     this.hp = PLAYER.maxHp;
     this.alive = true; this.eliminated = false; this.remoteAlive = true;
     this.winner = -1;
@@ -201,6 +201,10 @@ const Game = {
     const isGun = held && held.kind === 'gun';
     const G = isGun ? GUNS[held.gun] : null; // числа ствола в руке (пистолет / автомат)
     this.updateGun(dt, isGun ? held.gun : null);
+    // прицел-крестик: расходится от разброса, подпрыгивает от выстрела и плавно возвращается
+    const back = Math.exp(-9 * dt); // плавно и одинаково при любой частоте кадров
+    this.xhairY *= back; this.xhairX *= back;
+    UI.crosshair(isGun ? this.gunSpread(G) : 0, this.xhairX, this.xhairY);
     if (!this.canAct()) { this.breaking = null; P.aiming = false; return; }
 
     const eye = P.eyePos(), dir = P.lookDir();
@@ -345,6 +349,9 @@ const Game = {
     P.recoilBack = G.recoilBack;
     P.shake = Math.max(P.shake || 0, G.shake);
     P.hand.fire(G.kick);
+    // крестик подпрыгивает вверх (у автомата сильнее) и чуть вбок; в очереди прыжки копятся, но не дальше 45 px
+    this.xhairY = Math.max(-45, this.xhairY - 11 * G.kick);
+    this.xhairX += (Math.random() - G.sideBias) * 9 * G.kick;
     Sound.play(G.sound);
     UI.hud();
 

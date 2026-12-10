@@ -75,6 +75,18 @@ const UI = {
     }
   },
 
+  // Прицел-крестик. spread — разброс в радианах (переводим в пиксели по углу обзора), x/y — сдвиг от отдачи в px
+  crosshair(spread, x, y) {
+    const cam = App.camera, half = Math.tan((cam.fov * Math.PI / 180) / 2);
+    const g = Math.min(60, Math.round(Math.tan(spread) / half * innerHeight / 2) + (spread > 0 ? 2 : 0));
+    const st = $('crosshair').style, key = g + ':' + Math.round(x) + ':' + Math.round(y);
+    if (this.xhairKey === key) return; // не изменилось — не трогаем
+    this.xhairKey = key;
+    st.setProperty('--g', g + 'px');
+    st.setProperty('--x', Math.round(x) + 'px');
+    st.setProperty('--y', Math.round(y) + 'px');
+  },
+
   // Отметка попадания у прицела: белая — в тело, красная — в голову
   hitMarker(head) {
     const h = $('hitmark');

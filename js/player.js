@@ -368,18 +368,21 @@ class HeldItem {
     if (what && what.kind === 'block') this.current.rotation.set(0, 0.6, 0);
     this.gun = what && what.kind === 'gun';
     this.hold = this.gun ? GUN_HOLD[what.gun] || GUN_HOLD.gun : null;
-    // у автомата левая рука держит цевьё: кулак под цевьём + рукав цвета команды уходит вниз-влево
+    // у автомата левая рука держит цевьё. Делаем её как правую (та же толщина, кулак + рукав),
+    // а не тонкой палкой: кулак обхватывает цевьё снизу, рука уходит вниз-влево-назад за край экрана.
     this.leftArm = null;
     if (this.gun && what.gun === 'ak') {
       const la = new THREE.Group();
-      const fist = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.17), this.fist.material);
-      fist.position.set(-0.01, -0.02, -0.45);
-      // предплечье: от кулака под цевьём вниз-влево-назад, за край экрана
-      const from = new THREE.Vector3(-0.02, -0.05, -0.45), to = new THREE.Vector3(-0.42, -0.66, -0.12);
-      const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, from.distanceTo(to) + 0.1), this.sleeve.material);
-      sleeve.position.copy(from).add(to).multiplyScalar(0.5);
-      sleeve.lookAt(to);
-      la.add(fist, sleeve);
+      const grip = new THREE.Vector3(-0.02, -0.04, -0.45), to = new THREE.Vector3(-0.42, -0.6, -0.02);
+      const arm = new THREE.Group();            // ось руки: +z — от кулака к локтю
+      arm.position.copy(grip);
+      arm.lookAt(to);
+      const fist = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.26), this.fist.material);
+      fist.position.z = 0.1;
+      const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.19, 0.5), this.sleeve.material);
+      sleeve.position.z = 0.47;
+      arm.add(fist, sleeve);
+      la.add(arm);
       la.userData.sleeve = sleeve;
       this.current.add(la);
       this.leftArm = la;

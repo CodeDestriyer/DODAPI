@@ -41,10 +41,17 @@ details p { margin: 6px 0; }
 #feed { position: absolute; top: 50px; right: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 46vw; }
 #feed div { background: rgba(0,0,0,0.5); padding: 4px 10px; font-size: 14px; transition: opacity 1s; }
 #feed div.fade { opacity: 0; }
-#crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; transform: translate(-50%, -50%); }
-#crosshair::before, #crosshair::after { content: ''; position: absolute; background: rgba(255,255,255,0.85); mix-blend-mode: difference; }
-#crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
-#crosshair::after { top: 8px; left: 0; height: 2px; width: 18px; }
+/* Прицел-крестик: 4 чёрточки вокруг точки (0,0) в центре экрана.
+   --g — зазор от центра (растёт с разбросом), --x/--y — сдвиг от отдачи (UI.crosshair) */
+#crosshair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; --g: 0px; --x: 0px; --y: 0px;
+  transform: translate(var(--x), var(--y)); }
+#crosshair i { position: absolute; background: rgba(255,255,255,0.85); mix-blend-mode: difference; }
+#crosshair .t, #crosshair .b { left: -1px; width: 2px; height: 8px; }
+#crosshair .l, #crosshair .r { top: -1px; height: 2px; width: 8px; }
+#crosshair .t { top: calc(-8px - var(--g)); }
+#crosshair .b { top: var(--g); }
+#crosshair .l { left: calc(-8px - var(--g)); }
+#crosshair .r { left: var(--g); }
 /* отметка попадания: косой крестик вокруг прицела */
 #hitmark { --c: #fff; position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; transform: translate(-50%, -50%) rotate(45deg); opacity: 0; }
 #hitmark::before, #hitmark::after { content: ''; position: absolute; filter: drop-shadow(0 0 1px #000); }
