@@ -716,7 +716,7 @@ const Game = {
       if (Math.hypot(dx, dz) > PICKUP_RADIUS || Math.abs(p.y - g.y) > 1.5) return;
       const room = Inv.room(this.inv, g.res); // берём столько, сколько влезет
       if (room <= 0) {
-        if (this.time - (this.fullT || -99) > 3) { this.fullT = this.time; UI.feed('Инвентарь полон — положи лишнее в сундук'); }
+        if (this.time - (this.fullT || -99) > 3) { this.fullT = this.time; UI.feed('Инвентарь полон'); }
         return;
       }
       if (Net.isHost) {
