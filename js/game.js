@@ -765,7 +765,7 @@ const Game = {
     if (!this.beds[team]) return;
     this.beds[team] = false;
     for (const [x, y, z] of MAP.beds[team]) { this.spawnDebris(x, y, z, App.world.get(x, y, z)); App.world.set(x, y, z, B.AIR); }
-    if (this.traders[team]) this.traders[team].react('bed');
+    if (this.traders[team]) this.traders[team].react('bed', team === this.myTeam); // свою кровать — слышно «по рации»
     Sound.play('bed');
     if (team === this.myTeam) UI.center('ТВОЯ КРОВАТЬ РАЗРУШЕНА!', 2.5);
     else UI.feed(byMe ? 'Ты сломал вражескую кровать!' : `Кровать команды «${TEAMS[team].name}» разрушена`);
@@ -910,6 +910,7 @@ const Game = {
     App.player.frozen = false;
     UI.setRespawn(0);
     Net.send({ t: 'respawn' });
+    if (this.traders[this.myTeam]) this.traders[this.myTeam].react('died', true); // наставник ворчит «по рации»
     UI.hud();
   },
 
@@ -1018,7 +1019,8 @@ const Game = {
     // новый меч/пистолет попал в хотбар — сразу берём в руку
     if (item.sword !== undefined || item.gun) { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
     UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
-    tr.react(id === 'ammo' && Math.random() < 0.5 ? 'ammo' : 'buy');
+    // про стволы и РПГ у торговца отдельные напутствия
+    tr.react(id === 'ammo' ? (Math.random() < 0.5 ? 'ammo' : 'buy') : id === 'rpg' ? 'rpg' : item.gun && Math.random() < 0.6 ? 'gun' : 'buy');
     Sound.play('coin');
     UI.hud();
     UI.shopResult(i, true);
@@ -1109,6 +1111,7 @@ const Game = {
         UI.feed(m.byEnemy
           ? `${this.remoteName} ${m.how === 'убит' ? 'сражён' : 'сброшен в пустоту'} тобой!` + (m.loot && m.loot.coin ? ` +${m.loot.coin} 🪙` : '')
           : `${this.remoteName}: ${m.how}`);
+        if (m.byEnemy && !m.final && this.traders[this.myTeam]) this.traders[this.myTeam].react('kill', true); // свой торговец хвалит
         if (m.final) { UI.feed(`${this.remoteName} выбывает!`); if (Net.isHost) this.endMatch(this.myTeam); }
         UI.hud();
         break;

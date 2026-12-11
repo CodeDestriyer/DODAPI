@@ -31,6 +31,7 @@ const Sound = {
   toggleMute() {
     this.muted = !this.muted;
     if (this.master) this.master.gain.value = this.muted ? 0 : SOUND_VOLUME;
+    if (this.muted) Voice.stop(); // торговец замолкает сразу
     return this.muted;
   },
 
@@ -189,3 +190,81 @@ const Sound = {
     }
   },
 };
+
+// ============================================================
+// Voice — ГОЛОС ТОРГОВЦЕВ (v0.37)
+// Говорит голосом, встроенным в браузер/Windows (speechSynthesis), — никаких
+// чужих звуковых файлов. Ищем русский мужской голос (в Edge — «Dmitry», в Windows —
+// «Pavel»). Нет русского голоса вообще — торговец «бубнит» звуком из Sound.
+// ============================================================
+const Voice = {
+  ru: null,        // выбранный русский голос (или null)
+  ready: false,
+
+  // Голоса браузер подгружает не сразу — выбираем, когда появятся
+  init() {
+    if (!window.speechSynthesis) return;
+    const pick = () => {
+      const all = speechSynthesis.getVoices().filter((v) => /^ru/i.test(v.lang));
+      if (!all.length) return;
+      const score = (v) => {
+        const n = v.name.toLowerCase();
+        let s = 0;
+        if (/dmitry|pavel|maxim|yuri|male|муж/.test(n)) s += 10; // мужской голос — торговцы же мужчины
+        if (/natural|online/.test(n)) s += 5;                     // «живые» голоса Edge звучат лучше
+        if (v.localService) s += 1;                               // работает и без интернета
+        return s;
+      };
+      this.ru = all.sort((a, b) => score(b) - score(a))[0];
+      this.ready = true;
+    };
+    pick();
+    speechSynthesis.addEventListener('voiceschanged', pick);
+  },
+
+  stop() {
+    if (window.speechSynthesis) speechSynthesis.cancel();
+  },
+
+  // Сказать фразу. who — номер торговца (свой тембр), vol — громкость 0..1
+  speak(text, who = 0, vol = 1) {
+    if (!TRADER_VOICE.on || Sound.muted || vol <= 0) return;
+    const tune = TRADER_VOICE.voices[who] || TRADER_VOICE.voices[0];
+    text = text.replace(/[^\p{L}\p{N}\s.,!?:;—–\-…«»"']/gu, ''); // смайлики вслух не читаем
+    if (this.ru) {
+      speechSynthesis.cancel(); // новая фраза перебивает старую
+      const u = new SpeechSynthesisUtterance(text);
+      u.voice = this.ru; u.lang = this.ru.lang;
+      u.pitch = tune.pitch; u.rate = tune.rate; u.volume = Math.min(1, vol);
+      speechSynthesis.speak(u);
+    } else {
+      this.mumble(text, tune.pitch, vol);
+    }
+  },
+
+  // «Бубнёж»: на каждый слог — короткий гудок с гласным призвуком. Смешно и понятно, что он что-то говорит.
+  mumble(text, pitch, vol) {
+    if (!Sound.ensure()) return;
+    const c = Sound.ctx;
+    const syll = (text.match(/[аеёиоуыэюяaeiouy]/gi) || []).length || 3;
+    const base = 95 + 70 * pitch; // Гц: чем выше pitch, тем выше голос
+    let t = c.currentTime;
+    for (let i = 0; i < Math.min(syll, 24); i++) {
+      const d = 0.07 + Math.random() * 0.06;
+      const o = c.createOscillator(); o.type = 'sawtooth';
+      const f0 = base * (0.85 + Math.random() * 0.35) * (/[!?]/.test(text) && i > syll - 3 ? 1.25 : 1);
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.linearRampToValueAtTime(f0 * 0.9, t + d);
+      const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 4;
+      f.frequency.value = [500, 750, 1100, 650, 900][(Math.random() * 5) | 0]; // «гласная»
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.5 * vol, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(f); f.connect(g); g.connect(Sound.master);
+      o.start(t); o.stop(t + d + 0.02);
+      t += d + 0.02 + (/[ ,]/.test(text[(i * text.length / syll) | 0]) ? 0.06 : 0);
+    }
+  },
+};
+Voice.init();

@@ -369,6 +369,8 @@ class Trader {
     this.greetCd = 0;    // чтобы не здороваться каждую секунду
     this.idleT = 10;     // через сколько скажет что-нибудь сам
     this.friendly = true; // свой ли игрок рядом (ставит game.js)
+    this.dist = 99;       // как далеко игрок (для громкости голоса)
+    this.lastLine = '';   // последняя фраза — чтобы не повторять подряд
     this.seen = true;     // видно ли торговца, не загораживают ли блоки (ставит game.js)
     scene.add(this.root);
   }
@@ -393,47 +395,69 @@ class Trader {
     return s;
   }
 
-  // Сказать фразу (строку или имя списка из TRADER_LINES) — облачко над головой
-  say(text, secs = 2.8) {
-    if (TRADER_LINES[text]) { const list = TRADER_LINES[text]; text = list[(Math.random() * list.length) | 0]; }
+  // Сказать фразу (строку или имя списка из TRADER_LINES) — облачко над головой и голос.
+  // radio — слышно, даже если игрок далеко (как по рации: «кровать сломали!», «опять погиб?»)
+  say(text, secs = 2.8, radio = false) {
+    if (TRADER_LINES[text]) {
+      const list = TRADER_LINES[text];
+      let k = (Math.random() * list.length) | 0;
+      if (list.length > 1 && list[k] === this.lastLine) k = (k + 1) % list.length; // не повторять одно и то же подряд
+      text = this.lastLine = list[k];
+    }
     if (this.bubble) { this.root.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble.material.dispose(); }
     const c = document.createElement('canvas');
     const ctx = c.getContext('2d');
-    ctx.font = 'bold 30px sans-serif';
-    const w = Math.min(600, Math.ceil(ctx.measureText(text).width) + 40);
-    c.width = w; c.height = 74;
-    ctx.font = 'bold 30px sans-serif';
+    const FONT = 'bold 30px sans-serif', MAXW = 520, LH = 36;
+    ctx.font = FONT;
+    // длинную фразу переносим по словам (не больше 3 строк)
+    const lines = [];
+    for (const word of text.split(' ')) {
+      const last = lines.length ? lines[lines.length - 1] + ' ' + word : word;
+      if (lines.length && ctx.measureText(last).width <= MAXW) lines[lines.length - 1] = last;
+      else lines.push(word);
+    }
+    lines.length = Math.min(lines.length, 3);
+    const textW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    const w = Math.ceil(textW) + 40, boxH = 18 + lines.length * LH;
+    c.width = w; c.height = boxH + 20;
+    ctx.font = FONT;
     ctx.fillStyle = 'rgba(255,255,250,0.95)';
     ctx.strokeStyle = 'rgba(60,40,20,0.9)'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.roundRect(2, 2, w - 4, 54, 14); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(w / 2 - 10, 55); ctx.lineTo(w / 2, 72); ctx.lineTo(w / 2 + 10, 55); ctx.fill(); // хвостик
+    ctx.beginPath(); ctx.roundRect(2, 2, w - 4, boxH, 14); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(w / 2 - 10, boxH + 1); ctx.lineTo(w / 2, boxH + 18); ctx.lineTo(w / 2 + 10, boxH + 1); ctx.fill(); // хвостик
     ctx.fillStyle = '#2a1a0a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(text, w / 2, 30);
+    lines.forEach((l, i) => ctx.fillText(l, w / 2, 11 + LH / 2 + i * LH));
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     this.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-    this.bubble.scale.set(w / 150, 74 / 150, 1);
-    this.bubble.position.y = 2.62; // на месте таблички с именем (её на это время прячем)
+    this.bubble.scale.set(w / 150, c.height / 150, 1);
+    this.bubble.position.y = 2.38 + c.height / 300; // низ облачка — над головой, длинное растёт вверх
     this.root.add(this.bubble);
     this.tag.visible = false;
-    this.sayT = secs;
-    this.idleT = 12 + Math.random() * 8;
+    this.sayT = Math.max(secs, 1.2 + text.length * 0.07); // длинную фразу держим дольше — пока договаривает
+    const [a, b] = TRADER_VOICE.idleEvery;
+    this.idleT = a + Math.random() * (b - a);
+    // голос: рядом — громко, к краю радиуса тише, дальше — не слышно (если не «по рации»)
+    const R = TRADER_VOICE.radius;
+    const vol = radio ? 0.8 : this.dist < R ? 1 - 0.6 * this.dist / R : 0;
+    Voice.speak(text, this.team, vol);
   }
 
-  // Реакция на событие: hello / open / buy / ammo / poor / sword / enemy / bed
-  react(what) {
-    if (what === 'buy' || what === 'open' || what === 'ammo') this.nodT = 0.6;
-    if (what === 'poor' || what === 'enemy' || what === 'sword') this.shakeT = 0.7;
-    if (what === 'hello') this.waveT = 1.8;
+  // Реакция на событие: hello / open / buy / gun / rpg / ammo / poor / sword / enemy / bed / died / kill
+  react(what, radio = false) {
+    if (what === 'buy' || what === 'open' || what === 'ammo' || what === 'gun' || what === 'rpg' || what === 'kill') this.nodT = 0.6;
+    if (what === 'poor' || what === 'enemy' || what === 'sword' || what === 'died') this.shakeT = 0.7;
+    if (what === 'hello' || what === 'kill') this.waveT = 1.8;
     if (what === 'bed') { this.waveT = 1.2; this.shakeT = 1; }
     if (what === 'open' && this.bubble && this.sayT > 0.8) return; // только что поздоровался — просто кивнёт
-    this.say(what);
+    this.say(what, 2.8, radio);
   }
 
   update(dt, playerPos) {
     this.t += dt;
     const dx = playerPos.x - this.pos.x, dz = playerPos.z - this.pos.z, dy = playerPos.y - this.pos.y;
     const dist = Math.hypot(dx, dz);
+    this.dist = Math.hypot(dist, dy); // для громкости голоса
     const turn = (a, b, k) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * Math.min(1, k); };
 
     // игрок подошёл — здороваемся (с запасом, чтобы не дёргалось на границе)
