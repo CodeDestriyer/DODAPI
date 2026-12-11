@@ -399,7 +399,7 @@ class Trader {
   // radio — слышно, даже если игрок далеко (как по рации: «кровать сломали!», «опять погиб?»)
   say(text, secs = 2.8, radio = false) {
     if (TRADER_LINES[text]) {
-      const list = TRADER_LINES[text];
+      const list = TRADER_LINES[text].concat(TRADER_MAT && TRADER_LINES_MAT[text] || []);
       let k = (Math.random() * list.length) | 0;
       if (list.length > 1 && list[k] === this.lastLine) k = (k + 1) % list.length; // не повторять одно и то же подряд
       text = this.lastLine = list[k];
@@ -437,9 +437,9 @@ class Trader {
     this.sayT = Math.max(secs, 1.2 + text.length * 0.07); // длинную фразу держим дольше — пока договаривает
     const [a, b] = TRADER_VOICE.idleEvery;
     this.idleT = a + Math.random() * (b - a);
-    // голос: рядом — громко, к краю радиуса тише, дальше — не слышно (если не «по рации»)
-    const R = TRADER_VOICE.radius;
-    const vol = radio ? 0.8 : this.dist < R ? 1 - 0.6 * this.dist / R : 0;
+    // голос: до 70% радиуса — в полную силу, к краю чуть тише (до 0.7), дальше — не слышно (если не «по рации»)
+    const R = TRADER_VOICE.radius, near = R * 0.7;
+    const vol = radio ? 1 : this.dist < near ? 1 : this.dist < R ? 1 - 0.3 * (this.dist - near) / (R - near) : 0;
     Voice.speak(text, this.team, vol);
   }
 
@@ -450,6 +450,8 @@ class Trader {
     if (what === 'hello' || what === 'kill') this.waveT = 1.8;
     if (what === 'bed') { this.waveT = 1.2; this.shakeT = 1; }
     if (what === 'open' && this.bubble && this.sayT > 0.8) return; // только что поздоровался — просто кивнёт
+    const ch = TRADER_VOICE.chance[what];
+    if (ch !== undefined && Math.random() > ch) return; // не каждый раз болтает — иногда только кивнёт/помашет
     this.say(what, 2.8, radio);
   }
 
