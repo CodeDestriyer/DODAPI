@@ -110,6 +110,8 @@ const Game = {
   },
 
   enemyTeam() { return 1 - this.myTeam; },
+  // Идёт бой по правилам (матч или тренировка в одиночку): смерть настоящая — вещи пропадают, без кровати выбываешь
+  fighting() { return this.phase === 'play' || this.phase === 'solo'; },
 
   // ---------- Каждый кадр ----------
   update(dt) {
@@ -125,7 +127,7 @@ const Game = {
     }
 
     // смерть и возрождение
-    if (!this.alive && !this.eliminated && this.phase === 'play') {
+    if (!this.alive && !this.eliminated && this.fighting()) {
       this.respawnT -= dt;
       UI.setRespawn(Math.ceil(this.respawnT));
       if (this.respawnT <= 0) {
@@ -136,14 +138,26 @@ const Game = {
           UI.setRespawn(0);
           UI.center('ТЫ ВЫБЫЛ', 3);
           Net.send({ t: 'dead', final: true, byEnemy: false, loot: null, how: 'не смог возродиться — кровати нет' });
-          if (Net.isHost) this.endMatch(this.enemyTeam());
+          if (this.phase === 'solo') this.soloRestartT = SOLO_RESTART;
+          else if (Net.isHost) this.endMatch(this.enemyTeam());
         }
+      }
+    }
+    // тренировка: выбыл — через несколько секунд всё начинается заново (иначе висел бы над базой вечно)
+    if (this.eliminated && this.phase === 'solo') {
+      this.soloRestartT -= dt;
+      if (this.soloRestartT <= 0) {
+        this.resetRound();
+        App.player.frozen = false;
+        UI.closeShop(); UI.closeChest();
+        UI.center('ТРЕНИРОВКА ЗАНОВО', 1.5);
+        UI.hud();
       }
     }
 
     // падение в пустоту
     if (this.alive && P.pos.y < VOID_Y) {
-      if (this.phase === 'play') this.die(this.time - this.lastPvpAt < 10, 'упал в пустоту');
+      if (this.fighting()) this.die(this.time - this.lastPvpAt < 10, 'упал в пустоту');
       else P.spawnAt(this.spawnPoint());
     }
 
@@ -595,8 +609,7 @@ const Game = {
         this.hp -= dmg; this.lastHitAt = this.time;
         UI.flashDamage(); Sound.play('hurt'); UI.hud();
         if (this.hp <= 0) {
-          if (this.phase === 'play') this.die(this.time - this.lastPvpAt < 10, 'подорвался на своей ракете');
-          else { this.hp = PLAYER.maxHp; P.spawnAt(this.spawnPoint()); UI.hud(); }
+          this.die(this.time - this.lastPvpAt < 10, 'подорвался на своей ракете');
         }
       }
     }
@@ -928,8 +941,7 @@ const Game = {
     Sound.play('hurt');
     UI.hud();
     if (this.hp > 0) return;
-    if (this.phase === 'play') this.die(false, 'убит боевиком');
-    else { this.hp = PLAYER.maxHp; P.spawnAt(this.spawnPoint()); UI.center('ТЕБЯ ПОДСТРЕЛИЛИ', 1.5); UI.hud(); } // тренировка — просто домой
+    this.die(false, 'убит боевиком'); // и в тренировке тоже по-честному (v0.53): вещи пропадают, без кровати — выбыл
   },
 
   // Боевик убит (team — кто убил). Награда — монетки
@@ -976,7 +988,8 @@ const Game = {
       this.eliminated = true;
       UI.center('ТЫ ВЫБЫЛ', 3);
       UI.feed(carried ? `Ты ${how}, а кровать не стояла — ты выбываешь.` : `Ты ${how}. Кровати нет — ты выбываешь.`);
-      if (Net.isHost) this.endMatch(this.enemyTeam());
+      if (this.phase === 'solo') { this.soloRestartT = SOLO_RESTART; UI.feed('Тренировка начнётся заново через несколько секунд'); }
+      else if (Net.isHost) this.endMatch(this.enemyTeam());
     } else {
       this.respawnT = PLAYER.respawnTime;
       UI.feed(`Ты ${how}.` + (byEnemy && loot.coin ? ' Твои монетки забрал соперник.' : ''));
