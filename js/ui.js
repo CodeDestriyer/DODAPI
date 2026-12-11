@@ -28,6 +28,7 @@ const UI = {
     if (it.gun) return itemIconURL(it.gun, 0);
     if (id === 'ammo') return itemIconURL('ammo', 0);
     if (it.sword !== undefined) return itemIconURL('sword', it.sword);
+    if (it.tool) return itemIconURL(it.tool, 0);
     if (id === 'chest') return blockIconURL('chest_top', 'chest_side');
     if (id === 'bed') return Game.myTeam ? blockIconURL('bed_b_head', 'bed_b_side') : blockIconURL('bed_r_head', 'bed_r_side');
     const tile = id === 'wood' ? 'planks' : id;
@@ -166,7 +167,7 @@ const UI = {
   // картинка товара: блоки — кубиком, мечи/яблоко — пиксельной иконкой
   shopIcon(it) {
     if (it.icon === 'sword') return itemIconURL('sword', it.tier);
-    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg') return itemIconURL(it.icon, 0);
+    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'sledge') return itemIconURL(it.icon, 0);
     if (it.icon === 'chest') return blockIconURL('chest_top', 'chest_side');
     const tile = it.icon;
     return blockIconURL(tile, tile);

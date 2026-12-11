@@ -359,6 +359,21 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
+  } else if (kind === 'sledge') {
+    // кувалда: рукоять по диагонали снизу-слева вверх-вправо, стальной боёк поперёк сверху, тёмный контур
+    const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
+    for (let i = 0; i < 10; i++) { px(2 + i, 13 - i, i < 3 ? '#76502a' : '#a0703c'); px(3 + i, 13 - i, i < 3 ? '#5a3c1e' : '#7e5630'); }
+    // боёк — повёрнут на 45°: диагональная «плитка» поперёк рукояти
+    for (let i = 0; i < 7; i++) {
+      px(8 + i, 1 + i, '#7a8088'); px(7 + i, 2 + i, '#50555c'); px(8 + i, 2 + i, '#50555c'); px(7 + i, 3 + i, '#3c4046');
+    }
+    fill(8, 1, 8, 1, '#9aa0a8');
+    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
+    const outline = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
+      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'ammo') {
     // три латунных патрона стоймя: медная пуля сверху, латунная гильза, тёмное донце, контур
     const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };

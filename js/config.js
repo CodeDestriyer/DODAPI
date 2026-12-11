@@ -3,7 +3,7 @@
 // Баланс меняем здесь, логику — в других файлах.
 // ============================================================
 
-const VERSION = 'v0.51';
+const VERSION = 'v0.52';
 const GAME_TITLE = 'DODAPI';
 
 // Размер мира в блоках (x — ширина, y — высота, z — длина)
@@ -115,6 +115,15 @@ const PLAYER = {
 const SWORDS = [
   { name: 'Нож', dmg: 7, color: 0xd4d8dc, handle: 0x2f3328 },
 ];
+
+// ---------- Кувалда (v0.52, решение владельца) ----------
+// Инструмент «как кирка»: держится двумя руками, ломает блоки быстрее. Бить ею тоже можно, но нож сильнее.
+const SLEDGE = {
+  name: 'Кувалда',
+  breakMul: 1.6,  // ломает в 1.6 раза быстрее руки/ножа (крепкий камень, бетон, дерево — всё)
+  dmg: 4,         // удар — 2 ❤ (нож — 3.5 ❤, кулак — половинка)
+  price: 25,
+};
 
 // ---------- Пистолет ----------
 // ЛКМ — выстрел (один клик — одна пуля), ПКМ — прицелиться, R — перезарядка.
@@ -257,6 +266,7 @@ const ITEMS = {
   ammo:   { name: 'Патроны',        stack: AMMO.stack },
   rpg:    { name: RPG.name,         stack: 1, gun: 'rpg' },
   chest:  { name: 'Сундук',         stack: 1, block: true }, // v0.33: покупается в лавке, ставится куда хочешь (один на игрока)
+  sledge: { name: SLEDGE.name,      stack: 1, tool: 'sledge' }, // v0.52: кувалда — ломает быстрее, двумя руками
   bed:    { name: 'Кровать',        stack: 1, block: true }, // v0.42: свою кровать можно сломать и унести; умер с ней (не поставленной) — выбыл
 };
 SWORDS.forEach((s, i) => (ITEMS['sword' + i] = { name: s.name, stack: 1, sword: i }));
@@ -265,6 +275,8 @@ const SHOP = [
   { name: 'Дерево',         icon: 'planks', count: 16, cost: { coin: 6 }, give: { wood: 16 }, desc: 'Дешёвый блок для мостов и укрытий.' },
   { name: 'Крепкий камень', icon: 'hard',  count: 12, cost: { coin: 24 }, give: { hard: 12 }, desc: 'Очень прочный — обложи им кровать.' },
   { name: 'Нож',            icon: 'sword', tier: 0,   cost: { coin: 20 }, sword: 0, desc: `Урон ${SWORDS[0].dmg / 2} ❤.` },
+  { name: SLEDGE.name,      icon: 'sledge', cost: { coin: SLEDGE.price }, give: { sledge: 1 },
+    desc: `Двумя руками. Ломает блоки в ${SLEDGE.breakMul} раза быстрее. Удар — ${SLEDGE.dmg / 2} ❤.` },
   { name: 'Пистолет',       icon: 'gun',   cost: { coin: 20 }, gun: 'gun',
     desc: `${GUN.dmg / 2} ❤ за попадание, в голову ×${GUN.headMul}. ${GUN.mag} патронов в магазине. Продаётся пустым — купи патроны и нажми R. ПКМ — прицел.` },
   { name: AK.name,          icon: 'ak',    cost: { coin: 55 }, gun: 'ak',

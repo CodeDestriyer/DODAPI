@@ -195,6 +195,15 @@ function loop(now) {
   Grass.update(dt);
   Input.endFrame();
   App.renderer.render(App.scene, App.camera);
+  // рука с предметом — поверх мира (стираем глубину), чтобы не проваливалась в блоки (v0.52)
+  if (App.started) {
+    const h = App.player.hand;
+    h.sync();
+    App.renderer.autoClear = false;
+    App.renderer.clearDepth();
+    App.renderer.render(h.scene, App.camera);
+    App.renderer.autoClear = true;
+  }
 }
 
 setupScene();

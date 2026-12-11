@@ -259,6 +259,7 @@ const Game = {
         // время: в воздухе — в AIR_BREAK_SLOW раз медленнее
         let need = def.time;
         if (!P.onGround) need *= AIR_BREAK_SLOW;
+        if (held && held.kind === 'sledge') need /= SLEDGE.breakMul; // кувалда — быстрее
         this.breaking.f += dt / need;
         // каждые 0.2 с — стук, взмах и пара крошек
         if ((this.breaking.tick -= dt) <= 0) {
@@ -641,6 +642,7 @@ const Game = {
     const s = this.inv[this.slot], it = s && ITEMS[s.id];
     if (!it) return null;
     if (it.sword !== undefined) return { kind: 'sword', tier: it.sword };
+    if (it.tool) return { kind: it.tool }; // кувалда: { kind: 'sledge' }
     if (it.gun) return { kind: 'gun', gun: it.gun };
     if (it.block) return { kind: 'block', type: this.blockOf(s.id) };
     return null;
@@ -883,7 +885,7 @@ const Game = {
   // Сила нашего удара: меч в руке или кулак (как в Майнкрафте — важно, что держишь), в падении — критический (×1.5)
   hitDamage() {
     const P = App.player, held = this.heldItem();
-    const dmg = held && held.kind === 'sword' ? SWORDS[held.tier].dmg : PLAYER.fistDmg;
+    const dmg = held && held.kind === 'sword' ? SWORDS[held.tier].dmg : held && held.kind === 'sledge' ? SLEDGE.dmg : PLAYER.fistDmg;
     const crit = !P.onGround && P.vel.y < -1;
     return { dmg: crit ? Math.round(dmg * 1.5) : dmg, crit };
   },
@@ -1067,6 +1069,7 @@ const Game = {
     if (item.gun && Inv.count(this.inv, item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
     if (item.give && item.give.chest && (MAP.chests[this.myTeam] || Inv.count(this.inv, 'chest')))
       return { why: 'owned', msg: 'Сундук у тебя уже есть', line: 'have' };
+    if (item.give && item.give.sledge && Inv.count(this.inv, 'sledge')) return { why: 'owned', msg: 'Кувалда у тебя уже есть', line: 'have' };
     const price = this.free ? 0 : item.cost.coin, coins = Inv.count(this.inv, 'coin');
     // Сначала проверяем место, потом деньги: если покупке негде лечь, честно пишем «нет места»,
     // даже когда и монеток мало (иначе игрок накопит, а купить всё равно не сможет).
@@ -1099,7 +1102,7 @@ const Game = {
     // РПГ одноразовая, её заряд один и перезарядки нет — она приходит заряженной.
     if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
     // новый меч/пистолет попал в хотбар — сразу берём в руку
-    if (item.sword !== undefined || item.gun) { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
+    if (item.sword !== undefined || item.gun || id === 'sledge') { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
     UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
     // про стволы и РПГ у торговца отдельные напутствия
     tr.react(id === 'ammo' ? (Math.random() < 0.5 ? 'ammo' : 'buy') : id === 'rpg' ? 'rpg' : item.gun && Math.random() < 0.6 ? 'gun' : 'buy');

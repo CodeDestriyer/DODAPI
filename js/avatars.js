@@ -175,6 +175,8 @@ class Avatar {
     if (what && what.kind === 'gun') { // рука поднята — ствол вперёд (автомат длиннее — его не увеличиваем так сильно)
       m.rotation.x = -Math.PI / 2; m.position.set(0, 0.05, 0); m.scale.setScalar(what.gun === 'ak' || what.gun === 'rpg' ? 0.95 : 1.3);
     }
+    if (what && what.kind === 'sledge') m.rotation.x = -Math.PI / 2 - 0.5; // кувалда: рукоять вперёд-вверх
+    this.twoHand = !!(what && what.kind === 'sledge'); // кувалду держит двумя руками
     this.hasGun = !!(what && what.kind === 'gun');
     this.gunMesh = this.hasGun ? m : null;
     this.heldSlot.add(m);
@@ -225,6 +227,12 @@ class Avatar {
       this.armR.rotation.x = aim; this.armR.rotation.y = 0.15;
       this.armL.rotation.x = aim; this.armL.rotation.y = -0.45;
       if ((this.flashT -= dt) <= 0 && this.gunMesh) this.gunMesh.userData.flash.visible = false;
+    }
+    if (this.twoHand) {
+      // кувалда: обе руки вперёд-вниз на рукояти, при ударе — замах вверх
+      const sw = Math.sin(this.swingT * Math.PI) * 1.1;
+      this.armR.rotation.x = 0.75 + sw; this.armR.rotation.y = 0.2;
+      this.armL.rotation.x = 0.75 + sw; this.armL.rotation.y = -0.55;
     }
     this.body.position.y = this.sneak ? 1.02 : 1.1;
     this.body.rotation.x = this.sneak ? 0.35 : 0;

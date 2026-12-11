@@ -245,6 +245,8 @@ const ItemMeshes = {
       box(0.065, 0.025, 0.065, 0x1e1f22, 0, -0.02);                   // насечки на рукояти
       box(0.065, 0.025, 0.065, 0x1e1f22, 0, -0.08);
       box(0.07, 0.03, 0.07, 0x1e1f22, 0, -0.145);                     // навершие
+    } else if (what.kind === 'sledge') {
+      this.buildSledge(g, basic);
     } else if (what.kind === 'gun' && what.gun === 'ak') {
       this.buildAK(g, basic);
     } else if (what.kind === 'gun' && what.gun === 'rpg') {
@@ -324,6 +326,24 @@ const ItemMeshes = {
   },
 };
 
+// Кувалда (v0.52): длинная деревянная рукоять вверх (+y) из правого кулака (начало координат),
+// сверху — тяжёлый стальной боёк поперёк. userData.leftGrip — где рукоять держит левая рука.
+ItemMeshes.buildSledge = function (g, basic) {
+  const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); g.add(m); return m; };
+  const WOOD = 0xa0703c, WOOD_D = 0x76502a, STEEL = 0x50555c, STEEL_L = 0x7a8088, STEEL_D = 0x2c2f33;
+  box(0.05, 0.7, 0.05, WOOD, 0, 0.2, 0);              // рукоять
+  box(0.054, 0.012, 0.054, WOOD_D, 0, 0.0, 0);        // обмотка снизу (тёмные полоски)
+  box(0.054, 0.012, 0.054, WOOD_D, 0, -0.06, 0);
+  box(0.058, 0.03, 0.058, WOOD_D, 0, -0.14, 0);       // утолщение на конце рукояти
+  box(0.11, 0.12, 0.3, STEEL, 0, 0.6, 0);             // боёк
+  box(0.114, 0.02, 0.3, STEEL_L, 0, 0.655, 0);        // светлая кромка сверху
+  box(0.12, 0.13, 0.03, STEEL_D, 0, 0.6, 0.155);      // торцы бойка (потемнее)
+  box(0.12, 0.13, 0.03, STEEL_D, 0, 0.6, -0.155);
+  box(0.07, 0.05, 0.07, STEEL_D, 0, 0.525, 0);        // клин, где рукоять входит в боёк
+  const grip = new THREE.Object3D(); grip.position.set(0, 0.3, 0); g.add(grip);
+  g.userData.leftGrip = grip;
+};
+
 ItemMeshes.buildRPG = function (g, basic) {
   // РПГ (v0.40): восьмигранная оливковая труба, деревянная накладка посередине, сзади раструб,
   // спереди ракета с тёмной боеголовкой. Снизу две рукояти: задняя — для правой руки (здесь начало координат),
@@ -384,9 +404,14 @@ const GUN_HOLD = {
   rpg: { hip: [0.28, 0.04, -0.38], ads: [0.12, -0.279, -0.36], tilt: 0, left: [-0.02, -0.04, -0.5], leftTo: [-0.5, -0.55, -0.15], keepFist: true },
 };
 
-// Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, '' пусто
+// Как держать кувалду от первого лица: rot — наклон (рукоять из правого кулака вверх-влево),
+// leftTo — куда уходит левый локоть (от кулака на рукояти).
+const SLEDGE_HOLD = { rot: [-0.6, 0, 1.0], leftTo: [-0.9, -0.2, 0.3] }; // leftTo — в осях самой кувалды
+
+// Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, 'h' кувалда, '' пусто
 function itemCode(what) {
   if (!what) return '';
+  if (what.kind === 'sledge') return 'h';
   return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : what.gun === 'ak' ? 'a' : what.gun === 'rpg' ? 'r' : 'g';
 }
 function itemFromCode(code) {
@@ -396,6 +421,7 @@ function itemFromCode(code) {
   if (code[0] === 'g') return { kind: 'gun', gun: 'gun' };
   if (code[0] === 'a') return { kind: 'gun', gun: 'ak' };
   if (code[0] === 'r') return { kind: 'gun', gun: 'rpg' };
+  if (code[0] === 'h') return { kind: 'sledge' };
   return null;
 }
 
@@ -406,7 +432,14 @@ class HeldItem {
   constructor(camera) {
     this.root = new THREE.Group();
     this.root.scale.setScalar(0.75);
-    camera.add(this.root);
+    // v0.52: рука с предметом живёт в СВОЕЙ маленькой сцене и рисуется поверх мира (main.js: сначала мир,
+    // потом стираем глубину и рисуем руку). Поэтому ствол больше не уходит в стену, когда стоишь вплотную.
+    // pivot каждый кадр повторяет положение камеры (sync).
+    this.camera = camera;
+    this.scene = new THREE.Scene();
+    this.pivot = new THREE.Group();
+    this.scene.add(this.pivot);
+    this.pivot.add(this.root);
     // рука: кулак (кожа) + камуфляжный рукав (как у бойца, v0.45). Тянется из правого нижнего угла к центру.
     this.arm = new THREE.Group();
     this.root.add(this.arm);
@@ -426,6 +459,13 @@ class HeldItem {
     this.bob = 0;
   }
 
+  // Поставить руку туда же, где камера (перед рисованием и перед расчётом дула)
+  sync() {
+    this.camera.updateMatrixWorld();
+    this.camera.matrixWorld.decompose(this.pivot.position, this.pivot.quaternion, this.pivot.scale);
+    this.pivot.updateMatrixWorld(true);
+  }
+
   setTeam(team) { this.sleeve.material.map = camoTexture(team); this.sleeve.material.needsUpdate = true; }
 
   show(what) {
@@ -436,14 +476,18 @@ class HeldItem {
     this.current = ItemMeshes.build(what);
     if (what && what.kind === 'sword') this.current.rotation.set(-0.6, 0, 0.15);
     if (what && what.kind === 'block') this.current.rotation.set(0, 0.6, 0);
+    if (what && what.kind === 'sledge') this.current.rotation.set(SLEDGE_HOLD.rot[0], SLEDGE_HOLD.rot[1], SLEDGE_HOLD.rot[2]);
     this.gun = what && what.kind === 'gun';
     this.hold = this.gun ? GUN_HOLD[what.gun] || GUN_HOLD.gun : null;
     // у автомата левая рука держит цевьё. Делаем её как правую (та же толщина, кулак + рукав),
     // а не тонкой палкой: кулак обхватывает цевьё снизу, рука уходит вниз-влево-назад за край экрана.
+    // У кувалды (v0.52) левый кулак — на рукояти (userData.leftGrip), локоть — SLEDGE_HOLD.leftTo.
     this.leftArm = null;
-    if (this.gun && this.hold && this.hold.left) {
+    const lg = this.current.userData.leftGrip;
+    if ((this.gun && this.hold && this.hold.left) || lg) {
       const la = new THREE.Group();
-      const grip = new THREE.Vector3(...this.hold.left), to = new THREE.Vector3(...(this.hold.leftTo || [-0.42, -0.6, -0.02])); // куда уходит локоть
+      const grip = lg ? lg.position.clone() : new THREE.Vector3(...this.hold.left);
+      const to = new THREE.Vector3(...(lg ? SLEDGE_HOLD.leftTo : this.hold.leftTo || [-0.42, -0.6, -0.02])); // куда уходит локоть
       const arm = new THREE.Group();            // ось руки: +z — от кулака к локтю
       arm.position.copy(grip);
       arm.lookAt(to);
@@ -466,7 +510,7 @@ class HeldItem {
   muzzlePos() {
     const m = this.current && this.current.userData.muzzle;
     if (!m) return null;
-    this.root.updateMatrixWorld(true);
+    this.sync();
     return m.getWorldPosition(new THREE.Vector3());
   }
 
