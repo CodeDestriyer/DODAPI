@@ -53,7 +53,7 @@ const UI = {
     let h = '';
     for (let i = 0; i < PLAYER.maxHp / 2; i++) h += hp >= (i + 1) * 2 ? '<i class="full">♥</i>' : hp === i * 2 + 1 ? '<i class="half">♥</i>' : '<i>♥</i>';
     $('hearts').innerHTML = h;
-    $('res').innerHTML = `<img class="coin" src="${itemIconURL('coin', 0)}"> ${Inv.count(inv, 'coin')}`;
+    $('res').innerHTML = Game.free ? 'тестовый режим' : `<img class="coin" src="${itemIconURL('coin', 0)}"> ${Inv.count(inv, 'coin')}`;
     this.updateShop(); // монетки могли прийти, пока лавка открыта
 
     const slots = $('hotbar').children;
@@ -194,7 +194,7 @@ const UI = {
   updateShop() {
     if (!Game.shopOpen) return;
     const inv = Game.inv, coins = Inv.count(inv, 'coin'), coinImg = `<img src="${itemIconURL('coin', 0)}">`;
-    $('shopCoins').innerHTML = `${coinImg} ${coins}`;
+    $('shopCoins').innerHTML = Game.free ? 'всё бесплатно' : `${coinImg} ${coins}`;
     [...$('shopList').children].forEach((b, i) => {
       const it = SHOP[i];
       // нельзя купить (уже есть / не хватает монеток / нет места) — плитка серая
@@ -204,7 +204,7 @@ const UI = {
       b.querySelector('.tprice').innerHTML =
         why === 'owned' ? '✔ есть' :
         why === 'full' ? 'нет места' :
-        `${coinImg} ${it.cost.coin} <i class="lock">🔒</i>`;
+        Game.free ? 'бесплатно' : `${coinImg} ${it.cost.coin} <i class="lock">🔒</i>`;
     });
   },
 

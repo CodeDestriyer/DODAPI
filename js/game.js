@@ -10,6 +10,7 @@
 // ============================================================
 
 const Game = {
+  free: false,        // тестовый режим: лавка бесплатная, монеток нет вообще
   phase: 'solo',      // 'solo' — один в комнате (тренировка), 'countdown', 'play', 'end'
   myTeam: 0,
   myName: 'Игрок',
@@ -649,6 +650,7 @@ const Game = {
 
   // Получить предметы (монетки с генератора, добычу). Не влезло — пропадает, об этом пишем
   give(id, n) {
+    if (this.free && id === 'coin') return; // в тестовом режиме монетки не нужны
     const left = Inv.add(this.inv, id, n);
     if (left > 0) UI.feed(`Инвентарь полон — ${ITEMS[id].name.toLowerCase()} ×${left} пропало`);
     UI.hud();
@@ -855,7 +857,7 @@ const Game = {
 
   // Боевик убит (team — кто убил). Награда — монетки
   mobKilled(team, coin) {
-    if (team === this.myTeam) { this.give('coin', coin); Sound.play('coin'); UI.feed(`Боевик убит +${coin} 🪙`); UI.hud(); }
+    if (team === this.myTeam) { this.give('coin', coin); Sound.play('coin'); UI.feed(this.free ? 'Боевик убит' : `Боевик убит +${coin} 🪙`); UI.hud(); }
     else UI.feed(`${this.remoteName} убил боевика`);
   },
 
@@ -916,6 +918,7 @@ const Game = {
 
   // ---------- Генераторы ----------
   runGenerators(dt) {
+    if (this.free) return; // тестовый режим: генераторы стоят, монетки не нужны
     for (const g of this.gens) {
       if (g.count >= g.max) continue;
       g.t += dt;
@@ -987,7 +990,7 @@ const Game = {
     if (item.gun && Inv.count(this.inv, item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
     if (item.give && item.give.chest && (MAP.chests[this.myTeam] || Inv.count(this.inv, 'chest')))
       return { why: 'owned', msg: 'Сундук у тебя уже есть', line: 'have' };
-    const price = item.cost.coin, coins = Inv.count(this.inv, 'coin');
+    const price = this.free ? 0 : item.cost.coin, coins = Inv.count(this.inv, 'coin');
     // Сначала проверяем место, потом деньги: если покупке негде лечь, честно пишем «нет места»,
     // даже когда и монеток мало (иначе игрок накопит, а купить всё равно не сможет).
     // Монетки снимаем заранее — вдруг их ячейка опустеет и как раз освободит место.

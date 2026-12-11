@@ -62,9 +62,12 @@ function setupMenu() {
   $('name').value = localStorage.getItem('nk_name') || 'Игрок' + ((Math.random() * 900 + 100) | 0);
   const params = new URLSearchParams(location.search);
   if (params.get('join')) $('code').value = params.get('join').toUpperCase();
-  if (params.has('local')) $('modeLocal').checked = true;
+  if (params.has('test') || params.has('local')) $('modeTest').checked = true;
 
-  const mode = () => ($('modeLocal').checked ? 'local' : 'online');
+  // Тестовый режим: связь через вкладки этого браузера (BroadcastChannel, интернет не нужен),
+  // можно играть одному; всё в лавке бесплатно, монеток нет (Game.free).
+  const test = () => $('modeTest').checked;
+  const mode = () => (test() ? 'local' : 'online');
   const name = () => { const n = $('name').value.trim().slice(0, 14) || 'Игрок'; localStorage.setItem('nk_name', n); return n; };
   const busy = (text) => { $('status').textContent = text; $('create').disabled = $('join').disabled = !!text; };
 
@@ -81,8 +84,8 @@ function setupMenu() {
     busy('Создаю комнату…');
     const n = name();
     Net.on('ready', (code) => {
-      startGame(n, 0);
-      const link = location.origin + location.pathname + '?join=' + code + (mode() === 'local' ? '&local' : '');
+      startGame(n, 0, test());
+      const link = location.origin + location.pathname + '?join=' + code + (test() ? '&test' : '');
       UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
       $('copyLink').onclick = () => { navigator.clipboard.writeText(link); UI.feed('Ссылка скопирована — отправь её другу'); };
     });
@@ -95,7 +98,7 @@ function setupMenu() {
     busy('Подключаюсь…');
     const n = name();
     Net.on('ready', () => {
-      startGame(n, 1);
+      startGame(n, 1, test());
       UI.lobby('Подключено, ждём начала…');
       Net.send({ t: 'hello', name: n });
     });
@@ -108,11 +111,12 @@ function setupMenu() {
   $('shopClose').onclick = () => UI.closeShop();
 }
 
-function startGame(name, team) {
+function startGame(name, team, free) {
   $('menu').hidden = true;
   $('hud').hidden = false;
   App.started = true;
   UI.init();
+  Game.free = !!free; // тестовый режим — всё бесплатно
   Game.init(name, team);
   App.lock();
 }
