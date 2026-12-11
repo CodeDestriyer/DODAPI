@@ -1055,13 +1055,13 @@ const Game = {
       case 'hello': // гость представился (видит только хост)
         this.remoteName = m.name;
         if (this.remote) this.remote.dispose();
-        this.remote = new Avatar(App.scene, m.name, 1);
+        this.remote = new Avatar(App.scene, m.name, this.enemyTeam()); // гостю — команда, которую не выбрал хост
         UI.lobby(`Код комнаты: <b>${Net.code}</b> — против тебя: <b>${escapeHtml(m.name)}</b>`);
-        Net.send({ t: 'start', hostName: this.myName });
+        Net.send({ t: 'start', hostName: this.myName, hostTeam: this.myTeam });
         this.startMatch();
         break;
       case 'start': // хост начал матч (видит только гость)
-        if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, 0); }
+        if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam()); }
         UI.lobby(`Комната <b>${Net.code}</b> — против тебя: <b>${escapeHtml(this.remoteName)}</b>`);
         this.startMatch();
         break;

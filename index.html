@@ -13,8 +13,7 @@
 <!-- ===== Стартовое меню ===== -->
 <div id="menu">
   <div class="panel">
-    <h1>DODAPI</h1>
-    <div class="sub"><span id="version"></span></div>
+    <h1>DODAPI <span id="version"></span></h1>
 
     <label>Твой ник <input id="name" maxlength="14"></label>
 
@@ -30,6 +29,17 @@
       <button id="join">Войти по коду</button>
     </div>
     <div id="status"></div>
+  </div>
+
+  <!-- Твой персонаж: крутится, можно повернуть мышкой; выбор команды (и скина — потом) -->
+  <div class="panel" id="hero">
+    <div class="heroTitle">Твой персонаж</div>
+    <canvas id="heroView"></canvas>
+    <div class="teamPick">
+      <button id="pickRed" class="red">Красные</button>
+      <button id="pickBlue" class="blue">Синие</button>
+    </div>
+    <div class="skinLine">Скин: <b>Обычный</b> · новые — скоро</div>
   </div>
 </div>
 
@@ -116,6 +126,7 @@
 <script src="js/net.js"></script>
 <script src="js/game.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/hero.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

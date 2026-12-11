@@ -1,0 +1,113 @@
+// ============================================================
+// hero.js — ТВОЙ ПЕРСОНАЖ В МЕНЮ (справа от меню)
+// Тот же человечек, что видит соперник (Avatar из avatars.js),
+// в своей маленькой 3D-сцене: медленно крутится, его можно повернуть мышкой.
+// Кнопки «Красные / Синие» — за кого хочешь играть (запоминается).
+// Скины — потом: сюда же добавится выбор внешности.
+// ============================================================
+
+const Hero = {
+  team: 0,          // выбранная команда: 0 — красные, 1 — синие
+  name: '',
+  running: false,
+
+  init() {
+    const t = Number(localStorage.getItem('nk_team'));
+    this.team = t === 1 ? 1 : 0;
+
+    const canvas = $('heroView');
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setSize(canvas.clientWidth || 220, canvas.clientHeight || 300, false);
+
+    this.scene = new THREE.Scene();
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 2.2));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+    sun.position.set(-0.6, 1, -0.8);
+    this.scene.add(sun);
+    // подставка под ногами
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.7, 0.12, 24),
+      new THREE.MeshLambertMaterial({ color: 0x3a3d48 }));
+    stand.position.y = -0.06;
+    this.scene.add(stand);
+
+    this.camera = new THREE.PerspectiveCamera(32, 220 / 300, 0.1, 50);
+    this.camera.position.set(0, 1.45, -5.3); // лицо человечка смотрит в сторону −z
+    this.camera.lookAt(0, 1.15, 0);
+
+    // повернуть мышкой (или пальцем)
+    this.yaw = 0.5; this.spin = 0.5; this.dragX = null;
+    canvas.addEventListener('pointerdown', (e) => { this.dragX = e.clientX; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointermove', (e) => {
+      if (this.dragX === null) return;
+      this.yaw += (e.clientX - this.dragX) * 0.012; this.dragX = e.clientX;
+    });
+    const up = () => { this.dragX = null; };
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+
+    $('pickRed').onclick = () => this.setTeam(0);
+    $('pickBlue').onclick = () => this.setTeam(1);
+    this.setTeam(this.team);
+
+    this.running = true;
+    let last = performance.now();
+    const loop = (now) => {
+      if (!this.running) return;
+      requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      this.animate(dt);
+      this.renderer.render(this.scene, this.camera);
+    };
+    requestAnimationFrame(loop);
+  },
+
+  setTeam(team) {
+    this.team = team;
+    localStorage.setItem('nk_team', String(team));
+    $('pickRed').classList.toggle('on', team === 0);
+    $('pickBlue').classList.toggle('on', team === 1);
+    this.rebuild();
+  },
+
+  // Ник поменяли — обновить табличку над головой
+  setName(name) {
+    if (name === this.name) return;
+    this.name = name;
+    this.rebuild();
+  },
+
+  rebuild() {
+    if (!this.scene) return;
+    if (this.avatar) this.avatar.dispose();
+    this.avatar = new Avatar(this.scene, this.name || 'Игрок', this.team);
+    this.t = 0;
+  },
+
+  // «Живой» человечек: дышит, покачивает руками, иногда машет
+  animate(dt) {
+    const a = this.avatar;
+    if (!a) return;
+    this.t += dt;
+    if (this.dragX === null) this.yaw += dt * this.spin;
+    a.root.rotation.y = this.yaw;
+    const breathe = Math.sin(this.t * 2);
+    a.body.position.y = 1.1 + breathe * 0.008;
+    a.head.position.y = 1.45 + breathe * 0.008;
+    a.armL.rotation.z = -0.06 - breathe * 0.03;
+    a.armR.rotation.z = 0.06 + breathe * 0.03;
+    // раз в 6 секунд машет правой рукой: поднимает в сторону и качает кистью
+    const w = this.t % 6;
+    if (w < 1.6) {
+      const up = Math.min(1, w / 0.3, (1.6 - w) / 0.3); // плавно поднять и опустить
+      a.armR.rotation.z = 0.06 + up * (2.4 + Math.sin(w * 12) * 0.3);
+    }
+    a.head.rotation.y = Math.sin(this.t * 0.7) * 0.15;
+  },
+
+  // Игра началась — превью больше не нужно
+  stop() {
+    this.running = false;
+    if (this.renderer) { this.renderer.dispose(); this.renderer.forceContextLoss(); }
+  },
+};
