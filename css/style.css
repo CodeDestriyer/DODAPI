@@ -17,7 +17,20 @@ h1 { font-size: 34px; color: #ffd84a; }
 /* ============ Меню ============ */
 #menu, #pause, #shop, #chest, #end, #fatal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 10; }
 #menu { background: linear-gradient(rgba(0,0,0,0.15), rgba(0,0,0,0.45)); }
-#menu .sub { color: #bbb; margin-bottom: 16px; font-size: 14px; }
+#menu { gap: 18px; flex-wrap: wrap; }
+#menu h1 { margin-bottom: 16px; }
+#version { font-size: 15px; color: #bbb; text-shadow: 1px 1px 0 #000; vertical-align: middle; margin-left: 6px; }
+/* твой персонаж справа от меню */
+#hero { width: 260px; max-width: 92vw; padding: 16px 18px; text-align: center; }
+.heroTitle { font-weight: bold; margin-bottom: 6px; }
+#heroView { width: 220px; height: 300px; display: block; margin: 0 auto 10px; cursor: grab; }
+#heroView:active { cursor: grabbing; }
+.teamPick { display: flex; gap: 8px; }
+.teamPick button { flex: 1; padding: 8px 6px; opacity: 0.55; }
+.teamPick button.red { background: #a83434; }
+.teamPick button.blue { background: #3450a8; }
+.teamPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
+.skinLine { margin-top: 10px; font-size: 13px; color: #aaa; }
 #menu label { display: block; margin-bottom: 12px; }
 #menu #name { width: 100%; margin-top: 4px; }
 .modes { display: flex; gap: 16px; font-size: 14px; flex-wrap: wrap; }

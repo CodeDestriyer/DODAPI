@@ -29,6 +29,7 @@ const UI = {
     if (id === 'ammo') return itemIconURL('ammo', 0);
     if (it.sword !== undefined) return itemIconURL('sword', it.sword);
     if (id === 'chest') return blockIconURL('chest_top', 'chest_side');
+    if (id === 'bed') return Game.myTeam ? blockIconURL('bed_b_head', 'bed_b_side') : blockIconURL('bed_r_head', 'bed_r_side');
     const tile = id === 'wood' ? 'planks' : id;
     return blockIconURL(tile, tile);
   },
@@ -63,7 +64,7 @@ const UI = {
     }
     if (Game.chestOpen) this.renderInv(); // окно сундука открыто — тоже обновить
 
-    const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${Game.beds[t] ? '🛏️ цела' : '❌ сломана'}</span>`;
+    const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${!Game.beds[t] ? '❌ сломана' : MAP.beds[t] ? '🛏️ стоит' : '✋ не стоит!'}</span>`;
     $('beds').innerHTML = bed(0) + bed(1);
     this.itemName();
     // патроны — только когда ствол в руке: «в магазине / в запасе»
