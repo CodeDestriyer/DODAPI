@@ -69,13 +69,20 @@ function setupMenu() {
   const test = () => $('modeTest').checked;
   const mode = () => (test() ? 'local' : 'online');
   const name = () => { const n = $('name').value.trim().slice(0, 14) || 'Игрок'; localStorage.setItem('nk_name', n); return n; };
+  let joining = null; // ник гостя, пока ждём 'start' от хоста
   const busy = (text) => { $('status').textContent = text; $('create').disabled = $('join').disabled = !!text; };
 
   Net.on('error', (text) => {
     if (App.started) UI.fatal(text);
     else { busy(''); $('status').textContent = text; }
   });
-  Net.on('message', (from, m) => Game.onMessage(from, m));
+  Net.on('message', (from, m) => {
+    if (!App.started) { // гость ещё в меню: ждём от хоста 'start' — в нём команда хоста
+      if (m.t === 'start' && joining) beginAsGuest(m);
+      else return;
+    }
+    Game.onMessage(from, m);
+  });
   Net.on('join', (id) => Game.onPeerJoin(id));
   Net.on('leave', (id) => Game.onPeerLeave(id));
 
@@ -84,7 +91,7 @@ function setupMenu() {
     busy('Создаю комнату…');
     const n = name();
     Net.on('ready', (code) => {
-      startGame(n, 0, test());
+      startGame(n, Hero.team, test()); // хост играет за ту команду, которую выбрал
       const link = location.origin + location.pathname + '?join=' + code + (test() ? '&test' : '');
       UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
       $('copyLink').onclick = () => { navigator.clipboard.writeText(link); UI.feed('Ссылка скопирована — отправь её другу'); };
@@ -98,14 +105,29 @@ function setupMenu() {
     busy('Подключаюсь…');
     const n = name();
     Net.on('ready', () => {
-      startGame(n, 1, test());
-      UI.lobby('Подключено, ждём начала…');
-      Net.send({ t: 'hello', name: n });
+      // команду решает хост: он выбрал свою, гостю достаётся другая (её узнаем из 'start')
+      busy('Подключено, ждём хоста…');
+      joining = n;
+      Net.send({ t: 'hello', name: n, team: Hero.team });
     });
     Net.join(mode(), code);
   };
 
-  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName }); Game.startMatch(); App.lock(); };
+  // Хост прислал 'start': берём команду, противоположную его
+  function beginAsGuest(m) {
+    const team = 1 - (m.hostTeam === 1 ? 1 : 0); // старые версии не шлют hostTeam — хост красный
+    const wanted = Hero.team, n = joining;
+    joining = null;
+    startGame(n, team, test());
+    const za = ['красных', 'синих'];
+    if (team !== wanted) UI.feed(`За ${za[wanted]} уже играет соперник — ты за ${za[team]}`);
+  }
+
+  $('name').addEventListener('input', () => Hero.setName($('name').value.trim().slice(0, 14) || 'Игрок'));
+  Hero.init();
+  Hero.setName($('name').value.trim().slice(0, 14) || 'Игрок');
+
+  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName, hostTeam: Game.myTeam }); Game.startMatch(); App.lock(); };
   $('fatalBtn').onclick = () => location.href = location.pathname;
   $('pause').onclick = () => App.lock();
   $('shopClose').onclick = () => UI.closeShop();
@@ -115,6 +137,7 @@ function startGame(name, team, free) {
   $('menu').hidden = true;
   $('hud').hidden = false;
   App.started = true;
+  Hero.stop();
   UI.init();
   Game.free = !!free; // тестовый режим — всё бесплатно
   Game.init(name, team);
