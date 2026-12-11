@@ -26,6 +26,7 @@ const UI = {
     const it = ITEMS[id];
     if (id === 'coin') return itemIconURL('coin', 0);
     if (it.gun) return itemIconURL(it.gun, 0);
+    if (id === 'ammo') return itemIconURL('ammo', 0);
     if (it.sword !== undefined) return itemIconURL('sword', it.sword);
     const tile = id === 'wool' ? (Game.myTeam === 1 ? 'wool_b' : 'wool_r') : id;
     return blockIconURL(tile, tile);
@@ -64,14 +65,16 @@ const UI = {
     const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${Game.beds[t] ? '🛏️ цела' : '❌ сломана'}</span>`;
     $('beds').innerHTML = bed(0) + bed(1);
     this.itemName();
-    // патроны — только когда ствол в руке
+    // патроны — только когда ствол в руке: «в магазине / в запасе»
     const a = $('ammo');
     const gun = inv[Game.slot] && ITEMS[inv[Game.slot].id].gun;
     a.hidden = !gun;
     if (gun) {
-      const n = Game.ammo[gun], G = GUNS[gun];
+      const n = Game.ammo[gun], G = GUNS[gun], left = Game.ammoLeft();
       a.classList.toggle('low', n <= Math.ceil(G.mag / 4));
-      a.innerHTML = Game.reloadT > 0 && Game.reloadGun === gun ? '<span class="rl">перезарядка…</span>' : `<b>${n}</b> / ${G.mag}`;
+      a.classList.toggle('none', left === 0);
+      a.innerHTML = Game.reloadT > 0 && Game.reloadGun === gun ? '<span class="rl">перезарядка…</span>' :
+        `<b>${n}</b> / <span class="left">${left}</span>` + (left === 0 && n === 0 ? ' <span class="rl">нет патронов</span>' : '');
     }
   },
 
@@ -160,7 +163,7 @@ const UI = {
   // картинка товара: блоки — кубиком, мечи/яблоко — пиксельной иконкой
   shopIcon(it) {
     if (it.icon === 'sword') return itemIconURL('sword', it.tier);
-    if (it.icon === 'gun' || it.icon === 'ak') return itemIconURL(it.icon, 0);
+    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo') return itemIconURL(it.icon, 0);
     const tile = it.icon === 'wool' ? (Game.myTeam === 1 ? 'wool_b' : 'wool_r') : it.icon;
     return blockIconURL(tile, tile);
   },

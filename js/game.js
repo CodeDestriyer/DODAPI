@@ -282,10 +282,11 @@ const Game = {
   },
 
   // ---------- Стволы (пистолет, автомат) ----------
-  // Полные магазины у всех стволов: { gun: 12, ak: 30 }. Патроны у каждого ствола свои.
-  fullAmmo() {
+  // Сколько заряжено в магазин каждого ствола: { gun: 12, ak: 30 } (полные) или n у всех.
+  // Запас патронов — отдельно, предметом 'ammo' в инвентаре (он общий на оба ствола).
+  fullAmmo(n) {
     const a = {};
-    for (const id in GUNS) a[id] = GUNS[id].mag;
+    for (const id in GUNS) a[id] = n === undefined ? GUNS[id].mag : n;
     return a;
   },
 
@@ -300,17 +301,28 @@ const Game = {
       else {
         this.reloadT -= dt;
         App.player.hand.reloadK = 1 - Math.max(0, this.reloadT) / G.reload;
-        if (this.reloadT <= 0) { this.ammo[gunId] = G.mag; App.player.hand.reloadK = 0; Sound.play('reload2'); UI.hud(); }
+        if (this.reloadT <= 0) {
+          // в магазин идёт столько, сколько есть в запасе (общие патроны в инвентаре)
+          this.ammo[gunId] += Inv.take(this.inv, 'ammo', G.mag - this.ammo[gunId]);
+          App.player.hand.reloadK = 0; Sound.play('reload2'); UI.hud();
+        }
       }
     }
   },
 
-  // R или пустой магазин — перезаряжаем ствол, который в руке
-  reload() {
+  // Сколько патронов в запасе (в инвентаре, не считая заряженных в магазины)
+  ammoLeft() { return Inv.count(this.inv, 'ammo'); },
+
+  // R или пустой магазин — перезаряжаем ствол, который в руке. tell — сказать, если патронов нет
+  reload(tell = true) {
     const h = this.heldItem();
     if (!h || h.kind !== 'gun' || !this.alive) return;
     const id = h.gun;
     if (this.reloadT > 0 || this.ammo[id] >= GUNS[id].mag) return;
+    if (this.ammoLeft() <= 0) { // запас пуст — перезаряжать нечем
+      if (tell) { UI.center('Нет патронов — купи у торговца', 1.5); Sound.play('empty'); }
+      return;
+    }
     this.reloadT = GUNS[id].reload;
     this.reloadGun = id;
     Sound.play('reload');
@@ -331,7 +343,7 @@ const Game = {
   shoot(id, click) {
     const P = App.player, G = GUNS[id];
     if (this.gunCd > 0 || this.reloadT > 0) return;
-    if (this.ammo[id] <= 0) { if (click) { Sound.play('empty'); this.gunCd = 0.25; } this.reload(); return; }
+    if (this.ammo[id] <= 0) { if (click) { Sound.play('empty'); this.gunCd = 0.25; } this.reload(click); return; }
     this.ammo[id]--;
     this.gunCd = G.fireDelay;
     const eye = P.eyePos(), dir = P.lookDir();
@@ -654,7 +666,8 @@ const Game = {
     const loot = { coin: Inv.count(this.inv, 'coin') };
     const final = !this.beds[this.myTeam];
     this.inv = Inv.make(INV_SIZE); // всё пропадает (меч и пистолет тоже); сундук на базе — цел
-    this.ammo = this.fullAmmo(); this.reloadT = 0; App.player.hand.reloadK = 0; App.player.aiming = false;
+    // магазины пустеют (иначе ствол из сундука после смерти был бы заряжен бесплатно)
+    this.ammo = this.fullAmmo(0); this.reloadT = 0; App.player.hand.reloadK = 0; App.player.aiming = false;
     this.hp = PLAYER.maxHp;
     this.breaking = null;
     Net.send({ t: 'dead', final, byEnemy, loot: byEnemy ? loot : null, how });
@@ -784,7 +797,7 @@ const Game = {
     // новый меч/пистолет попал в хотбар — сразу берём в руку
     if (item.sword !== undefined || item.gun) { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
     UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
-    tr.react('buy');
+    tr.react(id === 'ammo' && Math.random() < 0.5 ? 'ammo' : 'buy');
     Sound.play('coin');
     UI.hud();
     UI.shopResult(i, true);

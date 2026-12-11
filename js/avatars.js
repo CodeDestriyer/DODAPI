@@ -420,9 +420,9 @@ class Trader {
     this.idleT = 12 + Math.random() * 8;
   }
 
-  // Реакция на событие: hello / open / buy / poor / sword / enemy / bed
+  // Реакция на событие: hello / open / buy / ammo / poor / sword / enemy / bed
   react(what) {
-    if (what === 'buy' || what === 'open') this.nodT = 0.6;
+    if (what === 'buy' || what === 'open' || what === 'ammo') this.nodT = 0.6;
     if (what === 'poor' || what === 'enemy' || what === 'sword') this.shakeT = 0.7;
     if (what === 'hello') this.waveT = 1.8;
     if (what === 'bed') { this.waveT = 1.2; this.shakeT = 1; }

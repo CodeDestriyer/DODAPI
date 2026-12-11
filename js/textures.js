@@ -325,6 +325,24 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
+  } else if (kind === 'ammo') {
+    // три латунных патрона стоймя: медная пуля сверху, латунная гильза, тёмное донце, контур
+    const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
+    [[2, 4], [7, 2], [12, 5]].forEach(([x, top]) => {
+      fill(x, top, x + 1, top, '#b0603a');            // кончик пули
+      fill(x - 1, top + 1, x + 2, top + 3, '#c8784a'); // пуля
+      px(x - 1, top + 1, '#e0a07a');                  // блик на пуле
+      fill(x - 1, top + 4, x + 2, 12, '#d8b040');      // гильза
+      fill(x - 1, top + 4, x - 1, 12, '#f2d870');      // блик на гильзе
+      fill(x + 2, top + 4, x + 2, 12, '#a88420');      // тень на гильзе
+      fill(x - 1, 13, x + 2, 13, '#8a6a18');           // донце
+    });
+    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
+    const outline = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
+      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'coin') {
     // золотая монетка с ободком и бликом
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {

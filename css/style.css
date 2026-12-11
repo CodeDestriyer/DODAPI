@@ -64,6 +64,7 @@ details p { margin: 6px 0; }
 #ammo b { font-size: 22px; }
 #ammo.low b { color: #ff6a5a; }
 #ammo .rl { color: #ffd84a; }
+#ammo.none .left { color: #ff6a5a; }   /* запас патронов кончился */
 #center { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font-size: 48px; font-weight: 900; text-shadow: 4px 4px 0 #000; opacity: 0; transition: opacity 0.3s; }
 #center.show { opacity: 1; }
 #respawn { display: none; position: absolute; left: 0; right: 0; top: 42%; text-align: center; font-size: 26px; text-shadow: 2px 2px 0 #000; }
