@@ -74,7 +74,7 @@ const UI = {
       a.classList.toggle('low', n <= Math.ceil(G.mag / 4));
       a.classList.toggle('none', left === 0);
       a.innerHTML = Game.reloadT > 0 && Game.reloadGun === gun ? '<span class="rl">перезарядка…</span>' :
-        `<b>${n}</b> / <span class="left">${left}</span>` + (left === 0 && n === 0 ? ' <span class="rl">нет патронов</span>' : '');
+        `<b>${n}</b> / <span class="left">${left}</span>`; // запас 0 — просто красная цифра, без надписей
     }
   },
 

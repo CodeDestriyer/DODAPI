@@ -319,8 +319,8 @@ const Game = {
     if (!h || h.kind !== 'gun' || !this.alive) return;
     const id = h.gun;
     if (this.reloadT > 0 || this.ammo[id] >= GUNS[id].mag) return;
-    if (this.ammoLeft() <= 0) { // запас пуст — перезаряжать нечем
-      if (tell) { UI.center('Нет патронов — купи у торговца', 1.5); Sound.play('empty'); }
+    if (this.ammoLeft() <= 0) { // запас пуст — перезаряжать нечем: только щёлкает, без надписей (решение владельца)
+      if (tell) Sound.play('empty');
       return;
     }
     this.reloadT = GUNS[id].reload;
