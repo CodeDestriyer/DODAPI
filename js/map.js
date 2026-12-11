@@ -212,8 +212,13 @@ function buildMap(world) {
     // парапет на крыше
     for (let lx = 0; lx <= 7; lx++) for (let z = Z0; z <= Z1; z++)
       if ((lx === 0 || lx === 7 || z === Z0 || z === Z1) && rnd() < 0.75) world.set(X(lx), H[2] + 1, z, B.CONCRETE);
-    // лестница: 3 ступеньки вдоль z, верхняя упирается в пол второго этажа
-    for (let i = 0; i < 3; i++) for (let y = H[0] + 1; y <= H[0] + 1 + i; y++) world.set(X(STAIR), y, 46 + i, B.CONCRETE);
+    // лестница из ступенек (v0.26): идёшь по +z без прыжков. Под ступеньками — бетон,
+    // четвёртая ступенька встаёт на место пола второго этажа сразу за дырой
+    for (let i = 0; i < 3; i++) {
+      for (let y = H[0] + 1; y < H[0] + 1 + i; y++) world.set(X(STAIR), y, 46 + i, B.CONCRETE);
+      world.set(X(STAIR), H[0] + 1 + i, 46 + i, B.STAIR_PZ);
+    }
+    world.set(X(STAIR), H[1], 49, B.STAIR_PZ);
     // хлам на первом этаже
     world.set(X(1), H[0] + 1, Z0 + 1, B.CRATE); world.set(X(1), H[0] + 1, Z1 - 1, B.BARREL);
     // боевики на втором этаже: один у окон на красную сторону, другой — на синюю; ходят вдоль x
@@ -265,13 +270,16 @@ function buildMap(world) {
     for (let x = X0; x <= X1; x++) for (let z = Z0; z <= Z1; z++)
       if ((x === X0 || x === X1 || z === Z0 || z === Z1) && !ruined(x, z) && rnd() < 0.8) world.set(x, F[4] + 1, z, B.CONCRETE);
 
-    // лестница: пролёт с этажа k — 3 ступеньки, верхняя ступенька упирается в следующее перекрытие
+    // лестница: пролёт с этажа k — 3 ступеньки (v0.26: настоящие ступеньки, без прыжков, под ними бетон),
+    // четвёртая встаёт в следующее перекрытие сразу за дырой. Чётные пролёты идут вверх по +z, нечётные — по -z
     for (let k = 0; k < 4; k++) {
-      const x = stairX(k);
+      const x = stairX(k), up = k % 2 === 0 ? 1 : -1, st = up > 0 ? B.STAIR_PZ : B.STAIR_NZ;
       for (let i = 0; i < 3; i++) {
-        const z = k % 2 === 0 ? 46 + i : 48 - i;
-        for (let y = F[k] + 1; y <= F[k] + 1 + i; y++) world.set(x, y, z, B.CONCRETE);
+        const z = up > 0 ? 46 + i : 48 - i;
+        for (let y = F[k] + 1; y < F[k] + 1 + i; y++) world.set(x, y, z, B.CONCRETE);
+        world.set(x, F[k] + 1 + i, z, st);
       }
+      world.set(x, F[k + 1], up > 0 ? 49 : 45, st);
     }
 
     // обломки обрушенного угла на 4-м этаже и под стеной снаружи
@@ -285,8 +293,8 @@ function buildMap(world) {
     world.set(X1 - 1, F[1] + 1, Z0 + 1, B.BARREL); world.set(X1 - 1, F[2] + 1, Z1 - 1, B.BARREL);
     world.set(X1 - 1, F[1] + 1, Z1 - 1, B.SANDBAG); world.set(X1 - 1, F[2] + 1, Z0 + 1, B.SANDBAG);
 
-    // золото — генератор монеток в холле первого этажа
-    world.set(MX, TOP, 48, B.GOLD_PAD);
+    // золото — генератор монеток на крыше (v0.26, решение владельца): за монетками надо подняться на самый верх
+    world.set(MX, F[4], 48, B.GOLD_PAD);
 
     // Посты боевиков: на каждом этаже по двое — один у окна на красную сторону, другой на синюю.
     // pz — вдоль какой оси ходят туда-сюда (dx, dz) и на сколько блоков (len).
@@ -295,7 +303,7 @@ function buildMap(world) {
       return { x, y: F[k] + 1, z, yaw: faceRed ? 0 : Math.PI, dx: len > 0 ? 1 : -1, dz: 0, len: Math.abs(len) };
     };
     return [
-      post(MX - 2.5, 0, 46.5, 3), post(MX - 2.5, 0, WORLD.Z - 46.5, 3),  // охрана золота
+      post(MX - 2.5, 0, 46.5, 3), post(MX - 2.5, 0, WORLD.Z - 46.5, 3),  // охрана холла
       post(MX - 3.5, 1, 44.5, 4), post(MX - 3.5, 1, WORLD.Z - 44.5, 4),
       post(MX + 0.5, 2, 44.5, -4), post(MX + 0.5, 2, WORLD.Z - 44.5, -4),
     ];
@@ -351,7 +359,7 @@ function buildMap(world) {
   MAP.gens = [
     { type: 'base_coin', team: 0, x: MX, y: TOP + 1, z: 4 },
     { type: 'base_coin', team: 1, x: MX, y: TOP + 1, z: mirrorZ(4) },
-    { type: 'center_coin', team: -1, x: MX, y: TOP + 1, z: 48 },
+    { type: 'center_coin', team: -1, x: MX, y: TOP + 17, z: 48 }, // на крыше многоэтажки (крыша — TOP + 16)
   ];
 
   // живая трава на травяных блоках (grass.js)
