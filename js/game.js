@@ -662,7 +662,7 @@ const Game = {
   },
 
   blockOf(item) {
-    return item === 'wool' ? TEAMS[this.myTeam].wool : item === 'chest' ? B.CHEST : B.HARD;
+    return item === 'wood' ? B.PLANKS : item === 'chest' ? B.CHEST : B.HARD;
   },
 
   // Поставили сундук (team — чей): запоминаем, где он, — по этой клетке его узнаём, открываем и ломаем

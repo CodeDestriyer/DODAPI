@@ -39,7 +39,7 @@ const TILE_PAINTERS = {
   wool_r:     (p) => { p.noise([200, 52, 52], 0.1); p.weave(); },
   wool_b:     (p) => { p.noise([52, 90, 200], 0.1); p.weave(); },
   planks:     (p) => p.planks([168, 128, 78]),
-  hard:       (p) => { p.noise([222, 216, 160], 0.12); p.blobs([196, 190, 132], 6); },
+  hard:       (p) => p.bricks([138, 138, 142], [92, 92, 96]), // каменные кирпичики (v0.34)
   // Кровать — половинка блока. Верх: изголовье с подушкой и изножье с отворотом одеяла.
   // У красной подушка сверху картинки, у синей (она зеркальная) — снизу.
   bed_r_head: (p) => p.bedTop([200, 45, 45], 'top'),
@@ -108,6 +108,20 @@ function buildAtlas() {
       weave() { // лёгкий узор «ткани»
         for (let y = 0; y < 16; y += 4) for (let x = 0; x < 16; x++)
           if ((x + y / 4) % 3 === 0) { ctx.fillStyle = 'rgba(0,0,0,0.08)'; ctx.fillRect(ox + x, y, 1, 1); }
+      },
+      bricks(rgb, mortar) { // каменные кирпичики: 4 ряда по 4 пикселя, ряды сдвинуты на полкирпича, между ними шов
+        p.noise(rgb, 0.1);
+        for (let row = 0; row < 4; row++) {
+          const y0 = row * 4, off = row % 2 ? 4 : 0;
+          for (let k = 0; k < 2; k++) { // каждый кирпич чуть своего оттенка
+            const bx = (off + k * 8) % 16, tone = 0.9 + rnd() * 0.2;
+            for (let y = y0; y < y0 + 3; y++) for (let x = bx; x < bx + 7; x++) px(x % 16, y, shade(rgb, tone * (0.94 + rnd() * 0.12)));
+            for (let x = bx; x < bx + 7; x++) px(x % 16, y0, shade(rgb, tone * 1.12)); // светлая верхняя кромка
+          }
+          for (let x = 0; x < 16; x++) px(x, y0 + 3, shade(mortar, 0.95 + rnd() * 0.1));      // горизонтальный шов
+          for (const x of [(off + 7) % 16, (off + 15) % 16]) for (let y = y0; y < y0 + 3; y++) px(x, y, shade(mortar, 0.95 + rnd() * 0.1)); // вертикальные
+        }
+        for (let i = 0; i < 3; i++) { const x = (rnd() * 16) | 0, y = (rnd() * 16) | 0; px(x, y, shade(rgb, 0.7)); } // щербинки
       },
       planks(rgb) {
         p.noise(rgb, 0.08);

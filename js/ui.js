@@ -29,7 +29,7 @@ const UI = {
     if (id === 'ammo') return itemIconURL('ammo', 0);
     if (it.sword !== undefined) return itemIconURL('sword', it.sword);
     if (id === 'chest') return blockIconURL('chest_top', 'chest_side');
-    const tile = id === 'wool' ? (Game.myTeam === 1 ? 'wool_b' : 'wool_r') : id;
+    const tile = id === 'wood' ? 'planks' : id;
     return blockIconURL(tile, tile);
   },
 
@@ -167,11 +167,11 @@ const UI = {
     if (it.icon === 'sword') return itemIconURL('sword', it.tier);
     if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg') return itemIconURL(it.icon, 0);
     if (it.icon === 'chest') return blockIconURL('chest_top', 'chest_side');
-    const tile = it.icon === 'wool' ? (Game.myTeam === 1 ? 'wool_b' : 'wool_r') : it.icon;
+    const tile = it.icon;
     return blockIconURL(tile, tile);
   },
 
-  // Плитки лавки (строим при каждом открытии — цвет шерсти зависит от команды)
+  // Плитки лавки (строим при каждом открытии)
   buildShop() {
     $('shopTitle').textContent = 'Лавка: ' + TRADERS[Game.myTeam].name;
     const list = $('shopList');
