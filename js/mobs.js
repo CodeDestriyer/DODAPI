@@ -12,15 +12,16 @@
 // ============================================================
 
 // ---------- Как выглядит боевик ----------
-// Камуфляж, тёмный жилет с подсумками, балаклава с прорезью для глаз, автомат в обеих руках.
+// Камуфляж, тёмный жилет с подсумками, балаклава с прорезью для глаз, ствол в обеих руках.
+// ak = true — у него АК-47 (деревянные приклад и цевьё, изогнутый магазин), иначе — простая чёрная винтовка.
 class MobView {
-  constructor(scene) {
+  constructor(scene, ak) {
     this.scene = scene;
     this.root = new THREE.Group();
     const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
-    const box = (parent, w, h, d, c, x, y, z) => {
+    const box = (parent, w, h, d, c, x, y, z, rx = 0) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
-      m.position.set(x, y, z); parent.add(m); return m;
+      m.position.set(x, y, z); m.rotation.x = rx; parent.add(m); return m;
     };
     const CAMO = 0x5b6040, CAMO_D = 0x434731, VEST = 0x2f3324, BOOT = 0x1d1b18, MASK = 0x1a1a1c, SKIN = 0xc99a74, GUN = 0x232325;
 
@@ -51,10 +52,23 @@ class MobView {
 
     // автомат — в группе gun (её наклоняем, когда целится вверх/вниз)
     this.gun = new THREE.Group(); this.gun.position.set(0.04, 0.42, -0.3); this.torso.add(this.gun);
-    box(this.gun, 0.1, 0.15, 0.62, GUN, 0, 0, -0.2);           // ствольная коробка
-    box(this.gun, 0.05, 0.05, 0.36, GUN, 0, 0.03, -0.68);      // ствол
-    box(this.gun, 0.09, 0.22, 0.1, GUN, 0, -0.17, -0.28);      // магазин
-    box(this.gun, 0.08, 0.14, 0.3, 0x4a3524, 0, -0.04, 0.22);  // приклад (упирается в плечо)
+    if (ak) {
+      const WOOD = 0x8a4b22, WOOD_D = 0x6a3818;
+      box(this.gun, 0.1, 0.14, 0.44, GUN, 0, 0, -0.1);           // ствольная коробка
+      box(this.gun, 0.11, 0.11, 0.26, WOOD, 0, -0.01, -0.44);    // цевьё (дерево)
+      box(this.gun, 0.05, 0.04, 0.24, GUN, 0, 0.075, -0.42);     // газовая трубка над цевьём
+      box(this.gun, 0.045, 0.045, 0.3, GUN, 0, 0.02, -0.7);      // ствол
+      box(this.gun, 0.03, 0.07, 0.03, GUN, 0, 0.07, -0.8);       // мушка
+      box(this.gun, 0.08, 0.13, 0.08, WOOD_D, 0, -0.12, 0.06, -0.3); // пистолетная рукоять
+      box(this.gun, 0.085, 0.16, 0.1, 0x2a2420, 0, -0.14, -0.22, 0.25); // изогнутый магазин: верхняя часть…
+      box(this.gun, 0.085, 0.14, 0.1, 0x2a2420, 0, -0.27, -0.29, 0.6);  // …и нижняя, загнута вперёд
+      box(this.gun, 0.08, 0.13, 0.3, WOOD, 0, -0.05, 0.25);      // приклад (дерево, упирается в плечо)
+    } else {
+      box(this.gun, 0.1, 0.15, 0.62, GUN, 0, 0, -0.2);           // ствольная коробка
+      box(this.gun, 0.05, 0.05, 0.36, GUN, 0, 0.03, -0.68);      // ствол
+      box(this.gun, 0.09, 0.22, 0.1, GUN, 0, -0.17, -0.28);      // магазин
+      box(this.gun, 0.08, 0.14, 0.3, 0x4a3524, 0, -0.04, 0.22);  // приклад (упирается в плечо)
+    }
     this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0.03, -0.88); this.gun.add(this.muzzle);
     this.flashMesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.22),
       new THREE.MeshBasicMaterial({ color: 0xffd25a, transparent: true, opacity: 0.9 }));
@@ -184,7 +198,8 @@ const Mobs = {
   init(scene) {
     this.scene = scene;
     this.list.forEach((m) => scene.remove(m.view.root));
-    this.list = MAP.mobs.map((post) => ({ post, view: new MobView(scene) }));
+    // каждый второй (нечётный номер) — с АК-47; у обоих игроков одинаково, потому что MAP.mobs одинаковый
+    this.list = MAP.mobs.map((post, i) => ({ post, ak: i % 2 === 1, view: new MobView(scene, i % 2 === 1) }));
     this.tracerMat = new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9 });
     this.reset();
   },
@@ -194,7 +209,7 @@ const Mobs = {
     for (const m of this.list) {
       const p = m.post;
       Object.assign(m, { x: p.x, y: p.y, z: p.z, vy: 0, yaw: p.yaw, s: 0, dirSign: 1, hp: MOB.hp, alive: true,
-        respawnT: 0, tgt: null, react: 0, fireT: MOB.fireEvery, pitch: 0 });
+        respawnT: 0, tgt: null, react: 0, fireT: MOB.fireEvery, pitch: 0, burstLeft: 0, burstT: 0 });
       m.view.setAlive(true);
       m.view.snap(m.x, m.y, m.z, m.yaw);
       m.view.setHp(m.hp);
@@ -210,7 +225,7 @@ const Mobs = {
         // новый приходит на пост, только если рядом с постом никого нет (не появляться перед носом)
         const near = targets.some((t) => Math.hypot(t.pos.x - m.post.x, t.pos.y - m.post.y, t.pos.z - m.post.z) < 7);
         if (m.respawnT <= 0 && !near) {
-          Object.assign(m, { x: m.post.x, y: m.post.y, z: m.post.z, yaw: m.post.yaw, s: 0, hp: MOB.hp, alive: true, tgt: null, vy: 0 });
+          Object.assign(m, { x: m.post.x, y: m.post.y, z: m.post.z, yaw: m.post.yaw, s: 0, hp: MOB.hp, alive: true, tgt: null, vy: 0, burstLeft: 0 });
           m.view.setAlive(true); m.view.snap(m.x, m.y, m.z, m.yaw);
         }
         continue;
@@ -225,7 +240,7 @@ const Mobs = {
       } else m.vy = 0;
       // кого видно: ближайший в пределах дальности, если луч от глаз до глаз не упирается в блок
       const eye = new THREE.Vector3(m.x, m.y + 1.55, m.z);
-      let best = null, bestD = MOB.range;
+      let best = null, bestD = m.ak ? MOB_AK.range : MOB.range;
       for (const t of targets) {
         const te = new THREE.Vector3(t.pos.x, t.pos.y + t.eye, t.pos.z);
         const d = eye.distanceTo(te);
@@ -244,12 +259,20 @@ const Mobs = {
         m.yaw = Math.atan2(-(best.te.x - m.x), -(best.te.z - m.z));
         m.pitch = Math.atan2(best.te.y - 0.4 - eye.y, Math.hypot(best.te.x - m.x, best.te.z - m.z));
         m.react -= dt;
-        if (m.react <= 0 && (m.fireT -= dt) <= 0) {
-          m.fireT = MOB.fireEvery * (0.8 + Math.random() * 0.4);
-          this.fire(m, best);
+        if (m.react <= 0) {
+          if (m.burstLeft > 0) {
+            // идёт очередь из АК — следующая пуля через burstDelay
+            if ((m.burstT -= dt) <= 0) { m.burstT = MOB_AK.burstDelay; m.burstLeft--; this.fire(m, best); }
+          } else if ((m.fireT -= dt) <= 0) {
+            if (m.ak) {
+              m.fireT = MOB_AK.fireEvery * (0.8 + Math.random() * 0.4);
+              m.burstLeft = MOB_AK.burst - 1; m.burstT = MOB_AK.burstDelay; // первая пуля — сейчас, остальные следом
+            } else m.fireT = MOB.fireEvery * (0.8 + Math.random() * 0.4);
+            this.fire(m, best);
+          }
         }
       } else {
-        m.tgt = null; m.pitch = 0;
+        m.tgt = null; m.pitch = 0; m.burstLeft = 0; // цель пропала — очередь обрывается
         this.patrol(m, dt, W);
       }
       m.view.setTarget(m.x, m.y, m.z, m.yaw);
@@ -274,15 +297,17 @@ const Mobs = {
   // Выстрел: решаем, попал ли, рисуем и сообщаем
   fire(m, best) {
     const i = this.list.indexOf(m);
-    const chance = Math.max(MOB.accMin, MOB.accNear - best.d * MOB.accPerBlock);
+    let chance = Math.max(MOB.accMin, MOB.accNear - best.d * MOB.accPerBlock);
+    if (m.ak) chance *= MOB_AK.accMul;
+    const dmg = m.ak ? MOB_AK.dmg : MOB.dmg;
     const hit = Math.random() < chance;
     const chest = new THREE.Vector3(best.t.pos.x, best.t.pos.y + 1.1, best.t.pos.z);
     // промах — пуля уходит чуть в сторону
     const end = hit ? chest : chest.add(new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.3) * 1.4, (Math.random() - 0.5) * 2));
     const e = [end.x, end.y, end.z].map((v) => Math.round(v * 100) / 100);
     this.shotFx(i, e);
-    Net.send({ t: 'shot', i, e, tgt: best.t.team, hit, dmg: MOB.dmg });
-    if (hit && best.t.team === Game.myTeam) Game.mobShotMe(MOB.dmg, m);
+    Net.send({ t: 'shot', i, e, tgt: best.t.team, hit, dmg });
+    if (hit && best.t.team === Game.myTeam) Game.mobShotMe(dmg, m);
   },
 
   // Вспышка, трассер и звук выстрела (у обоих игроков)
@@ -292,7 +317,7 @@ const Mobs = {
     m.view.flash();
     const from = m.view.muzzlePos();
     this.tracer(from, new THREE.Vector3(e[0], e[1], e[2]));
-    Sound.play('shot', { x: from.x - 0.5, y: from.y - 0.5, z: from.z - 0.5 });
+    Sound.play(m.ak ? 'ak' : 'shot', { x: from.x - 0.5, y: from.y - 0.5, z: from.z - 0.5 });
   },
 
   // След пули от from до to (гаснет за 0.08 с). Им пользуются и боевики, и пистолет игроков
