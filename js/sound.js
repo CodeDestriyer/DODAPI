@@ -30,8 +30,8 @@ const Sound = {
 
   toggleMute() {
     this.muted = !this.muted;
-    if (this.master) this.master.gain.value = this.muted ? 0 : SOUND_VOLUME;
-    if (this.muted) Voice.stop(); // торговец замолкает сразу
+    if (this.muted) Voice.stop();
+    if (this.master) { this.master.gain.cancelScheduledValues(this.ctx.currentTime); this.master.gain.value = this.muted ? 0 : SOUND_VOLUME; } // торговец замолкает сразу
     return this.muted;
   },
 
@@ -224,6 +224,15 @@ const Voice = {
 
   stop() {
     if (window.speechSynthesis) speechSynthesis.cancel();
+    this.duck(false);
+  },
+
+  // Приглушить (on=true) или вернуть громкость остальных звуков игры
+  duck(on) {
+    if (!Sound.master || Sound.muted) return;
+    const g = Sound.master.gain, t = Sound.ctx.currentTime;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime(SOUND_VOLUME * (on ? TRADER_VOICE.duck : 1), t, 0.08);
   },
 
   // Сказать фразу. who — номер торговца (свой тембр), vol — громкость 0..1
@@ -235,7 +244,10 @@ const Voice = {
       speechSynthesis.cancel(); // новая фраза перебивает старую
       const u = new SpeechSynthesisUtterance(text);
       u.voice = this.ru; u.lang = this.ru.lang;
-      u.pitch = tune.pitch; u.rate = tune.rate; u.volume = Math.min(1, vol);
+      u.pitch = tune.pitch; u.rate = tune.rate; u.volume = Math.min(1, vol); // 1 — это потолок голоса браузера
+      // громче 1 браузер не умеет — поэтому, пока торговец говорит, приглушаем остальные звуки игры
+      u.onstart = () => this.duck(true);
+      u.onend = u.onerror = () => setTimeout(() => { if (!speechSynthesis.speaking) this.duck(false); }, 150);
       speechSynthesis.speak(u);
     } else {
       this.mumble(text, tune.pitch, vol);
@@ -259,7 +271,7 @@ const Voice = {
       f.frequency.value = [500, 750, 1100, 650, 900][(Math.random() * 5) | 0]; // «гласная»
       const g = c.createGain();
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.5 * vol, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.9 * vol, t + 0.015); // v0.40: громче
       g.gain.exponentialRampToValueAtTime(0.0001, t + d);
       o.connect(f); f.connect(g); g.connect(Sound.master);
       o.start(t); o.stop(t + d + 0.02);
