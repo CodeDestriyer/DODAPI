@@ -407,12 +407,12 @@ class HeldItem {
     this.root = new THREE.Group();
     this.root.scale.setScalar(0.75);
     camera.add(this.root);
-    // рука: кулак (кожа) + рукав цвета команды. Тянется из правого нижнего угла к центру.
+    // рука: кулак (кожа) + камуфляжный рукав (как у бойца, v0.45). Тянется из правого нижнего угла к центру.
     this.arm = new THREE.Group();
     this.root.add(this.arm);
     this.fist = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.36), new THREE.MeshBasicMaterial({ color: 0xd9a77f }));
     this.fist.position.z = 0.18;
-    this.sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.23, 0.5), new THREE.MeshBasicMaterial({ color: 0x888888 }));
+    this.sleeve = new THREE.Mesh(camoBox(0.23, 0.23, 0.5, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     this.sleeve.position.z = 0.6;
     this.arm.add(this.fist, this.sleeve);
     this.arm.rotation.set(0.35, 0.32, 0);
@@ -426,7 +426,7 @@ class HeldItem {
     this.bob = 0;
   }
 
-  setTeam(team) { this.sleeve.material.color.setHex(TEAMS[team].color); }
+  setTeam(team) { this.sleeve.material.map = camoTexture(team); this.sleeve.material.needsUpdate = true; }
 
   show(what) {
     const key = JSON.stringify(what);
@@ -449,7 +449,7 @@ class HeldItem {
       arm.lookAt(to);
       const fist = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.26), this.fist.material);
       fist.position.z = 0.1;
-      const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.19, 0.5), this.sleeve.material);
+      const sleeve = new THREE.Mesh(camoBox(0.19, 0.19, 0.5, 2), this.sleeve.material);
       sleeve.position.z = 0.47;
       arm.add(fist, sleeve);
       la.add(arm);

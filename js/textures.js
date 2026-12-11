@@ -443,3 +443,59 @@ function crackTextures(stages = 8) {
   }
   return list;
 }
+
+// ---------- Камуфляж для формы бойцов ----------
+// Пиксельный рисунок 32×32 из пятен (бесшовный: пятна «переносятся» через край).
+const _camoCache = [];
+function camoTexture(team) {
+  if (_camoCache[team]) return _camoCache[team];
+  const look = CAMO[team], N = 32;
+  const rnd = mulberry32(900 + team * 77);
+  const hex = (c) => '#' + c.toString(16).padStart(6, '0');
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = hex(look.base);
+  ctx.fillRect(0, 0, N, N);
+  // каждое пятно растёт случайными шагами из точки; тёмных — поменьше
+  look.spots.forEach((col, k) => {
+    ctx.fillStyle = hex(col);
+    const blobs = k === look.spots.length - 1 ? 5 : 8;
+    for (let b = 0; b < blobs; b++) {
+      let x = (rnd() * N) | 0, y = (rnd() * N) | 0;
+      const steps = 18 + ((rnd() * 22) | 0);
+      for (let i = 0; i < steps; i++) {
+        const px = ((x % N) + N) % N, py = ((y % N) + N) % N;
+        ctx.fillRect(px, py, 2, 2);
+        if (px + 2 > N) ctx.fillRect(px - N, py, 2, 2);
+        if (py + 2 > N) ctx.fillRect(px, py - N, 2, 2);
+        const r = rnd();
+        if (r < 0.35) x += 1; else if (r < 0.55) x -= 1; else if (r < 0.8) y += 1; else y -= 1;
+      }
+    }
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _camoCache[team] = tex;
+  return tex;
+}
+
+// Коробка, на которой рисунок камуфляжа одного масштаба (не растягивается на длинных деталях).
+// shift — сдвиг рисунка, чтобы соседние детали не были одинаковыми.
+function camoBox(w, h, d, shift) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const uv = g.attributes.uv;
+  // грани BoxGeometry: +x, −x, +y, −y, +z, −z — по 4 вершины; размеры грани (по u, по v)
+  const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  const sh = shift || 0;
+  for (let f = 0; f < 6; f++) {
+    for (let i = f * 4; i < f * 4 + 4; i++) {
+      uv.setXY(i, uv.getX(i) * dims[f][0] / CAMO_SIZE + sh * 0.37 + f * 0.21, uv.getY(i) * dims[f][1] / CAMO_SIZE + sh * 0.61 + f * 0.13);
+    }
+  }
+  uv.needsUpdate = true;
+  return g;
+}
