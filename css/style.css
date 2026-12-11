@@ -22,7 +22,11 @@ h1 { font-size: 34px; color: #ffd84a; }
 #version { font-size: 15px; color: #bbb; text-shadow: 1px 1px 0 #000; vertical-align: middle; margin-left: 6px; }
 /* твой персонаж справа от меню */
 #hero { width: 260px; max-width: 92vw; padding: 16px 18px; text-align: center; }
-.heroTitle { font-weight: bold; margin-bottom: 6px; }
+/* ник над головой персонажа — выглядит как табличка, но в неё можно писать */
+#hero #name { display: block; width: 180px; margin: 0 auto -6px; position: relative; z-index: 1; text-align: center;
+  font-size: 20px; font-weight: bold; background: rgba(0,0,0,0.45); border: 2px solid transparent; color: #ff5a5a; cursor: text; }
+#hero #name:hover { border-color: #555; }
+#hero #name:focus { outline: none; border-color: #ffd84a; }
 #heroView { width: 220px; height: 300px; display: block; margin: 0 auto 10px; cursor: grab; }
 #heroView:active { cursor: grabbing; }
 .teamPick { display: flex; gap: 8px; }
@@ -32,7 +36,6 @@ h1 { font-size: 34px; color: #ffd84a; }
 .teamPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
 .skinLine { margin-top: 10px; font-size: 13px; color: #aaa; }
 #menu label { display: block; margin-bottom: 12px; }
-#menu #name { width: 100%; margin-top: 4px; }
 .modes { display: flex; gap: 16px; font-size: 14px; flex-wrap: wrap; }
 .modes label { margin: 0 0 12px !important; cursor: pointer; }
 .or { text-align: center; color: #999; margin: 10px 0; }

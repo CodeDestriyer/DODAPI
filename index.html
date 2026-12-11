@@ -15,8 +15,6 @@
   <div class="panel">
     <h1>DODAPI <span id="version"></span></h1>
 
-    <label>Твой ник <input id="name" maxlength="14"></label>
-
     <div class="modes">
       <label><input type="radio" name="mode" id="modeOnline" checked> Онлайн с другом</label>
       <label><input type="radio" name="mode" id="modeTest"> Тестовый режим (всё бесплатно)</label>
@@ -31,9 +29,10 @@
     <div id="status"></div>
   </div>
 
-  <!-- Твой персонаж: крутится, можно повернуть мышкой; выбор команды (и скина — потом) -->
+  <!-- Персонаж: крутится, можно повернуть мышкой; выбор команды (и скина — потом) -->
   <div class="panel" id="hero">
-    <div class="heroTitle">Твой персонаж</div>
+    <!-- ник прямо над персонажем: нажми и пиши -->
+    <input id="name" maxlength="14" spellcheck="false" title="Нажми, чтобы сменить ник">
     <canvas id="heroView"></canvas>
     <div class="teamPick">
       <button id="pickRed" class="red">Красные</button>

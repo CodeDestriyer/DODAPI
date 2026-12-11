@@ -123,9 +123,10 @@ function setupMenu() {
     if (team !== wanted) UI.feed(`За ${za[wanted]} уже играет соперник — ты за ${za[team]}`);
   }
 
-  $('name').addEventListener('input', () => Hero.setName($('name').value.trim().slice(0, 14) || 'Игрок'));
+  $('name').addEventListener('input', () => Hero.setName(name())); // name() заодно запоминает ник
+  $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('name').blur(); });
   Hero.init();
-  Hero.setName($('name').value.trim().slice(0, 14) || 'Игрок');
+  Hero.setName(name());
 
   $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName, hostTeam: Game.myTeam }); Game.startMatch(); App.lock(); };
   $('fatalBtn').onclick = () => location.href = location.pathname;

@@ -1,6 +1,6 @@
 // ============================================================
 // hero.js — ТВОЙ ПЕРСОНАЖ В МЕНЮ (справа от меню)
-// Тот же человечек, что видит соперник (Avatar из avatars.js),
+// Тот же человечек, что видит соперник (Avatar из avatars.js), над ним — поле с ником,
 // в своей маленькой 3D-сцене: медленно крутится, его можно повернуть мышкой.
 // Кнопки «Красные / Синие» — за кого хочешь играть (запоминается).
 // Скины — потом: сюда же добавится выбор внешности.
@@ -67,20 +67,18 @@ const Hero = {
     localStorage.setItem('nk_team', String(team));
     $('pickRed').classList.toggle('on', team === 0);
     $('pickBlue').classList.toggle('on', team === 1);
+    $('name').style.color = TEAMS[team].css; // ник цвета команды, как табличка в игре
     this.rebuild();
   },
 
-  // Ник поменяли — обновить табличку над головой
-  setName(name) {
-    if (name === this.name) return;
-    this.name = name;
-    this.rebuild();
-  },
+  // Ник поменяли (поле над персонажем) — 3D-табличку в меню не показываем, поле и есть табличка
+  setName(name) { this.name = name; },
 
   rebuild() {
     if (!this.scene) return;
     if (this.avatar) this.avatar.dispose();
     this.avatar = new Avatar(this.scene, this.name || 'Игрок', this.team);
+    this.avatar.nameTag.visible = false; // вместо неё — поле ввода ника над персонажем
     this.t = 0;
   },
 
