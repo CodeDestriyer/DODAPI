@@ -1092,7 +1092,9 @@ const Game = {
     if (plan.why) { UI.shopMsg(plan.msg); tr.react(plan.line); UI.shopResult(i, false); Sound.play('deny'); return; }
     const tmp = plan.inv, id = plan.id;
     this.inv = tmp;
-    if (item.gun) this.ammo[id] = GUNS[id].mag;
+    // v0.43 (решение владельца): пистолет и АК приходят с ПУСТЫМ магазином — патроны покупай отдельно.
+    // РПГ одноразовая, её заряд один и перезарядки нет — она приходит заряженной.
+    if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
     // новый меч/пистолет попал в хотбар — сразу берём в руку
     if (item.sword !== undefined || item.gun) { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
     UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
