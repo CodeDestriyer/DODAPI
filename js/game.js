@@ -129,8 +129,9 @@ const Game = {
       this.respawnT -= dt;
       UI.setRespawn(Math.ceil(this.respawnT));
       if (this.respawnT <= 0) {
-        if (this.beds[this.myTeam]) this.respawn();
-        else { // кровать сломали, пока мы ждали возрождения — выбываем
+        if (this.bedStanding(this.myTeam)) this.respawn();
+        else { // кровать сломали (или она не стоит), пока мы ждали возрождения — выбываем
+          if (this.beds[this.myTeam]) { this.beds[this.myTeam] = false; Net.send({ t: 'bed', team: this.myTeam }); }
           this.eliminated = true;
           UI.setRespawn(0);
           UI.center('ТЫ ВЫБЫЛ', 3);
@@ -143,7 +144,7 @@ const Game = {
     // падение в пустоту
     if (this.alive && P.pos.y < VOID_Y) {
       if (this.phase === 'play') this.die(this.time - this.lastPvpAt < 10, 'упал в пустоту');
-      else P.spawnAt(MAP.spawns[this.myTeam]);
+      else P.spawnAt(this.spawnPoint());
     }
 
     // медленное лечение
@@ -591,7 +592,7 @@ const Game = {
         UI.flashDamage(); Sound.play('hurt'); UI.hud();
         if (this.hp <= 0) {
           if (this.phase === 'play') this.die(this.time - this.lastPvpAt < 10, 'подорвался на своей ракете');
-          else { this.hp = PLAYER.maxHp; P.spawnAt(MAP.spawns[this.myTeam]); UI.hud(); }
+          else { this.hp = PLAYER.maxHp; P.spawnAt(this.spawnPoint()); UI.hud(); }
         }
       }
     }
@@ -664,6 +665,7 @@ const Game = {
   },
 
   blockOf(item) {
+    if (item === 'bed') return this.myTeam ? B.BED_B_HEAD : B.BED_R_HEAD;
     return item === 'wood' ? B.PLANKS : item === 'chest' ? B.CHEST : B.HARD;
   },
 
@@ -676,8 +678,11 @@ const Game = {
   canBreak(x, y, z, tell) {
     const team = bedTeam(App.world.get(x, y, z));
     if (team >= 0) {
-      if (team === this.myTeam) { if (tell) Sound.play('deny'); return false; }
-      return true;
+      if (team !== this.myTeam) return true;
+      // свою кровать можно сломать и унести (v0.40) — если есть куда положить
+      if (Inv.room(this.inv, 'bed') > 0) return true;
+      if (tell) { Sound.play('deny'); UI.feed('Некуда положить кровать — освободи ячейку'); }
+      return false;
     }
     return !!BLOCKS[App.world.get(x, y, z)].time; // ломается всё, у чего есть время поломки (не ломается только коренная порода)
   },
@@ -699,11 +704,17 @@ const Game = {
     const items = Inv.list(this.chest);
     this.chest = Inv.make(CHEST_SIZE);
     if (byMe) { for (const it of items) this.give(it.id, it.n); UI.feed('Ты сломал свой сундук — вещи у тебя'); }
-    else { Net.send({ t: 'loot', items }); UI.feed('Соперник сломал твой сундук и забрал всё!'); }
+    else {
+      const bed = items.some((it) => it.id === 'bed');
+      Net.send({ t: 'loot', items: items.filter((it) => it.id !== 'bed') });
+      UI.feed('Соперник сломал твой сундук и забрал всё!');
+      if (bed) { this.destroyBed(this.myTeam, false); Net.send({ t: 'bed', team: this.myTeam }); } // кровать в сундуке — сломана
+    }
   },
 
   breakBlock(x, y, z) {
     const team = bedTeam(App.world.get(x, y, z));
+    if (team === this.myTeam) { this.takeBed(); return; }
     if (team >= 0) {
       this.destroyBed(team, true);
       Net.send({ t: 'bed', team });
@@ -766,12 +777,71 @@ const Game = {
   destroyBed(team, byMe) {
     if (!this.beds[team]) return;
     this.beds[team] = false;
-    for (const [x, y, z] of MAP.beds[team]) { this.spawnDebris(x, y, z, App.world.get(x, y, z)); App.world.set(x, y, z, B.AIR); }
+    this.removeBedBlocks(team);
     if (this.traders[team]) this.traders[team].react('bed', team === this.myTeam); // свою кровать — слышно «по рации»
     Sound.play('bed');
     if (team === this.myTeam) UI.center('ТВОЯ КРОВАТЬ РАЗРУШЕНА!', 2.5);
     else UI.feed(byMe ? 'Ты сломал вражескую кровать!' : `Кровать команды «${TEAMS[team].name}» разрушена`);
     UI.hud();
+  },
+
+  // ---------- Переносная кровать (v0.42) ----------
+  // MAP.beds[team] — клетки кровати [изголовье, изножье] или null, если она не стоит (в руках или в сундуке).
+  // Возрождаешься на кровати. Умер, когда она не стоит, — выбываешь.
+  bedStanding(team) { return this.beds[team] && !!MAP.beds[team]; },
+
+  // Убрать блоки кровати с карты (с крошками)
+  removeBedBlocks(team) {
+    if (!MAP.beds[team]) return;
+    for (const [x, y, z] of MAP.beds[team]) {
+      if (bedTeam(App.world.get(x, y, z)) !== team) continue;
+      this.spawnDebris(x, y, z, App.world.get(x, y, z)); App.world.set(x, y, z, B.AIR);
+    }
+    MAP.beds[team] = null;
+  },
+
+  // Сломал свою кровать — она у тебя в инвентаре
+  takeBed() {
+    const c = MAP.beds[this.myTeam];
+    if (c) Sound.block('break', App.world.get(...c[0]), { x: c[0][0], y: c[0][1], z: c[0][2] });
+    this.removeBedBlocks(this.myTeam);
+    Inv.add(this.inv, 'bed', 1);
+    Net.send({ t: 'bedTake', team: this.myTeam });
+    UI.center('КРОВАТЬ У ТЕБЯ', 2);
+    UI.feed('Поставь её где хочешь. Умрёшь, пока она не стоит, — выбываешь!');
+    UI.hud();
+  },
+
+  // Поставить кровать: изголовье в клетку под прицелом, изножье — рядом по оси z
+  // (подушка нарисована вдоль z: у красных изножье на +z, у синих на -z). Не влезло — пробуем наоборот.
+  placeBed(x, y, z) {
+    const d = this.myTeam ? -1 : 1;
+    const tries = [[[x, y, z], [x, y, z + d]], [[x, y, z - d], [x, y, z]]];
+    const cells = tries.find((c) => c.every(([cx, cy, cz]) => this.canPlaceAt(cx, cy, cz)));
+    if (!cells) { Sound.play('deny'); UI.feed('Кровати нужно две свободные клетки'); return false; }
+    this.putBedBlocks(this.myTeam, cells);
+    this.useHeld();
+    App.player.hand.swing();
+    Sound.block('place', App.world.get(...cells[0]), { x, y, z });
+    Net.send({ t: 'bedPut', team: this.myTeam, c: cells });
+    UI.feed('Кровать стоит — возрождаться будешь на ней');
+    UI.hud();
+    return true;
+  },
+  putBedBlocks(team, cells) {
+    App.world.set(...cells[0], team ? B.BED_B_HEAD : B.BED_R_HEAD);
+    App.world.set(...cells[1], team ? B.BED_B : B.BED_R);
+    MAP.beds[team] = cells;
+  },
+
+  // Где возрождаться: на изголовье своей кровати (если над ней заложено — выше, где есть место)
+  spawnPoint() {
+    const s = MAP.spawns[this.myTeam], c = MAP.beds[this.myTeam];
+    if (!c) return s;
+    const [x, y, z] = c[0], W = App.world;
+    let fy = y + 1;
+    while (fy < WORLD.Y - 2 && (W.solid(x, fy, z) || W.solid(x, fy + 1, z))) fy++;
+    return { x: x + 0.5, y: fy === y + 1 ? y + BED_HEIGHT : fy, z: z + 0.5, yaw: s.yaw };
   },
 
   // Можно ли поставить блок в клетку (x,y,z)?
@@ -793,7 +863,9 @@ const Game = {
   // Поставить блок из ячейки в руке. true — поставили
   placeAt(x, y, z) {
     const s = this.inv[this.slot];
-    if (!s || !ITEMS[s.id].block || !this.canPlaceAt(x, y, z)) return false;
+    if (!s || !ITEMS[s.id].block) return false;
+    if (s.id === 'bed') return this.placeBed(x, y, z);
+    if (!this.canPlaceAt(x, y, z)) return false;
     const type = this.blockOf(s.id);
     App.world.set(x, y, z, type);
     this.useHeld();
@@ -852,7 +924,7 @@ const Game = {
     UI.hud();
     if (this.hp > 0) return;
     if (this.phase === 'play') this.die(false, 'убит боевиком');
-    else { this.hp = PLAYER.maxHp; P.spawnAt(MAP.spawns[this.myTeam]); UI.center('ТЕБЯ ПОДСТРЕЛИЛИ', 1.5); UI.hud(); } // тренировка — просто домой
+    else { this.hp = PLAYER.maxHp; P.spawnAt(this.spawnPoint()); UI.center('ТЕБЯ ПОДСТРЕЛИЛИ', 1.5); UI.hud(); } // тренировка — просто домой
   },
 
   // Боевик убит (team — кто убил). Награда — монетки
@@ -881,7 +953,9 @@ const Game = {
     UI.closeShop();
     UI.closeChest(); // то, что держали мышкой в окне, вернётся в инвентарь — и пропадёт вместе с ним
     const loot = { coin: Inv.count(this.inv, 'coin') };
-    const final = !this.beds[this.myTeam];
+    const final = !this.bedStanding(this.myTeam);
+    const carried = this.beds[this.myTeam] && !MAP.beds[this.myTeam]; // кровать была в руках или в сундуке
+    if (carried) { this.beds[this.myTeam] = false; Net.send({ t: 'bed', team: this.myTeam }); }
     this.inv = Inv.make(INV_SIZE); // всё пропадает (меч и пистолет тоже); сундук на базе — цел
     // магазины пустеют (иначе ствол из сундука после смерти был бы заряжен бесплатно)
     this.ammo = this.fullAmmo(0); this.reloadT = 0; App.player.hand.reloadK = 0; App.player.aiming = false;
@@ -896,7 +970,7 @@ const Game = {
     if (final) {
       this.eliminated = true;
       UI.center('ТЫ ВЫБЫЛ', 3);
-      UI.feed(`Ты ${how}. Кровати нет — ты выбываешь.`);
+      UI.feed(carried ? `Ты ${how}, а кровать не стояла — ты выбываешь.` : `Ты ${how}. Кровати нет — ты выбываешь.`);
       if (Net.isHost) this.endMatch(this.enemyTeam());
     } else {
       this.respawnT = PLAYER.respawnTime;
@@ -908,7 +982,7 @@ const Game = {
   respawn() {
     this.alive = true;
     this.hp = PLAYER.maxHp;
-    App.player.spawnAt(MAP.spawns[this.myTeam]);
+    App.player.spawnAt(this.spawnPoint());
     App.player.frozen = false;
     UI.setRespawn(0);
     Net.send({ t: 'respawn' });
@@ -1093,6 +1167,17 @@ const Game = {
         break;
       case 'bed':
         this.destroyBed(m.team, false);
+        break;
+      case 'bedTake': // соперник сломал свою кровать и унёс
+        this.removeBedBlocks(m.team);
+        UI.feed(`${this.remoteName} забрал свою кровать! Убьёшь его, пока она не стоит, — он выбывает`);
+        UI.hud();
+        break;
+      case 'bedPut': // соперник поставил кровать на новое место
+        this.putBedBlocks(m.team, m.c);
+        Sound.block('place', App.world.get(...m.c[0]), { x: m.c[0][0], y: m.c[0][1], z: m.c[0][2] });
+        UI.feed(`${this.remoteName} поставил кровать на новое место`);
+        UI.hud();
         break;
       case 'rpg': // соперник выстрелил из РПГ — рисуем его ракету (столкновения считает он сам)
         this.spawnRocket(m.id, new THREE.Vector3(...m.p), new THREE.Vector3(...m.d).normalize(), new THREE.Vector3(...m.m), false);
