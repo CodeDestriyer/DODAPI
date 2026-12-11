@@ -18,6 +18,25 @@ const AO_LEVELS = [0.45, 0.62, 0.8, 1.0]; // затенение в углах (�
 
 function blockHeight(t) { return t === B.AIR ? 0 : (BLOCKS[t].height || 1); }
 
+// Из каких коробок состоит блок: [x0, y0, z0, x1, y1, z1] в долях клетки (0..1).
+// Обычный блок — одна коробка высотой height. Ступенька — две: нижняя половинка на всю клетку
+// и верхняя половинка на дальней (по направлению подъёма) половине клетки.
+const BOX_CACHE = {};
+function blockBoxes(t) {
+  if (BOX_CACHE[t]) return BOX_CACHE[t];
+  const def = BLOCKS[t];
+  let boxes;
+  if (!def) boxes = [];
+  else if (def.stair) {
+    const [sx, sz] = def.stair;
+    const up = [sx > 0 ? 0.5 : 0, 0.5, sz > 0 ? 0.5 : 0, sx < 0 ? 0.5 : 1, 1, sz < 0 ? 0.5 : 1];
+    boxes = [[0, 0, 0, 1, 0.5, 1], up];
+  } else boxes = [[0, 0, 0, 1, blockHeight(t), 1]];
+  return (BOX_CACHE[t] = boxes);
+}
+// Обычный ли это кубик/плитка (одна коробка на всю клетку снизу)? Ступенька — нет
+function simpleBlock(t) { return !BLOCKS[t] || !BLOCKS[t].stair; }
+
 // Пересечение луча с коробкой: {dist, n:[нормаль грани]} или null
 function rayBox(o, d, x0, y0, z0, x1, y1, z1) {
   let tmin = -Infinity, tmax = Infinity, n = null;
@@ -52,7 +71,7 @@ class World {
   get(x, y, z) { return this.inside(x, y, z) ? this.data[this.idx(x, y, z)] : B.AIR; }
   solid(x, y, z) { return this.get(x, y, z) !== B.AIR; }
   // Полный ли это кубик? (кровать и лавка ниже — они не закрывают соседей и не дают тени)
-  full(x, y, z) { const t = this.get(x, y, z); return t !== B.AIR && blockHeight(t) === 1; }
+  full(x, y, z) { const t = this.get(x, y, z); return t !== B.AIR && blockHeight(t) === 1 && simpleBlock(t); }
 
   // Поставить блок
   set(x, y, z, type) {
@@ -103,6 +122,7 @@ class World {
           const t = this.data[this.idx(x, y, z)];
           if (t === B.AIR) continue;
           const def = BLOCKS[t];
+          if (!simpleBlock(t)) { this.meshBoxes(x, y, z, t, pos, uv, col, ind); continue; }
           const h = blockHeight(t);
           for (const f of FACES) {
             const nx = x + f.n[0], ny = y + f.n[1], nz = z + f.n[2];
@@ -158,6 +178,34 @@ class World {
     this.group.add(mesh);
   }
 
+  // Блок из нескольких коробок (ступенька): рисуем каждую коробку, без затенения углов.
+  // Грань на краю клетки, закрытую полным соседом, не рисуем; низ верхней коробки лежит на нижней — тоже.
+  meshBoxes(x, y, z, t, pos, uv, col, ind) {
+    const def = BLOCKS[t], atlasW = TILE_NAMES.length, eps = 0.001;
+    for (const b of blockBoxes(t)) {
+      const lo = [b[0], b[1], b[2]], hi = [b[3], b[4], b[5]];
+      for (const f of FACES) {
+        const axis = f.n[0] ? 0 : f.n[1] ? 1 : 2, dir = f.n[axis];
+        if (dir < 0 && axis === 1 && lo[1] > 0) continue;                       // низ верхней половинки — внутри
+        const onEdge = dir > 0 ? hi[axis] === 1 : lo[axis] === 0;
+        if (onEdge && this.full(x + f.n[0], y + f.n[1], z + f.n[2])) continue;
+        const tile = TILE_INDEX[def.tiles[f.side]];
+        const base = pos.length / 3;
+        // по горизонтали картинка — по второй оси грани, по вертикали — по высоте (бок) или по z (верх/низ)
+        const ua = axis === 0 ? 2 : 0, va = axis === 1 ? 2 : 1;
+        for (let k = 0; k < 4; k++) {
+          const c = f.c[k];
+          const p = [0, 1, 2].map((a) => (c[a] ? hi[a] : lo[a]));
+          pos.push(x + p[0], y + p[1], z + p[2]);
+          const u = Math.min(1 - eps, Math.max(eps, p[ua])), v = Math.min(1 - eps, Math.max(eps, p[va]));
+          uv.push((tile + u) / atlasW, v);
+          col.push(f.light, f.light, f.light);
+        }
+        ind.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+    }
+  }
+
   // Луч из глаз: на какой блок смотрим? (алгоритм «шагания по клеткам»)
   // Возвращает {x,y,z, nx,ny,nz, dist} или null. n — сторона, в которую попали.
   raycast(origin, dir, maxDist) {
@@ -172,9 +220,14 @@ class World {
     let nx = 0, ny = 0, nz = 0, t = 0;
     while (t <= maxDist) {
       if (this.solid(x, y, z)) {
-        const h = blockHeight(this.get(x, y, z));
-        if (h === 1) return { x, y, z, nx, ny, nz, dist: t };
-        const hit = rayBox(origin, dir, x, y, z, x + 1, y + h, z + 1); // невысокий блок: луч мог пройти над ним
+        const bt = this.get(x, y, z);
+        if (this.full(x, y, z)) return { x, y, z, nx, ny, nz, dist: t };
+        // невысокий блок или ступенька: луч мог пройти над ним — проверяем каждую коробку, берём ближнюю
+        let hit = null;
+        for (const b of blockBoxes(bt)) {
+          const h2 = rayBox(origin, dir, x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]);
+          if (h2 && (!hit || h2.dist < hit.dist)) hit = h2;
+        }
         if (hit && hit.dist <= maxDist) return { x, y, z, nx: hit.n[0], ny: hit.n[1], nz: hit.n[2], dist: hit.dist };
       }
       if (tMaxX < tMaxY && tMaxX < tMaxZ) { x += stepX; t = tMaxX; tMaxX += tDeltaX; nx = -stepX; ny = 0; nz = 0; }

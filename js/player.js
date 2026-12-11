@@ -66,18 +66,27 @@ class LocalPlayer {
   }
 
   // Пересекается ли тело игрока (коробка 0.6×1.8) с блоками?
-  // Возвращает null или {top, bottom} — верх самого высокого и низ самого низкого мешающего блока
-  // (у кровати верх — на половине блока)
+  // Возвращает null или {top, bottom, x0, x1, z0, z1} — верх самого высокого и низ самого низкого мешающего куска блока,
+  // и ближние грани мешающих кусков по x и z (чтобы встать вплотную). Блок — набор коробок (у ступеньки их две).
   collides(px, py, pz) {
     const hw = PLAYER.width / 2, H = PLAYER.height;
     let res = null;
     for (let y = Math.floor(py); y <= Math.floor(py + H - 0.001); y++)
       for (let z = Math.floor(pz - hw); z <= Math.floor(pz + hw - 0.001); z++)     // -0.001: блок вплотную не мешает
         for (let x = Math.floor(px - hw); x <= Math.floor(px + hw - 0.001); x++) {
-          const h = blockHeight(this.world.get(x, y, z));
-          if (!h || py >= y + h || py + H <= y) continue;
-          if (!res) res = { top: y + h, bottom: y };
-          else { res.top = Math.max(res.top, y + h); res.bottom = Math.min(res.bottom, y); }
+          const t = this.world.get(x, y, z);
+          if (t === B.AIR) continue;
+          for (const b of blockBoxes(t)) {
+            const bx0 = x + b[0], by0 = y + b[1], bz0 = z + b[2], bx1 = x + b[3], by1 = y + b[4], bz1 = z + b[5];
+            if (py >= by1 || py + H <= by0) continue;
+            if (px + hw - 0.001 <= bx0 || px - hw >= bx1 || pz + hw - 0.001 <= bz0 || pz - hw >= bz1) continue;
+            if (!res) res = { top: by1, bottom: by0, x0: bx0, x1: bx1, z0: bz0, z1: bz1 };
+            else {
+              res.top = Math.max(res.top, by1); res.bottom = Math.min(res.bottom, by0);
+              res.x0 = Math.min(res.x0, bx0); res.x1 = Math.max(res.x1, bx1);
+              res.z0 = Math.min(res.z0, bz0); res.z1 = Math.max(res.z1, bz1);
+            }
+          }
         }
     return res;
   }
@@ -88,8 +97,12 @@ class LocalPlayer {
     const y = Math.floor(py - 0.05);
     for (let z = Math.floor(pz - hw); z <= Math.floor(pz + hw); z++)
       for (let x = Math.floor(px - hw); x <= Math.floor(px + hw); x++) {
-        const h = blockHeight(this.world.get(x, y, z));
-        if (h && y + h >= py - 0.06) return true;
+        const t = this.world.get(x, y, z);
+        if (t === B.AIR) continue;
+        for (const b of blockBoxes(t)) {
+          if (px + hw < x + b[0] || px - hw > x + b[3] || pz + hw < z + b[2] || pz - hw > z + b[5]) continue;
+          if (y + b[4] >= py - 0.06) return true;
+        }
       }
     return false;
   }
@@ -112,9 +125,10 @@ class LocalPlayer {
       this.vel.y = 0;
       return;
     }
-    // невысокое препятствие (кровать) — просто перешагиваем
+    // невысокое препятствие (кровать, ступенька) — просто перешагиваем
     if (this.onGround && hit.top - p.y <= 0.6 && !this.collides(p.x, hit.top + 0.001, p.z)) { p.y = hit.top + 0.001; return; }
-    p[axis] = d > 0 ? Math.floor(p[axis] + hw) - hw - 0.001 : Math.floor(p[axis] - hw) + 1 + hw + 0.001;
+    // встаём вплотную к ближней грани того, во что упёрлись (у ступеньки она может быть посреди клетки)
+    p[axis] = d > 0 ? hit[axis + '0'] - hw - 0.001 : hit[axis + '1'] + hw + 0.001;
     this.vel[axis] = 0;
     if (this.collides(p.x, p.y, p.z)) p[axis] = before; // на всякий случай
   }
