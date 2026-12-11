@@ -192,7 +192,9 @@ const Sound = {
 };
 
 // ============================================================
-// Voice — ГОЛОС ТОРГОВЦЕВ (v0.37)
+// Voice — ГОЛОС ТОРГОВЦЕВ (v0.37, живые записи — v0.41)
+// Сначала ищем готовую запись фразы (voice/<торговец>/<хеш>.mp3, нейро-голос Piper,
+// делает tools/make_voices.py). Нет записи — голос браузера, как раньше.
 // Говорит голосом, встроенным в браузер/Windows (speechSynthesis), — никаких
 // чужих звуковых файлов. Ищем русский мужской голос (в Edge — «Dmitry», в Windows —
 // «Pavel»). Нет русского голоса вообще — торговец «бубнит» звуком из Sound.
@@ -224,7 +226,22 @@ const Voice = {
 
   stop() {
     if (window.speechSynthesis) speechSynthesis.cancel();
+    if (this.audio) { this.audio.pause(); this.audio = null; }
     this.duck(false);
+  },
+
+  // Имя файла записи по тексту фразы (FNV-1a) — то же самое считает tools/make_voices.py
+  hash(text) {
+    let h = 0x811c9dc5;
+    for (const b of new TextEncoder().encode(text)) { h ^= b; h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(16).padStart(8, '0');
+  },
+
+  // Есть ли у этого торговца живая запись фразы (список — в js/voices.js)
+  recorded(who, h) {
+    if (typeof VOICE_FILES === 'undefined' || !VOICE_FILES[who]) return false;
+    if (!this.sets) this.sets = VOICE_FILES.map((list) => new Set(list));
+    return this.sets[who].has(h);
   },
 
   // Приглушить (on=true) или вернуть громкость остальных звуков игры
@@ -239,9 +256,21 @@ const Voice = {
   speak(text, who = 0, vol = 1) {
     if (!TRADER_VOICE.on || Sound.muted || vol <= 0) return;
     const tune = TRADER_VOICE.voices[who] || TRADER_VOICE.voices[0];
+    // 1) живая запись нейро-голосом (v0.41) — если фраза озвучена заранее
+    const h = this.hash(text);
+    if (this.recorded(who, h)) {
+      this.stop(); // новая фраза перебивает старую
+      const a = this.audio = new Audio('voice/' + who + '/' + h + '.mp3'); // так работает и при открытии index.html двойным кликом
+      a.volume = Math.min(1, vol);
+      a.onplay = () => this.duck(true);
+      a.onended = a.onerror = () => { if (this.audio === a) { this.audio = null; this.duck(false); } };
+      a.play().catch(() => {});
+      return;
+    }
+    // 2) нет записи (новая фраза из config.js) — голос браузера, 3) нет и его — бубнёж
     text = text.replace(/[^\p{L}\p{N}\s.,!?:;—–\-…«»"']/gu, ''); // смайлики вслух не читаем
     if (this.ru) {
-      speechSynthesis.cancel(); // новая фраза перебивает старую
+      this.stop(); // новая фраза перебивает старую
       const u = new SpeechSynthesisUtterance(text);
       u.voice = this.ru; u.lang = this.ru.lang;
       u.pitch = tune.pitch; u.rate = tune.rate; u.volume = Math.min(1, vol); // 1 — это потолок голоса браузера
