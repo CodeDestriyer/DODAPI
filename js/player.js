@@ -331,16 +331,18 @@ const ItemMeshes = {
 ItemMeshes.buildSledge = function (g, basic) {
   const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); g.add(m); return m; };
   const WOOD = 0xa0703c, WOOD_D = 0x76502a, STEEL = 0x50555c, STEEL_L = 0x7a8088, STEEL_D = 0x2c2f33;
-  box(0.05, 0.7, 0.05, WOOD, 0, 0.2, 0);              // рукоять
-  box(0.054, 0.012, 0.054, WOOD_D, 0, 0.0, 0);        // обмотка снизу (тёмные полоски)
+  const L = SLEDGE_HOLD.len; // длина рукояти (v0.53: вдвое длиннее — 1.4)
+  box(0.05, L, 0.05, WOOD, 0, L / 2 - 0.15, 0);        // рукоять: от -0.15 (под кулаком) вверх
+  box(0.054, 0.012, 0.054, WOOD_D, 0, 0.0, 0);         // обмотка снизу (тёмные полоски)
   box(0.054, 0.012, 0.054, WOOD_D, 0, -0.06, 0);
-  box(0.058, 0.03, 0.058, WOOD_D, 0, -0.14, 0);       // утолщение на конце рукояти
-  box(0.11, 0.12, 0.3, STEEL, 0, 0.6, 0);             // боёк
-  box(0.114, 0.02, 0.3, STEEL_L, 0, 0.655, 0);        // светлая кромка сверху
-  box(0.12, 0.13, 0.03, STEEL_D, 0, 0.6, 0.155);      // торцы бойка (потемнее)
-  box(0.12, 0.13, 0.03, STEEL_D, 0, 0.6, -0.155);
-  box(0.07, 0.05, 0.07, STEEL_D, 0, 0.525, 0);        // клин, где рукоять входит в боёк
-  const grip = new THREE.Object3D(); grip.position.set(0, 0.3, 0); g.add(grip);
+  box(0.058, 0.03, 0.058, WOOD_D, 0, -0.14, 0);        // утолщение на конце рукояти
+  const top = L - 0.15;                                // где кончается рукоять
+  box(0.11, 0.12, 0.3, STEEL, 0, top + 0.02, 0);       // боёк
+  box(0.114, 0.02, 0.3, STEEL_L, 0, top + 0.075, 0);   // светлая кромка сверху
+  box(0.12, 0.13, 0.03, STEEL_D, 0, top + 0.02, 0.155); // торцы бойка (потемнее)
+  box(0.12, 0.13, 0.03, STEEL_D, 0, top + 0.02, -0.155);
+  box(0.07, 0.05, 0.07, STEEL_D, 0, top - 0.055, 0);   // клин, где рукоять входит в боёк
+  const grip = new THREE.Object3D(); grip.position.set(0, SLEDGE_HOLD.grip, 0); g.add(grip);
   g.userData.leftGrip = grip;
 };
 
@@ -406,7 +408,7 @@ const GUN_HOLD = {
 
 // Как держать кувалду от первого лица: rot — наклон (рукоять из правого кулака вверх-влево),
 // leftTo — куда уходит левый локоть (от кулака на рукояти).
-const SLEDGE_HOLD = { rot: [-0.6, 0, 1.0], leftTo: [-0.9, -0.2, 0.3] }; // leftTo — в осях самой кувалды
+const SLEDGE_HOLD = { len: 1.4, grip: 0.5, rot: [-0.9, 0.2, 0.9], leftTo: [-0.9, -0.2, 0.3] }; // len — длина рукояти, grip — где левый кулак, leftTo — в осях самой кувалды
 
 // Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, 'h' кувалда, '' пусто
 function itemCode(what) {
