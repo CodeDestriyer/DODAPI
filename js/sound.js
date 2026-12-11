@@ -30,8 +30,8 @@ const Sound = {
 
   toggleMute() {
     this.muted = !this.muted;
-    if (this.muted) Voice.stop();
-    if (this.master) { this.master.gain.cancelScheduledValues(this.ctx.currentTime); this.master.gain.value = this.muted ? 0 : SOUND_VOLUME; } // торговец замолкает сразу
+    if (this.muted) Voice.stop(); // торговец замолкает сразу
+    if (this.master) { this.master.gain.cancelScheduledValues(this.ctx.currentTime); this.master.gain.value = this.muted ? 0 : SOUND_VOLUME; }
     return this.muted;
   },
 
