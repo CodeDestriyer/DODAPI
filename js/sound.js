@@ -238,11 +238,13 @@ const Voice = {
   },
 
   // Есть ли у этого торговца живая запись фразы (список — в js/voices.js)
+  // Если записей меньше, чем торговцев (с v0.48 голос у всех один) — берём папку 0.
   recorded(who, h) {
-    if (typeof VOICE_FILES === 'undefined' || !VOICE_FILES[who]) return false;
+    if (typeof VOICE_FILES === 'undefined' || !VOICE_FILES.length) return false;
     if (!this.sets) this.sets = VOICE_FILES.map((list) => new Set(list));
-    return this.sets[who].has(h);
+    return this.sets[this.folder(who)].has(h);
   },
+  folder(who) { return VOICE_FILES[who] ? who : 0; },
 
   // Приглушить (on=true) или вернуть громкость остальных звуков игры
   duck(on) {
@@ -260,7 +262,7 @@ const Voice = {
     const h = this.hash(text);
     if (this.recorded(who, h)) {
       this.stop(); // новая фраза перебивает старую
-      const a = this.audio = new Audio('voice/' + who + '/' + h + '.mp3'); // так работает и при открытии index.html двойным кликом
+      const a = this.audio = new Audio('voice/' + this.folder(who) + '/' + h + '.mp3'); // так работает и при открытии index.html двойным кликом
       a.volume = Math.min(1, vol);
       a.onplay = () => this.duck(true);
       a.onended = a.onerror = () => { if (this.audio === a) { this.audio = null; this.duck(false); } };
