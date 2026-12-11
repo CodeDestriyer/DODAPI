@@ -478,17 +478,17 @@ const Game = {
       if (r.mine) {
         // во что ракета врежется на этом отрезке пути: блок, соперник, боевик — что ближе
         const wall = App.world.raycast(r.pos, r.dir, step);
-        let dist = wall ? wall.dist : Infinity, hitWall = wall;
+        let dist = wall ? wall.dist : Infinity, hitWall = wall, direct = null; // direct — в кого попали прямо
         if (this.remote && this.remoteAlive && this.remote.visible) {
           const d = this.remote.rayHit(r.pos, r.dir, Math.min(dist, step));
-          if (d !== null && d < dist) { dist = d; hitWall = null; }
+          if (d !== null && d < dist) { dist = d; hitWall = null; direct = 'remote'; }
         }
         const mob = Mobs.rayHit(r.pos, r.dir, Math.min(dist, step));
-        if (mob && mob.dist < dist) { dist = mob.dist; hitWall = null; }
+        if (mob && mob.dist < dist) { dist = mob.dist; hitWall = null; direct = mob.i; }
         if (dist <= step || (r.life -= dt) <= 0) {
           const at = r.pos.clone().addScaledVector(r.dir, Math.min(dist, step));
           App.scene.remove(r.m);
-          this.rocketBoom(r.id, at, hitWall, r.dir);
+          this.rocketBoom(r.id, at, hitWall, r.dir, dist <= step ? direct : null);
           return false;
         }
       } else if ((r.life -= dt) <= 0) { App.scene.remove(r.m); return false; } // чужая — ждём 'boom', но не вечно
@@ -551,16 +551,19 @@ const Game = {
   },
 
   // Взрыв моей ракеты: ломаем блоки, раздаём урон, рассказываем сопернику
-  rocketBoom(id, at, wall, dir) {
+  // direct — в кого ракета попала прямо: 'remote' (соперник), номер боевика или null (взорвалась у блока / сама)
+  rocketBoom(id, at, wall, dir, direct = null) {
     const cells = this.blastCells(wall, dir);
     this.boomFx(at, cells);
     const r2 = (v) => Math.round(v * 100) / 100;
     Net.send({ t: 'boom', id, p: [r2(at.x), r2(at.y), r2(at.z)], c: cells });
-    // урон: чем ближе к центру взрыва, тем больнее. Считаем от середины тела.
+    // k — сила взрыва для этого тела: 1 в центре, 0 на краю радиуса, -1 — вне радиуса (не задело). Считаем от середины тела.
     const hurtK = (feet) => {
       const d = Math.hypot(feet.x - at.x, feet.y + 0.9 - at.y, feet.z - at.z);
-      return d < RPG.radius ? 1 - d / RPG.radius : 0;
+      return d < RPG.radius ? 1 - d / RPG.radius : -1;
     };
+    // урон по силе k: от splashMax в центре до splashMin на краю; прямое попадание — direct
+    const hurt = (k, isDirect) => Math.round(PLAYER.maxHp * (isDirect ? RPG.direct : RPG.splashMin + (RPG.splashMax - RPG.splashMin) * k));
     const push = (feet, k) => {
       const v = new THREE.Vector3(feet.x - at.x, 0, feet.z - at.z);
       if (v.lengthSq() < 0.01) v.set(0, 0, 0); else v.normalize();
@@ -568,25 +571,25 @@ const Game = {
     };
     let hitAny = false;
     if (this.remote && this.remoteAlive && this.remote.visible) {
-      const feet = this.remote.root.position, k = hurtK(feet);
-      if (k > 0) {
-        const dmg = Math.max(1, Math.round(RPG.dmg * k));
+      const feet = this.remote.root.position, isDirect = direct === 'remote', k = isDirect ? 1 : hurtK(feet);
+      if (k >= 0) {
+        const dmg = hurt(k, isDirect);
         Net.send({ t: 'hit', dmg, ...push(feet, k), crit: false, gun: true });
         this.remote.hurt(); hitAny = true;
       }
     }
     Mobs.list.forEach((m, i) => {
       if (!m.view.alive) return;
-      const k = hurtK(m.view.root.position);
-      if (k > 0) { this.attackMob(i, Math.max(1, Math.round(RPG.dmg * k))); hitAny = true; }
+      const isDirect = direct === i, k = isDirect ? 1 : hurtK(m.view.root.position);
+      if (k >= 0) { this.attackMob(i, hurt(k, isDirect)); hitAny = true; }
     });
     if (hitAny) { UI.hitMarker(false); Sound.play('hitmark'); }
     // себя тоже задевает (вполсилы)
     const P = App.player, k = hurtK(P.pos);
-    if (k > 0 && this.alive) {
+    if (k >= 0 && this.alive) {
       const kb = push(P.pos, k);
       P.vel.x += kb.kx; P.vel.z += kb.kz; P.vel.y = Math.max(P.vel.y, kb.ky); P.onGround = false;
-      const dmg = Math.round(RPG.dmg * k * RPG.selfMul);
+      const dmg = Math.round(hurt(k, false) * RPG.selfMul);
       if (dmg > 0 && (this.phase === 'play' || this.phase === 'solo')) {
         this.hp -= dmg; this.lastHitAt = this.time;
         UI.flashDamage(); Sound.play('hurt'); UI.hud();
