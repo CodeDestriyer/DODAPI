@@ -101,7 +101,7 @@ const Sound = {
   // Прочие звуки
   play(name, pos) {
     if (!this.ensure()) return;
-    const k = this.far(pos, name === 'shot' || name === 'pistol' || name === 'ak' ? 70 : 28); // выстрелы слышно издалека
+    const k = this.far(pos, name === 'boom' ? 110 : name === 'shot' || name === 'pistol' || name === 'ak' || name === 'rocket' ? 70 : 28); // выстрелы и взрывы слышно издалека
     if (k <= 0) return;
     switch (name) {
       case 'pistol': // пистолет игрока: резкий хлопок + щелчок затвора
@@ -116,6 +116,20 @@ const Sound = {
         this.noise(0.22, 'lowpass', 900, 0.7, 0.7 * k);
         this.tone(120, 0.12, 0.7 * k, 'square', 45);
         this.tone(2600, 0.03, 0.06 * k, 'square', 1800, 0.03);
+        break;
+      case 'rocket': // выстрел РПГ: глухой хлопок пуска и долгое шипение двигателя
+        this.noise(0.08, 'lowpass', 500, 0.7, 1.0 * k);
+        this.tone(90, 0.18, 0.6 * k, 'sine', 40);
+        this.noise(0.9, 'bandpass', 1800, 0.6, 0.45 * k, 0.03);
+        this.noise(0.6, 'highpass', 3000, 0.5, 0.2 * k, 0.05);
+        break;
+      case 'boom': // взрыв: удар, низкий гул и осыпающиеся обломки
+        this.noise(0.06, 'highpass', 1500, 0.5, 1.0 * k);
+        this.noise(0.9, 'lowpass', 300, 0.8, 1.4 * k);
+        this.noise(0.5, 'bandpass', 700, 0.7, 0.8 * k, 0.02);
+        this.tone(70, 0.7, 0.9 * k, 'sine', 28);
+        this.tone(45, 0.9, 0.6 * k, 'triangle', 25, 0.05);
+        this.noise(0.4, 'highpass', 2500, 0.7, 0.25 * k, 0.25); // камешки сыплются
         break;
       case 'empty':  // пустой магазин — сухой щелчок
         this.noise(0.02, 'highpass', 4000, 2, 0.5 * k);

@@ -80,6 +80,7 @@ const Game = {
     this.alive = true; this.eliminated = false; this.remoteAlive = true;
     this.winner = -1;
     this.breaking = null;
+    this.clearRockets();
     Mobs.reset();
     App.player.spawnAt(MAP.spawns[this.myTeam]);
     if (this.remote) { this.remote.setVisible(true); this.remote.lastPos.set(0, 0, 0); }
@@ -156,6 +157,7 @@ const Game = {
     this.pickup();
     this.updateGenVisuals(dt);
     this.updateParticles(dt);
+    this.updateRockets(dt);
 
     // сеть: шлём свою позицию
     this.sendT -= dt;
@@ -318,6 +320,7 @@ const Game = {
     const h = this.heldItem();
     if (!h || h.kind !== 'gun' || !this.alive) return;
     const id = h.gun;
+    if (GUNS[id].rocket) return; // РПГ одноразовая — перезаряжать нечего
     if (this.reloadT > 0 || this.ammo[id] >= GUNS[id].mag) return;
     if (this.ammoLeft() <= 0) { // запас пуст — перезаряжать нечем: только щёлкает, без надписей (решение владельца)
       if (tell) Sound.play('empty');
@@ -343,6 +346,7 @@ const Game = {
   shoot(id, click) {
     const P = App.player, G = GUNS[id];
     if (this.gunCd > 0 || this.reloadT > 0) return;
+    if (G.rocket) { if (click) this.fireRocket(id, G); return; } // РПГ — своя логика (ниже)
     if (this.ammo[id] <= 0) { if (click) { Sound.play('empty'); this.gunCd = 0.25; } this.reload(click); return; }
     this.ammo[id]--;
     this.gunCd = G.fireDelay;
@@ -407,6 +411,209 @@ const Game = {
       this.remote.hurt();
     } else this.attackMob(target.i, dmg);
     if (this.ammo[id] === 0) this.reload();
+  },
+
+  // ---------- РПГ: ракета, полёт, взрыв ----------
+  // Выстрел из РПГ: труба пропадает из рук, ракета летит из глаз по прицелу (с небольшим разбросом).
+  // Столкновения считает только стрелявший; сопернику шлём 'rpg' (рисует ракету) и потом 'boom' (взрыв + дыра).
+  fireRocket(id, G) {
+    const P = App.player;
+    const s = this.inv[this.slot];
+    if (!s || s.id !== id) return;
+    this.inv[this.slot] = null; // одноразовая
+    this.gunCd = G.fireDelay;
+    const eye = P.eyePos(), dir = P.lookDir();
+    const sp = this.gunSpread(G), ang = Math.random() * Math.PI * 2, r = sp * Math.sqrt(Math.random());
+    const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+    const up = new THREE.Vector3().crossVectors(right, dir).normalize();
+    dir.addScaledVector(right, Math.cos(ang) * r).addScaledVector(up, Math.sin(ang) * r).normalize();
+    const muzzle = P.hand.muzzlePos() || eye;
+    // отдача
+    P.recoil += G.recoil * (P.aiming ? 0.7 : 1);
+    P.recoilBack = G.recoilBack;
+    P.shake = Math.max(P.shake || 0, G.shake);
+    P.hand.fire(G.kick);
+    this.xhairY = Math.max(-45, this.xhairY - 20);
+    Sound.play('rocket');
+    const rid = (this.myTeam + 1) * 100000 + (this.rocketSeq = (this.rocketSeq || 0) + 1);
+    this.spawnRocket(rid, eye, dir, muzzle, true);
+    const r2 = (v) => Math.round(v * 100) / 100;
+    Net.send({ t: 'rpg', id: rid, p: [r2(eye.x), r2(eye.y), r2(eye.z)], d: [r2(dir.x * 1000) / 1000, r2(dir.y * 1000) / 1000, r2(dir.z * 1000) / 1000],
+               m: [r2(muzzle.x), r2(muzzle.y), r2(muzzle.z)] });
+    UI.hud();
+  },
+
+  // Ракета: зелёный корпус, тёмная боеголовка, огонёк сзади. Летит по линии из from (глаза),
+  // а картинка первые доли секунды «подтягивается» от дула к этой линии — так выглядит, будто вылетела из трубы.
+  spawnRocket(id, from, dir, muzzle, mine) {
+    if (!this.rockets) this.rockets = [];
+    const g = new THREE.Group();
+    const box = (w, h, d, c, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: c })); m.position.z = z; g.add(m); return m; };
+    box(0.12, 0.12, 0.42, 0x4f5a2e, 0);        // корпус
+    box(0.1, 0.1, 0.14, 0x2a2c30, -0.27);      // боеголовка
+    box(0.05, 0.05, 0.06, 0x2a2c30, -0.37);    // носик
+    box(0.2, 0.02, 0.1, 0x3a4222, 0.17);       // стабилизаторы
+    box(0.02, 0.2, 0.1, 0x3a4222, 0.17);
+    const fire = box(0.09, 0.09, 0.14, 0xffb030, 0.28); // огонёк двигателя
+    g.lookAt(dir.clone().negate()); // «нос» модели смотрит по −z, разворачиваем по полёту
+    const pos = from.clone(), off = (muzzle || from).clone().sub(from);
+    g.position.copy(pos).add(off);
+    App.scene.add(g);
+    this.rockets.push({ id, m: g, fire, pos, dir: dir.clone(), off, mine, life: RPG.range / RPG.speed, smokeT: 0 });
+  },
+
+  clearRockets() {
+    for (const r of this.rockets || []) App.scene.remove(r.m);
+    this.rockets = [];
+    for (const s of this.smoke || []) App.scene.remove(s.m);
+    this.smoke = [];
+  },
+
+  updateRockets(dt) {
+    const P = App.player;
+    this.rockets = (this.rockets || []).filter((r) => {
+      const step = RPG.speed * dt;
+      if (r.mine) {
+        // во что ракета врежется на этом отрезке пути: блок, соперник, боевик — что ближе
+        const wall = App.world.raycast(r.pos, r.dir, step);
+        let dist = wall ? wall.dist : Infinity, hitWall = wall;
+        if (this.remote && this.remoteAlive && this.remote.visible) {
+          const d = this.remote.rayHit(r.pos, r.dir, Math.min(dist, step));
+          if (d !== null && d < dist) { dist = d; hitWall = null; }
+        }
+        const mob = Mobs.rayHit(r.pos, r.dir, Math.min(dist, step));
+        if (mob && mob.dist < dist) { dist = mob.dist; hitWall = null; }
+        if (dist <= step || (r.life -= dt) <= 0) {
+          const at = r.pos.clone().addScaledVector(r.dir, Math.min(dist, step));
+          App.scene.remove(r.m);
+          this.rocketBoom(r.id, at, hitWall, r.dir);
+          return false;
+        }
+      } else if ((r.life -= dt) <= 0) { App.scene.remove(r.m); return false; } // чужая — ждём 'boom', но не вечно
+      r.pos.addScaledVector(r.dir, step);
+      r.off.multiplyScalar(Math.exp(-14 * dt));
+      r.m.position.copy(r.pos).add(r.off);
+      r.fire.scale.setScalar(0.7 + Math.random() * 0.6);
+      // дымный след
+      if ((r.smokeT -= dt) <= 0) { r.smokeT = 0.025; this.puff(r.m.position.clone().addScaledVector(r.dir, -0.35), 0.18, 0x9a9a96, 0.7); }
+      return true;
+    });
+    // дым и вспышки: растут, бледнеют, дым чуть поднимается
+    this.smoke = (this.smoke || []).filter((s) => {
+      s.t += dt;
+      const k = s.t / s.life;
+      if (k >= 1) { App.scene.remove(s.m); s.m.material.dispose(); return false; }
+      s.m.scale.setScalar(s.size * (1 + k * s.grow));
+      s.m.material.opacity = s.op * (1 - k);
+      s.m.position.addScaledVector(s.v, dt);
+      return true;
+    });
+  },
+
+  // Клуб дыма (или огня, если цвет яркий). size — размер, life — сколько живёт
+  puff(pos, size, color, life, grow = 2.5, v = null) {
+    if (!this.smoke) this.smoke = [];
+    if (!this.puffGeo) this.puffGeo = new THREE.BoxGeometry(1, 1, 1);
+    const m = new THREE.Mesh(this.puffGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false }));
+    m.position.copy(pos);
+    m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+    m.scale.setScalar(size);
+    App.scene.add(m);
+    this.smoke.push({ m, t: 0, life, size, grow, op: 0.8, v: v || new THREE.Vector3(0, 0.6, 0) });
+  },
+
+  // Какие блоки сносит взрыв: попали в блок wall — дыра RPG.hole × RPG.hole на RPG.depth слоёв вглубь
+  // (вглубь — против нормали грани, в которую попали). Кровать, сундук, генератор и неразрушимое не трогаем.
+  blastCells(wall, dir) {
+    const cells = [];
+    if (!wall) return cells;
+    let n = [wall.nx, wall.ny, wall.nz];
+    if (!n[0] && !n[1] && !n[2]) { // ракета родилась внутри блока — грань неизвестна, берём главную ось полёта
+      const a = [Math.abs(dir.x), Math.abs(dir.y), Math.abs(dir.z)], k = a.indexOf(Math.max(...a));
+      n = [0, 0, 0]; n[k] = -Math.sign([dir.x, dir.y, dir.z][k]);
+    }
+    const axis = n.findIndex((v) => v !== 0);
+    const u = axis === 0 ? [0, 1, 0] : [1, 0, 0], w = axis === 2 ? [0, 1, 0] : [0, 0, 1];
+    const h = Math.floor(RPG.hole / 2);
+    for (let d = 0; d < RPG.depth; d++)
+      for (let a = -h; a <= h; a++) for (let b = -h; b <= h; b++) {
+        const x = wall.x - n[0] * d + u[0] * a + w[0] * b;
+        const y = wall.y - n[1] * d + u[1] * a + w[1] * b;
+        const z = wall.z - n[2] * d + u[2] * a + w[2] * b;
+        const t = App.world.get(x, y, z);
+        if (!t || !BLOCKS[t] || !BLOCKS[t].time) continue;
+        if (bedTeam(t) >= 0 || t === B.CHEST || t === B.GOLD_PAD) continue;
+        cells.push([x, y, z]);
+      }
+    return cells;
+  },
+
+  // Взрыв моей ракеты: ломаем блоки, раздаём урон, рассказываем сопернику
+  rocketBoom(id, at, wall, dir) {
+    const cells = this.blastCells(wall, dir);
+    this.boomFx(at, cells);
+    const r2 = (v) => Math.round(v * 100) / 100;
+    Net.send({ t: 'boom', id, p: [r2(at.x), r2(at.y), r2(at.z)], c: cells });
+    // урон: чем ближе к центру взрыва, тем больнее. Считаем от середины тела.
+    const hurtK = (feet) => {
+      const d = Math.hypot(feet.x - at.x, feet.y + 0.9 - at.y, feet.z - at.z);
+      return d < RPG.radius ? 1 - d / RPG.radius : 0;
+    };
+    const push = (feet, k) => {
+      const v = new THREE.Vector3(feet.x - at.x, 0, feet.z - at.z);
+      if (v.lengthSq() < 0.01) v.set(0, 0, 0); else v.normalize();
+      return { kx: v.x * RPG.knockback * k, ky: 4 + 5 * k, kz: v.z * RPG.knockback * k };
+    };
+    let hitAny = false;
+    if (this.remote && this.remoteAlive && this.remote.visible) {
+      const feet = this.remote.root.position, k = hurtK(feet);
+      if (k > 0) {
+        const dmg = Math.max(1, Math.round(RPG.dmg * k));
+        Net.send({ t: 'hit', dmg, ...push(feet, k), crit: false, gun: true });
+        this.remote.hurt(); hitAny = true;
+      }
+    }
+    Mobs.list.forEach((m, i) => {
+      if (!m.view.alive) return;
+      const k = hurtK(m.view.root.position);
+      if (k > 0) { this.attackMob(i, Math.max(1, Math.round(RPG.dmg * k))); hitAny = true; }
+    });
+    if (hitAny) { UI.hitMarker(false); Sound.play('hitmark'); }
+    // себя тоже задевает (вполсилы)
+    const P = App.player, k = hurtK(P.pos);
+    if (k > 0 && this.alive) {
+      const kb = push(P.pos, k);
+      P.vel.x += kb.kx; P.vel.z += kb.kz; P.vel.y = Math.max(P.vel.y, kb.ky); P.onGround = false;
+      const dmg = Math.round(RPG.dmg * k * RPG.selfMul);
+      if (dmg > 0 && (this.phase === 'play' || this.phase === 'solo')) {
+        this.hp -= dmg; this.lastHitAt = this.time;
+        UI.flashDamage(); Sound.play('hurt'); UI.hud();
+        if (this.hp <= 0) {
+          if (this.phase === 'play') this.die(this.time - this.lastPvpAt < 10, 'подорвался на своей ракете');
+          else { this.hp = PLAYER.maxHp; P.spawnAt(MAP.spawns[this.myTeam]); UI.hud(); }
+        }
+      }
+    }
+  },
+
+  // Как выглядит и звучит взрыв (у обоих игроков): огненный шар, дым, обломки, тряска камеры, дыра в стене
+  boomFx(at, cells) {
+    for (const [x, y, z] of cells) {
+      const t = App.world.get(x, y, z);
+      if (!t) continue;
+      this.spawnDebris(x, y, z, t, 4);
+      App.world.set(x, y, z, B.AIR);
+      if (this.breaking && this.breaking.x === x && this.breaking.y === y && this.breaking.z === z) this.breaking = null;
+    }
+    const rnd = () => (Math.random() - 0.5);
+    this.puff(at, 1.2, 0xfff0a0, 0.18, 2);                     // яркая вспышка
+    for (let i = 0; i < 6; i++) this.puff(at.clone().add(new THREE.Vector3(rnd(), rnd(), rnd())), 0.7, i % 2 ? 0xff8a20 : 0xffc040, 0.35, 2.2,
+      new THREE.Vector3(rnd() * 4, rnd() * 4 + 1, rnd() * 4));  // огонь
+    for (let i = 0; i < 12; i++) this.puff(at.clone().add(new THREE.Vector3(rnd() * 2, rnd() * 2, rnd() * 2)), 0.6, i % 3 ? 0x5a5a58 : 0x8a8a86,
+      1.2 + Math.random() * 0.8, 2.5, new THREE.Vector3(rnd() * 2, 0.8 + Math.random(), rnd() * 2)); // дым
+    Sound.play('boom', { x: at.x - 0.5, y: at.y - 0.5, z: at.z - 0.5 });
+    const d = App.player.pos.distanceTo(at);
+    App.player.shake = Math.max(App.player.shake || 0, 0.08 * Math.max(0, 1 - d / 20));
   },
 
   // Клик по торговцу (магазин) или сундуку (хранилище). true — клик «потрачен» на них
@@ -869,6 +1076,16 @@ const Game = {
       case 'bed':
         this.destroyBed(m.team, false);
         break;
+      case 'rpg': // соперник выстрелил из РПГ — рисуем его ракету (столкновения считает он сам)
+        this.spawnRocket(m.id, new THREE.Vector3(...m.p), new THREE.Vector3(...m.d).normalize(), new THREE.Vector3(...m.m), false);
+        Sound.play('rocket', { x: m.m[0] - 0.5, y: m.m[1] - 0.5, z: m.m[2] - 0.5 });
+        break;
+      case 'boom': { // его ракета взорвалась: убираем её, рисуем взрыв, сносим те же блоки
+        const r = (this.rockets || []).find((q) => q.id === m.id);
+        if (r) { App.scene.remove(r.m); this.rockets = this.rockets.filter((q) => q !== r); }
+        this.boomFx(new THREE.Vector3(...m.p), m.c || []);
+        break;
+      }
       case 'hit':
         this.takeHit(m);
         break;

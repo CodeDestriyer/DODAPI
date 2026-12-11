@@ -247,6 +247,8 @@ const ItemMeshes = {
       box(0.07, 0.03, 0.07, 0x1e1f22, 0, -0.145);                     // навершие
     } else if (what.kind === 'gun' && what.gun === 'ak') {
       this.buildAK(g, basic);
+    } else if (what.kind === 'gun' && what.gun === 'rpg') {
+      this.buildRPG(g, basic);
     } else if (what.kind === 'gun') {
       // пистолет: ствол смотрит вперёд (−z), рукоять вниз. Затвор, рамка, рукоять с накладками, мушка.
       const box = (w, h, d, c, x, y, z, rx = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m; };
@@ -322,17 +324,52 @@ const ItemMeshes = {
   },
 };
 
+ItemMeshes.buildRPG = function (g, basic) {
+  // РПГ: оливковая труба на плече, спереди торчит ракета с тёмной боеголовкой, снизу две рукояти, сбоку прицел.
+  const box = (w, h, d, c, x, y, z, rx = 0) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c));
+    m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m;
+  };
+  const TUBE = 0x55602f, TUBE_D = 0x3f4823, TUBE_L = 0x6b7840, METAL = 0x2a2c30, WOOD = 0x6e3818;
+  box(0.13, 0.13, 0.62, TUBE, 0, 0.11, -0.12);           // труба (передняя часть)
+  box(0.135, 0.02, 0.62, TUBE_L, 0, 0.17, -0.12);        // блик сверху
+  box(0.14, 0.14, 0.04, TUBE_D, 0, 0.11, -0.1);          // хомуты
+  box(0.14, 0.14, 0.04, TUBE_D, 0, 0.11, -0.36);
+  box(0.065, 0.16, 0.08, WOOD, 0, -0.03, 0.02, -0.2);    // пистолетная рукоять (её держит кулак)
+  box(0.06, 0.14, 0.07, WOOD, 0, -0.01, -0.3, -0.15);    // передняя рукоять
+  box(0.02, 0.04, 0.08, METAL, 0, 0.03, -0.06);          // спуск
+  box(0.03, 0.08, 0.1, METAL, -0.085, 0.19, -0.18);      // оптический прицел сбоку-сверху
+  box(0.035, 0.035, 0.18, METAL, -0.085, 0.24, -0.18);
+  // ракета в трубе: боеголовка конусом из трёх ступенек
+  box(0.11, 0.11, 0.1, TUBE_D, 0, 0.11, -0.48);
+  box(0.19, 0.19, 0.16, METAL, 0, 0.11, -0.6);
+  box(0.14, 0.14, 0.1, 0x3a3c41, 0, 0.11, -0.72);
+  box(0.07, 0.07, 0.08, 0x18191b, 0, 0.11, -0.8);
+  // задняя часть трубы с раструбом — в прицеле прячем (она у самого лица)
+  g.userData.stock = [
+    box(0.13, 0.13, 0.42, TUBE, 0, 0.11, 0.39),
+    box(0.17, 0.17, 0.08, TUBE_D, 0, 0.11, 0.6),
+  ];
+  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.11, -0.84); g.add(muzzle);
+  const flash = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 0.3), new THREE.MeshBasicMaterial({ color: 0xffc850, transparent: true, opacity: 0.95 }));
+  flash.position.z = -0.1; flash.visible = false; muzzle.add(flash);
+  g.userData.muzzle = muzzle; g.userData.flash = flash;
+};
+
 // Где держать ствол в кадре: hip — с бедра, ads — в прицеле (ПКМ), [x, y, z]; y у hip — добавка к HAND_Y.
 // tilt — наклон в прицеле (у пистолета чуть видно затвор сверху), kick — сила рывка в руке.
 const GUN_HOLD = {
   gun: { hip: [0.3, 0.03, -0.68], ads: [0, -0.205, -0.9], tilt: -0.05 },
-  ak:  { hip: [0.2, -0.03, -0.72], ads: [0, -0.218, -0.62], tilt: 0 },
+  ak:  { hip: [0.2, -0.03, -0.72], ads: [0, -0.218, -0.62], tilt: 0, left: [-0.02, -0.04, -0.45] },
+  // РПГ: труба справа, чуть развёрнута носом к центру (yaw: [с бедра, в прицеле]) — иначе видно только её торец.
+  // В прицеле труба правее крестика, кулак не прячем (он сбоку, не у лица).
+  rpg: { hip: [0.42, 0, -0.95], ads: [0.26, -0.2, -0.95], tilt: 0, yaw: [0.35, 0.12], keepFist: true },
 };
 
-// Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, '' пусто
+// Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, '' пусто
 function itemCode(what) {
   if (!what) return '';
-  return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : what.gun === 'ak' ? 'a' : 'g';
+  return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : what.gun === 'ak' ? 'a' : what.gun === 'rpg' ? 'r' : 'g';
 }
 function itemFromCode(code) {
   if (!code) return null;
@@ -340,6 +377,7 @@ function itemFromCode(code) {
   if (code[0] === 'b') return { kind: 'block', type: +code.slice(1) };
   if (code[0] === 'g') return { kind: 'gun', gun: 'gun' };
   if (code[0] === 'a') return { kind: 'gun', gun: 'ak' };
+  if (code[0] === 'r') return { kind: 'gun', gun: 'rpg' };
   return null;
 }
 
@@ -385,9 +423,9 @@ class HeldItem {
     // у автомата левая рука держит цевьё. Делаем её как правую (та же толщина, кулак + рукав),
     // а не тонкой палкой: кулак обхватывает цевьё снизу, рука уходит вниз-влево-назад за край экрана.
     this.leftArm = null;
-    if (this.gun && what.gun === 'ak') {
+    if (this.gun && this.hold && this.hold.left) {
       const la = new THREE.Group();
-      const grip = new THREE.Vector3(-0.02, -0.04, -0.45), to = new THREE.Vector3(-0.42, -0.6, -0.02);
+      const grip = new THREE.Vector3(...this.hold.left), to = new THREE.Vector3(-0.42, -0.6, -0.02);
       const arm = new THREE.Group();            // ось руки: +z — от кулака к локтю
       arm.position.copy(grip);
       arm.lookAt(to);
@@ -445,9 +483,10 @@ class HeldItem {
     if (this.leftArm) this.leftArm.userData.sleeve.visible = ak < 0.35;
     const stock = this.current && this.current.userData.stock;
     if (stock) for (const m of stock) m.visible = ak < 0.6;
-    this.fist.visible = !(stock && ak > 0.6); // у автомата в прицеле правый кулак у самого лица — тоже прячем
+    this.fist.visible = !(stock && ak > 0.6) || !!(this.hold && this.hold.keepFist); // у автомата в прицеле правый кулак у самого лица — тоже прячем
     this.fist.scale.set(1 - 0.45 * gk, 1, 1 - 0.3 * gk); // с пистолетом кулак уже — обхватывает рукоять
     this.root.rotation.x += ((this.hold && this.hold.tilt) || 0) * ak; // у пистолета в прицеле чуть видно затвор сверху
+    if (this.hold && this.hold.yaw) this.root.rotation.y += this.hold.yaw[0] * gk * (1 - ak) + this.hold.yaw[1] * ak; // РПГ чуть развёрнута носом к центру — видно бок трубы
     const fl = this.current && this.current.userData.flash;
     if (fl) { this.flashT = (this.flashT || 0) - dt; fl.visible = this.flashT > 0; fl.rotation.z = Math.random() * 3; }
   }

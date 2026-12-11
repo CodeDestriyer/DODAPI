@@ -34,7 +34,7 @@ const UI = {
 
   // Нарисовать ячейку: картинка + количество (если больше одного; у пистолета и автомата — патроны)
   drawSlot(el, s) {
-    const gun = s && ITEMS[s.id].gun;
+    const gun = s && ITEMS[s.id].gun && !GUNS[ITEMS[s.id].gun].rocket; // у РПГ цифры нет — она одноразовая
     const key = s ? s.id + ':' + s.n + (gun ? ':' + Game.ammo[gun] : '') + ':' + Game.myTeam : '';
     if (el.dataset.k === key) return; // не изменилось — не трогаем (чтобы не мигало)
     el.dataset.k = key;
@@ -67,7 +67,8 @@ const UI = {
     this.itemName();
     // патроны — только когда ствол в руке: «в магазине / в запасе»
     const a = $('ammo');
-    const gun = inv[Game.slot] && ITEMS[inv[Game.slot].id].gun;
+    let gun = inv[Game.slot] && ITEMS[inv[Game.slot].id].gun;
+    if (gun && GUNS[gun].rocket) gun = null; // у РПГ счётчика нет
     a.hidden = !gun;
     if (gun) {
       const n = Game.ammo[gun], G = GUNS[gun], left = Game.ammoLeft();
@@ -163,7 +164,7 @@ const UI = {
   // картинка товара: блоки — кубиком, мечи/яблоко — пиксельной иконкой
   shopIcon(it) {
     if (it.icon === 'sword') return itemIconURL('sword', it.tier);
-    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo') return itemIconURL(it.icon, 0);
+    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg') return itemIconURL(it.icon, 0);
     const tile = it.icon === 'wool' ? (Game.myTeam === 1 ? 'wool_b' : 'wool_r') : it.icon;
     return blockIconURL(tile, tile);
   },
