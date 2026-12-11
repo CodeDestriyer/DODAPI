@@ -3,7 +3,7 @@
 // Баланс меняем здесь, логику — в других файлах.
 // ============================================================
 
-const VERSION = 'v0.39';
+const VERSION = 'v0.40';
 const GAME_TITLE = 'DODAPI';
 
 // Размер мира в блоках (x — ширина, y — высота, z — длина)
@@ -246,6 +246,7 @@ const ITEMS = {
   ammo:   { name: 'Патроны',        stack: AMMO.stack },
   rpg:    { name: RPG.name,         stack: 1, gun: 'rpg' },
   chest:  { name: 'Сундук',         stack: 1, block: true }, // v0.33: покупается в лавке, ставится куда хочешь (один на игрока)
+  bed:    { name: 'Кровать',        stack: 1, block: true }, // v0.40: свою кровать можно сломать и унести; умер с ней (не поставленной) — выбыл
 };
 SWORDS.forEach((s, i) => (ITEMS['sword' + i] = { name: s.name, stack: 1, sword: i }));
 
