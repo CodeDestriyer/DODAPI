@@ -3,7 +3,7 @@
 // Баланс меняем здесь, логику — в других файлах.
 // ============================================================
 
-const VERSION = 'v0.33';
+const VERSION = 'v0.34';
 const GAME_TITLE = 'Небесные кровати';
 
 // Размер мира в блоках (x — ширина, y — высота, z — длина)
@@ -36,10 +36,11 @@ const BLOCKS = {
   [B.GRASS]:    { name: 'Трава',         tiles: ['grass_top', 'grass_side', 'dirt'], time: 0.9 },
   [B.DIRT]:     { name: 'Земля',         tiles: ['dirt', 'dirt', 'dirt'], time: 0.75 },
   [B.STONE]:    { name: 'Скала',         tiles: ['stone', 'stone', 'stone'], time: 5.0 },
+  // шерсть с v0.34 не продаётся (её заменило дерево), блоки оставлены, чтобы не сдвигать номера
   [B.WOOL_R]:   { name: 'Шерсть',        tiles: ['wool_r', 'wool_r', 'wool_r'], time: 0.6 },
   [B.WOOL_B]:   { name: 'Шерсть',        tiles: ['wool_b', 'wool_b', 'wool_b'], time: 0.6 },
-  [B.PLANKS]:   { name: 'Доски',         tiles: ['planks', 'planks', 'planks'], time: 2.0 },
-  [B.HARD]:     { name: 'Крепкий камень',tiles: ['hard', 'hard', 'hard'], time: 5.0 },
+  [B.PLANKS]:   { name: 'Дерево',        tiles: ['planks', 'planks', 'planks'], time: 0.6 }, // v0.34: продаётся вместо шерсти, прочность как у неё
+  [B.HARD]:     { name: 'Крепкий камень',tiles: ['hard', 'hard', 'hard'], time: 5.0 }, // v0.34: с виду — каменные кирпичики
   [B.BED_R]:      { name: 'Кровать', tiles: ['bed_r_foot', 'bed_r_side', 'planks'], time: 0.8, height: BED_HEIGHT },
   [B.BED_B]:      { name: 'Кровать', tiles: ['bed_b_foot', 'bed_b_side', 'planks'], time: 0.8, height: BED_HEIGHT },
   [B.BED_R_HEAD]: { name: 'Кровать', tiles: ['bed_r_head', 'bed_r_side', 'planks'], time: 0.8, height: BED_HEIGHT },
@@ -208,7 +209,7 @@ const BREAK_DELAY = 0.25;  // пауза после сломанного бло�
 // Все предметы. block — ставится как блок, sword — номер ножа в SWORDS, gun — какой это ствол в GUNS.
 const ITEMS = {
   coin:   { name: 'Монетки',        stack: 64 },
-  wool:   { name: 'Шерсть',         stack: 64, block: true },
+  wood:   { name: 'Дерево',         stack: 64, block: true },
   hard:   { name: 'Крепкий камень', stack: 64, block: true },
   gun:    { name: GUN.name,         stack: 1, gun: 'gun' },
   ak:     { name: AK.name,          stack: 1, gun: 'ak' },
@@ -218,10 +219,10 @@ const ITEMS = {
 SWORDS.forEach((s, i) => (ITEMS['sword' + i] = { name: s.name, stack: 1, sword: i }));
 
 const SHOP = [
-  { name: 'Шерсть',         icon: 'wool',  count: 16, cost: { coin: 4 },  give: { wool: 16 }, desc: 'Дешёвый блок для мостов и укрытий.' },
+  { name: 'Дерево',         icon: 'planks', count: 16, cost: { coin: 6 }, give: { wood: 16 }, desc: 'Дешёвый блок для мостов и укрытий.' },
   { name: 'Крепкий камень', icon: 'hard',  count: 12, cost: { coin: 24 }, give: { hard: 12 }, desc: 'Очень прочный — обложи им кровать.' },
   { name: 'Нож',            icon: 'sword', tier: 0,   cost: { coin: 20 }, sword: 0, desc: `Урон ${SWORDS[0].dmg / 2} ❤.` },
-  { name: 'Пистолет',       icon: 'gun',   cost: { coin: 30 }, gun: 'gun',
+  { name: 'Пистолет',       icon: 'gun',   cost: { coin: 20 }, gun: 'gun',
     desc: `${GUN.dmg / 2} ❤ за попадание, в голову ×${GUN.headMul}. ${GUN.mag} патронов в магазине (заряжен), R — перезарядка, ПКМ — прицел. Патроны покупай отдельно.` },
   { name: AK.name,          icon: 'ak',    cost: { coin: 55 }, gun: 'ak',
     desc: `Очередь — зажми ЛКМ. ${AK.dmg / 2} ❤ за попадание, в голову ×${AK.headMul}. ${AK.mag} патронов в магазине (заряжен). Сильная отдача — тяни мышь вниз. Патроны покупай отдельно.` },
