@@ -74,7 +74,7 @@ const Game = {
     this.pickT = this.gens.map(() => 0);
     this.inv = Inv.make(INV_SIZE);     // пустые руки
     this.chest = Inv.make(CHEST_SIZE);
-    this.chestAlive = [false, false]; // сундуки не поставлены — их покупают в лавке (v0.32)
+    this.chestAlive = [false, false]; // сундуки не поставлены — их покупают в лавке (v0.33)
     this.ammo = this.fullAmmo(); this.reloadT = 0; this.gunCd = 0; this.bloom = 0; this.xhairX = 0; this.xhairY = 0;
     this.hp = PLAYER.maxHp;
     this.alive = true; this.eliminated = false; this.remoteAlive = true;
