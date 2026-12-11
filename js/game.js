@@ -37,7 +37,7 @@ const Game = {
   shopOpen: false,
   chestOpen: false,
   chest: null,        // ячейки своего сундука (хранятся только у себя, смерть их не трогает)
-  chestAlive: [true, true],
+  chestAlive: [false, false],
   traders: [],
   time: 0,
 
@@ -74,7 +74,7 @@ const Game = {
     this.pickT = this.gens.map(() => 0);
     this.inv = Inv.make(INV_SIZE);     // пустые руки
     this.chest = Inv.make(CHEST_SIZE);
-    this.chestAlive = [true, true];
+    this.chestAlive = [false, false]; // сундуки не поставлены — их покупают в лавке (v0.32)
     this.ammo = this.fullAmmo(); this.reloadT = 0; this.gunCd = 0; this.bloom = 0; this.xhairX = 0; this.xhairY = 0;
     this.hp = PLAYER.maxHp;
     this.alive = true; this.eliminated = false; this.remoteAlive = true;
@@ -455,7 +455,13 @@ const Game = {
   },
 
   blockOf(item) {
-    return item === 'wool' ? TEAMS[this.myTeam].wool : B.HARD;
+    return item === 'wool' ? TEAMS[this.myTeam].wool : item === 'chest' ? B.CHEST : B.HARD;
+  },
+
+  // Поставили сундук (team — чей): запоминаем, где он, — по этой клетке его узнаём, открываем и ломаем
+  chestPlaced(team, x, y, z) {
+    MAP.chests[team] = { x, y, z, cells: [[x, y, z]] };
+    this.chestAlive[team] = true;
   },
 
   canBreak(x, y, z, tell) {
@@ -468,7 +474,7 @@ const Game = {
   },
 
   // Чей сундук стоит в клетке? 0 / 1 или -1
-  chestTeam(x, y, z) { return MAP.chests.findIndex((c) => c.cells.some(([cx, cy, cz]) => cx === x && cy === y && cz === z)); },
+  chestTeam(x, y, z) { return MAP.chests.findIndex((c) => c && c.cells.some(([cx, cy, cz]) => cx === x && cy === y && cz === z)); },
 
   // Сундук сломали: вещи достаются тому, кто сломал (как будто выпали, и он подобрал).
   // Содержимое знает только хозяин, поэтому чужой сундук «вытряхивает» хозяин — по сообщению 'block'.
@@ -478,6 +484,7 @@ const Game = {
     this.chestAlive[team] = false;
     for (const [x, y, z] of MAP.chests[team].cells)
       if (App.world.get(x, y, z) === B.CHEST) { this.spawnDebris(x, y, z, B.CHEST); App.world.set(x, y, z, B.AIR); }
+    MAP.chests[team] = null; // можно купить новый
     if (team !== this.myTeam) return; // чужой — его хозяин сам пришлёт 'loot'
     UI.closeChest();
     const items = Inv.list(this.chest);
@@ -583,6 +590,7 @@ const Game = {
     this.useHeld();
     App.player.hand.swing();
     Sound.block('place', type, { x, y, z });
+    if (type === B.CHEST) { this.chestPlaced(this.myTeam, x, y, z); UI.feed('Сундук поставлен — открывай ПКМ'); }
     Net.send({ t: 'block', x, y, z, b: type });
     UI.hud();
     return true;
@@ -769,6 +777,8 @@ const Game = {
     const item = SHOP[i];
     if (item.sword !== undefined && this.bestSword() >= item.sword) return { why: 'owned', msg: 'Нож у тебя уже есть', line: 'sword' };
     if (item.gun && Inv.count(this.inv, item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
+    if (item.give && item.give.chest && (MAP.chests[this.myTeam] || Inv.count(this.inv, 'chest')))
+      return { why: 'owned', msg: 'Сундук у тебя уже есть', line: 'have' };
     const price = item.cost.coin, coins = Inv.count(this.inv, 'coin');
     // Сначала проверяем место, потом деньги: если покупке негде лечь, честно пишем «нет места»,
     // даже когда и монеток мало (иначе игрок накопит, а купить всё равно не сможет).
@@ -863,7 +873,10 @@ const Game = {
           this.spawnDebris(m.x, m.y, m.z, old); Sound.block('break', old, m);
           App.world.set(m.x, m.y, m.z, B.AIR);
           if (old === B.CHEST) this.chestBroken(this.chestTeam(m.x, m.y, m.z), false);
-        } else { App.world.set(m.x, m.y, m.z, m.b); Sound.block('place', m.b, m); }
+        } else {
+          App.world.set(m.x, m.y, m.z, m.b); Sound.block('place', m.b, m);
+          if (m.b === B.CHEST) this.chestPlaced(this.enemyTeam(), m.x, m.y, m.z); // поставить сундук мог только соперник — он и хозяин
+        }
         if (this.breaking && this.breaking.x === m.x && this.breaking.y === m.y && this.breaking.z === m.z) this.breaking = null;
         break;
       case 'bed':
