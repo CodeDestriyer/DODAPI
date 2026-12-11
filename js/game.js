@@ -770,7 +770,9 @@ const Game = {
     if (item.sword !== undefined && this.bestSword() >= item.sword) return { why: 'owned', msg: 'Нож у тебя уже есть', line: 'sword' };
     if (item.gun && Inv.count(this.inv, item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
     const price = item.cost.coin, coins = Inv.count(this.inv, 'coin');
-    if (coins < price) return { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' };
+    // Сначала проверяем место, потом деньги: если покупке негде лечь, честно пишем «нет места»,
+    // даже когда и монеток мало (иначе игрок накопит, а купить всё равно не сможет).
+    // Монетки снимаем заранее — вдруг их ячейка опустеет и как раз освободит место.
     const tmp = Inv.clone(this.inv);
     Inv.take(tmp, 'coin', price);
     let id, n = 1, at = -1;
@@ -780,8 +782,10 @@ const Game = {
       tmp.forEach((s, k) => { if (s && ITEMS[s.id].sword !== undefined) tmp[k] = null; });
     } else if (item.gun) id = item.gun;
     else { id = Object.keys(item.give)[0]; n = item.give[id]; }
+    // влезает только целиком: пачка, которая поместится лишь частично, тоже «нет места»
     if (at >= 0) tmp[at] = { id, n };
-    else if (Inv.add(tmp, id, n) > 0) return { why: 'full', msg: 'Нет места в инвентаре', line: 'full' };
+    else if (Inv.add(tmp, id, n) > 0) return { why: 'full', msg: 'Нет места в инвентаре — освободи ячейку', line: 'full' };
+    if (coins < price) return { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' };
     return { inv: tmp, id };
   },
 
