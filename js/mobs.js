@@ -240,16 +240,23 @@ const Mobs = {
     for (const m of this.list) {
       const p = m.post;
       Object.assign(m, { x: p.x, y: p.y, z: p.z, vy: 0, yaw: p.yaw, s: 0, dirSign: 1, hp: MOB.hp, alive: true,
-        respawnT: 0, tgt: null, react: 0, fireT: MOB.fireEvery, pitch: 0, burstLeft: 0, burstT: 0 });
+        respawnT: 0, tgt: null, react: 0, fireT: MOB.fireEvery, pitch: 0, burstLeft: 0, burstT: 0,
+        seenAt: null, seenT: -1e9, seenKey: null }); // где и когда последний раз видел цель (память)
       m.view.setAlive(true);
       m.view.snap(m.x, m.y, m.z, m.yaw);
       m.view.setHp(m.hp);
     }
+    this.time = 0;
+    this.alertT = -1e9; // до какого времени тревога (все начеку)
   },
+
+  // Тревога: все боевики реагируют быстрее (в онлайне MOB.alertTime = 0 — тревоги нет)
+  alarm() { if (MOB.alertTime) this.alertT = Math.max(this.alertT, this.time + MOB.alertTime); },
 
   // ----- Мозги (только у хоста). targets — [{team, pos (ноги), eye (высота глаз над ногами), key, sid — номер рядового}] -----
   think(dt, targets) {
     const W = App.world;
+    this.time += dt;
     for (const m of this.list) {
       if (!m.alive) {
         m.respawnT -= dt;
@@ -288,7 +295,15 @@ const Mobs = {
         // новая цель — сначала прицелиться (сравниваем с номером команды: 0 — это красные, а не «никого»)
         // (цель узнаём по ключу: игрок — 'P'+команда, рядовой — 'S'+номер)
         const key = best.t.key || 'P' + best.t.team;
-        if (m.tgt !== key) { m.tgt = key; m.react = MOB.reaction; }
+        if (m.tgt !== key) {
+          // помнит, что ты тут был, — огонь без задержки; тревога — почти без задержки; иначе — обычная реакция
+          const remembered = key === m.seenKey && this.time - m.seenT < MOB.memory;
+          m.tgt = key;
+          m.react = remembered ? 0 : this.time < this.alertT ? MOB.alertReaction : MOB.reaction;
+          if (MOB.instantFire && m.burstLeft <= 0) m.fireT = Math.min(m.fireT, 0); // очередь — сразу, как прицелится
+        }
+        m.seenAt = best.te.clone(); m.seenT = this.time; m.seenKey = key;
+        this.alarm();
         m.yaw = Math.atan2(-(best.te.x - m.x), -(best.te.z - m.z));
         m.pitch = Math.atan2(best.te.y - 0.4 - eye.y, Math.hypot(best.te.x - m.x, best.te.z - m.z));
         m.react -= dt;
@@ -304,6 +319,21 @@ const Mobs = {
             this.fire(m, best);
           }
         }
+      } else if (m.seenAt && this.time - m.seenT < MOB.memory) {
+        // цель спряталась: держит прицел там, где её видел, и первые секунды лупит по укрытию
+        m.tgt = null;
+        const s = m.seenAt;
+        m.yaw = Math.atan2(-(s.x - m.x), -(s.z - m.z));
+        m.pitch = Math.atan2(s.y - 0.4 - eye.y, Math.hypot(s.x - m.x, s.z - m.z));
+        if (m.ak && this.time - m.seenT < MOB.suppress) {
+          if (m.burstLeft > 0) {
+            if ((m.burstT -= dt) <= 0) { m.burstT = MOB_AK.burstDelay; m.burstLeft--; this.suppressShot(m, eye); }
+          } else if ((m.fireT -= dt) <= 0) {
+            m.fireT = MOB_AK.fireEvery * (0.8 + Math.random() * 0.4);
+            m.burstLeft = MOB_AK.burst - 1; m.burstT = MOB_AK.burstDelay;
+            this.suppressShot(m, eye);
+          }
+        } else m.burstLeft = 0;
       } else {
         m.tgt = null; m.pitch = 0; m.burstLeft = 0; // цель пропала — очередь обрывается
         this.patrol(m, dt, W);
@@ -346,6 +376,21 @@ const Mobs = {
     else if (hit && best.t.team === Game.myTeam) Game.mobShotMe(dmg, m, head);
   },
 
+  // Огонь по укрытию: пуля летит туда, где видел цель (с разбросом), и бьёт в первый блок на пути — крошки, урона нет
+  suppressShot(m, eye) {
+    const i = this.list.indexOf(m), s = m.seenAt;
+    const aim = new THREE.Vector3(s.x + (Math.random() - 0.5) * 1.4, s.y - 0.5 + (Math.random() - 0.5) * 1.2, s.z + (Math.random() - 0.5) * 1.4);
+    const dist = eye.distanceTo(aim), dir = aim.clone().sub(eye).normalize();
+    const lean = Math.min(0.8, dist - 0.5);
+    const from = eye.clone().addScaledVector(dir, lean);
+    const hit = App.world.raycast(from, dir, dist + 3 - lean);
+    const end = hit ? from.clone().addScaledVector(dir, hit.dist) : aim;
+    const e = [end.x, end.y, end.z].map((v) => Math.round(v * 100) / 100);
+    this.shotFx(i, e);
+    if (hit) Game.spawnDebris(hit.x, hit.y, hit.z, App.world.get(hit.x, hit.y, hit.z), 2, hit);
+    Net.send({ t: 'shot', i, e, tgt: -1, hit: false, dmg: 0 });
+  },
+
   // Вспышка, трассер и звук выстрела (у обоих игроков)
   shotFx(i, e) {
     const m = this.list[i];
@@ -375,6 +420,9 @@ const Mobs = {
     m.view.setHp(Math.max(0, m.hp));
     if (from) m.yaw = Math.atan2(-(from.x - m.x), -(from.z - m.z));
     if (m.tgt === null) { m.tgt = 'P' + team; m.react = MOB.reaction * 0.5; }
+    // по нему попали — тревога, и он запоминает, откуда стреляли (будет лупить туда)
+    this.alarm();
+    if (from && MOB.memory) { m.seenAt = new THREE.Vector3(from.x, from.y + 1.5, from.z); m.seenT = this.time; m.seenKey = 'P' + team; }
     if (m.hp <= 0) {
       m.alive = false; m.respawnT = MOB.respawn;
       m.view.setAlive(false);
