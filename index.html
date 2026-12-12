@@ -77,6 +77,19 @@
   </div>
 </div>
 
+<!-- Приказы рядовому (ПКМ по своему рядовому) -->
+<div id="orders" hidden>
+  <div class="panel ordersPanel">
+    <h2>Приказ рядовому</h2>
+    <p class="onow">Сейчас: <b id="ordersNow"></b></p>
+    <div class="orow"><span class="olabel">Этому</span>
+      <button data-o="follow">1 · За мной</button><button data-o="stay">2 · Стоять здесь</button><button data-o="bed">3 · В атаку на кровать</button></div>
+    <div class="orow"><span class="olabel">Всем (<span id="ordersAll"></span>)</span>
+      <button data-o="follow" data-all="1">4 · За мной</button><button data-o="stay" data-all="1">5 · Стоять</button><button data-o="bed" data-all="1">6 · В атаку</button></div>
+    <div class="shopKeys"><div>«В атаку» — идёт к вражеской кровати, ломает стены на пути и саму кровать.</div><button id="ordersClose">Закрыть (Esc)</button></div>
+  </div>
+</div>
+
 <!-- Окно сундука: ячейки как в Майнкрафте (сверху сундук, снизу 4 ячейки игрока) -->
 <div id="chest" hidden>
   <div class="panel invPanel">
@@ -123,6 +136,7 @@
 <script src="js/player.js"></script>
 <script src="js/avatars.js"></script>
 <script src="js/mobs.js"></script>
+<script src="js/soldiers.js"></script>
 <script src="js/net.js"></script>
 <script src="js/game.js"></script>
 <script src="js/ui.js"></script>

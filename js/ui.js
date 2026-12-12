@@ -169,6 +169,7 @@ const UI = {
     if (it.icon === 'sword') return itemIconURL('sword', it.tier);
     if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'sledge') return itemIconURL(it.icon, 0);
     if (it.icon === 'chest') return blockIconURL('chest_top', 'chest_side');
+    if (it.icon === 'soldier') return itemIconURL('soldier', Game.myTeam); // каска с полосой своей команды
     const tile = it.icon;
     return blockIconURL(tile, tile);
   },

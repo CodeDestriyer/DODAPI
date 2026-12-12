@@ -174,3 +174,17 @@ img.coin { width: 18px; height: 18px; image-rendering: pixelated; vertical-align
   .slot { width: 42px; height: 42px; }
   #center { font-size: 32px; }
 }
+
+/* ---------- Приказы рядовому (v0.52) ---------- */
+#orders { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.35); z-index: 20; }
+#orders[hidden] { display: none; }
+.ordersPanel { max-width: 720px; padding: 16px 18px; background: rgba(20, 22, 30, 0.97); }
+.ordersPanel h2 { margin: 0 0 4px; }
+.ordersPanel .onow { margin: 0 0 10px; color: #bbb; }
+.orow { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.orow .olabel { width: 90px; font-weight: bold; color: #ddd; }
+.orow button { flex: 1; padding: 12px 8px; font-size: 16px; font-weight: bold; color: #fff; cursor: pointer;
+  background: #3b5a3e; border: 3px solid #0e1a10; box-shadow: inset 0 -3px 0 #2a432d, inset 0 3px 0 #557d59; }
+.orow button:hover { background: #4a7250; }
+.orow button[data-o="bed"] { background: #6a3a34; border-color: #1e0e0c; box-shadow: inset 0 -3px 0 #4a2622, inset 0 3px 0 #8a524a; }
+.orow button[data-o="bed"]:hover { background: #82463e; }

@@ -14,16 +14,27 @@
 // ---------- Как выглядит боевик ----------
 // Камуфляж, тёмный жилет с подсумками, балаклава с прорезью для глаз, ствол в обеих руках.
 // ak = true — у него АК-47 (деревянные приклад и цевьё, изогнутый магазин), иначе — простая чёрная винтовка.
+// team (0/1) — это РЯДОВОЙ команды (soldiers.js): камуфляж команды, каска с полосой, лицо открыто, повязка на рукаве.
 class MobView {
-  constructor(scene, ak) {
+  constructor(scene, ak, team = -1) {
     this.scene = scene;
+    this.team = team;
+    this.maxHp = team >= 0 ? SOLDIER.hp : MOB.hp;
     this.root = new THREE.Group();
     const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
+    // у рядового форма — камуфляж команды (как у игроков); 'camo' / 'camoDark' — такие куски
+    const camo = team >= 0 ? new THREE.MeshLambertMaterial({ map: camoTexture(team) }) : null;
+    const camoD = team >= 0 ? new THREE.MeshLambertMaterial({ map: camoTexture(team), color: 0xa0a0a0 }) : null;
+    let shift = 0;
     const box = (parent, w, h, d, c, x, y, z, rx = 0) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
+      const m = c === 'camo' || c === 'camoDark'
+        ? new THREE.Mesh(camoBox(w, h, d, ++shift), c === 'camo' ? camo : camoD)
+        : new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
       m.position.set(x, y, z); m.rotation.x = rx; parent.add(m); return m;
     };
-    const CAMO = 0x5b6040, CAMO_D = 0x434731, VEST = 0x2f3324, BOOT = 0x1d1b18, MASK = 0x1a1a1c, SKIN = 0xc99a74, GUN = 0x232325;
+    const soldier = team >= 0;
+    const CAMO = soldier ? 'camo' : 0x5b6040, CAMO_D = soldier ? 'camoDark' : 0x434731;
+    const VEST = soldier ? 0x3c4226 : 0x2f3324, BOOT = 0x1d1b18, MASK = 0x1a1a1c, SKIN = 0xc99a74, GUN = 0x232325;
 
     // ноги (крепим за бедро, чтобы шагать)
     const leg = (x) => {
@@ -41,14 +52,31 @@ class MobView {
     for (const x of [-0.14, 0, 0.14]) box(this.torso, 0.11, 0.13, 0.06, CAMO_D, x, 0.3, -0.17); // подсумки
     box(this.torso, 0.54, 0.06, 0.3, BOOT, 0, 0.02, 0); // ремень
 
-    // голова: балаклава, прорезь с глазами, кепка
     this.head = new THREE.Group(); this.head.position.y = 0.7; this.torso.add(this.head);
-    box(this.head, 0.44, 0.44, 0.44, MASK, 0, 0.22, 0);
-    box(this.head, 0.36, 0.1, 0.02, SKIN, 0, 0.27, -0.222);
-    box(this.head, 0.07, 0.05, 0.02, 0x101010, -0.09, 0.27, -0.232);
-    box(this.head, 0.07, 0.05, 0.02, 0x101010, 0.09, 0.27, -0.232);
-    box(this.head, 0.47, 0.1, 0.47, CAMO_D, 0, 0.47, 0);
-    box(this.head, 0.47, 0.04, 0.16, CAMO_D, 0, 0.43, -0.3); // козырёк
+    if (soldier) {
+      // рядовой: открытое лицо, каска цвета хаки с полосой команды
+      const TEAM = TEAMS[team].color, HELM = 0x4a5230;
+      box(this.head, 0.42, 0.42, 0.42, SKIN, 0, 0.21, 0);
+      for (const sx of [-0.09, 0.09]) {
+        box(this.head, 0.08, 0.05, 0.02, 0xf2f2ee, sx, 0.24, -0.212);  // белок
+        box(this.head, 0.04, 0.05, 0.02, 0x2a2018, sx, 0.24, -0.222);  // зрачок
+      }
+      box(this.head, 0.06, 0.08, 0.05, 0xb48460, 0, 0.17, -0.23);        // нос
+      box(this.head, 0.12, 0.025, 0.01, 0x7a3a2e, 0, 0.08, -0.212);      // рот
+      box(this.head, 0.5, 0.2, 0.5, HELM, 0, 0.45, 0);                   // каска
+      box(this.head, 0.54, 0.05, 0.54, HELM, 0, 0.36, 0);                // поля каски
+      box(this.head, 0.51, 0.05, 0.51, TEAM, 0, 0.42, 0);                // полоса команды
+      box(this.head, 0.03, 0.14, 0.02, 0x2a2a22, -0.2, 0.25, -0.2);     // ремешок каски
+      box(this.head, 0.03, 0.14, 0.02, 0x2a2a22, 0.2, 0.25, -0.2);
+    } else {
+      // голова: балаклава, прорезь с глазами, кепка
+      box(this.head, 0.44, 0.44, 0.44, MASK, 0, 0.22, 0);
+      box(this.head, 0.36, 0.1, 0.02, SKIN, 0, 0.27, -0.222);
+      box(this.head, 0.07, 0.05, 0.02, 0x101010, -0.09, 0.27, -0.232);
+      box(this.head, 0.07, 0.05, 0.02, 0x101010, 0.09, 0.27, -0.232);
+      box(this.head, 0.47, 0.1, 0.47, CAMO_D, 0, 0.47, 0);
+      box(this.head, 0.47, 0.04, 0.16, CAMO_D, 0, 0.43, -0.3); // козырёк
+    }
 
     // автомат — в группе gun (её наклоняем, когда целится вверх/вниз)
     this.gun = new THREE.Group(); this.gun.position.set(0.04, 0.42, -0.3); this.torso.add(this.gun);
@@ -81,6 +109,7 @@ class MobView {
       pivot.rotation.order = 'YXZ';
       pivot.rotation.set(rx, ry, 0);
       box(pivot, 0.2, 0.42, 0.2, CAMO, 0, -0.21, 0);
+      if (soldier) box(pivot, 0.215, 0.07, 0.215, TEAMS[team].color, 0, -0.12, 0); // повязка команды
       box(pivot, 0.18, 0.16, 0.18, 0x2a2a26, 0, -0.5, 0); // перчатка
       this.torso.add(pivot); return pivot;
     };
@@ -111,7 +140,7 @@ class MobView {
   setTarget(x, y, z, yaw) { this.target.set(x, y, z); this.targetYaw = yaw; }
 
   setHp(hp) {
-    const f = Math.max(0, hp / MOB.hp);
+    const f = Math.max(0, hp / this.maxHp);
     this.bar.visible = this.alive && f < 1;
     if (this.barHp === hp) return;
     this.barHp = hp;
@@ -216,7 +245,7 @@ const Mobs = {
     }
   },
 
-  // ----- Мозги (только у хоста). targets — [{team, pos (ноги), eye (высота глаз над ногами)}] -----
+  // ----- Мозги (только у хоста). targets — [{team, pos (ноги), eye (высота глаз над ногами), key, sid — номер рядового}] -----
   think(dt, targets) {
     const W = App.world;
     for (const m of this.list) {
@@ -255,7 +284,9 @@ const Mobs = {
       }
       if (best) {
         // новая цель — сначала прицелиться (сравниваем с номером команды: 0 — это красные, а не «никого»)
-        if (m.tgt !== best.t.team) { m.tgt = best.t.team; m.react = MOB.reaction; }
+        // (цель узнаём по ключу: игрок — 'P'+команда, рядовой — 'S'+номер)
+        const key = best.t.key || 'P' + best.t.team;
+        if (m.tgt !== key) { m.tgt = key; m.react = MOB.reaction; }
         m.yaw = Math.atan2(-(best.te.x - m.x), -(best.te.z - m.z));
         m.pitch = Math.atan2(best.te.y - 0.4 - eye.y, Math.hypot(best.te.x - m.x, best.te.z - m.z));
         m.react -= dt;
@@ -306,8 +337,10 @@ const Mobs = {
     const end = hit ? chest : chest.add(new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.3) * 1.4, (Math.random() - 0.5) * 2));
     const e = [end.x, end.y, end.z].map((v) => Math.round(v * 100) / 100);
     this.shotFx(i, e);
-    Net.send({ t: 'shot', i, e, tgt: best.t.team, hit, dmg });
-    if (hit && best.t.team === Game.myTeam) Game.mobShotMe(dmg, m);
+    const sid = best.t.sid; // стреляет в рядового (soldiers.js) — урон считает его хозяин
+    Net.send({ t: 'shot', i, e, tgt: best.t.team, hit, dmg, sid });
+    if (hit && sid !== undefined) Soldiers.hitByMob(sid, dmg, m);
+    else if (hit && best.t.team === Game.myTeam) Game.mobShotMe(dmg, m);
   },
 
   // Вспышка, трассер и звук выстрела (у обоих игроков)
@@ -336,7 +369,7 @@ const Mobs = {
     m.view.hurt();
     m.view.setHp(Math.max(0, m.hp));
     if (from) m.yaw = Math.atan2(-(from.x - m.x), -(from.z - m.z));
-    if (m.tgt === null) { m.tgt = team; m.react = MOB.reaction * 0.5; }
+    if (m.tgt === null) { m.tgt = 'P' + team; m.react = MOB.reaction * 0.5; }
     if (m.hp <= 0) {
       m.alive = false; m.respawnT = MOB.respawn;
       m.view.setAlive(false);

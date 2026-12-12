@@ -392,6 +392,31 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
+  } else if (kind === 'soldier') {
+    // рядовой по пояс: каска с полосой команды (tier — номер команды), лицо, камуфляж, автомат поперёк груди
+    const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
+    const team = '#' + TEAMS[tier].color.toString(16).padStart(6, '0');
+    const look = CAMO[tier], camo = '#' + look.base.toString(16).padStart(6, '0');
+    const spot = (i) => '#' + look.spots[i].toString(16).padStart(6, '0');
+    fill(4, 1, 11, 2, '#4a5230'); fill(3, 3, 12, 4, '#4a5230');   // каска
+    fill(3, 4, 12, 4, team);                                       // полоса команды
+    fill(2, 5, 13, 5, '#3a4024');                                  // поля каски
+    fill(4, 6, 11, 9, '#e0b48a');                                  // лицо
+    px(5, 7, '#2a2018'); px(10, 7, '#2a2018');                     // глаза
+    fill(7, 8, 8, 8, '#c08a64');                                   // нос
+    fill(6, 9, 9, 9, '#b07050');                                   // рот
+    fill(1, 10, 14, 15, camo);                                     // плечи и грудь в камуфляже
+    [[2, 11], [5, 13], [11, 11], [13, 14], [8, 15], [3, 14]].forEach(([x, y], i) => { px(x, y, spot(i % 3)); px(x + 1, y, spot(i % 3)); });
+    fill(1, 11, 2, 12, team); fill(13, 11, 14, 12, team);          // повязки на рукавах
+    fill(3, 12, 13, 13, '#2a2c30');                                // автомат поперёк груди
+    fill(2, 12, 4, 13, '#9a5428');                                 // приклад
+    fill(9, 14, 10, 15, '#7a3518');                                // магазин
+    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
+    const outline = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
+      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'coin') {
     // золотая монетка с ободком и бликом
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {

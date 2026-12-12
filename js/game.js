@@ -37,6 +37,7 @@ const Game = {
   pickT: [],
   shopOpen: false,
   chestOpen: false,
+  ordersOpen: false,  // окно приказов рядовому (soldiers.js)
   chest: null,        // ячейки своего сундука (хранятся только у себя, смерть их не трогает)
   chestAlive: [false, false],
   traders: [],
@@ -49,6 +50,7 @@ const Game = {
     App.player.hand.setTeam(team);
     this.traders = MAP.shops.map((s, i) => new Trader(App.scene, s, i));
     Mobs.init(App.scene);
+    Soldiers.init(App.scene);
     this.makeGenVisuals();
     this.highlight = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
@@ -83,6 +85,7 @@ const Game = {
     this.breaking = null;
     this.clearRockets();
     Mobs.reset();
+    Soldiers.clear(); // рядовые — только на один матч
     App.player.spawnAt(MAP.spawns[this.myTeam]);
     if (this.remote) { this.remote.setVisible(true); this.remote.lastPos.set(0, 0, 0); }
   },
@@ -170,6 +173,8 @@ const Game = {
     this.interact(dt);
     if (Net.isHost && this.phase !== 'end' && this.phase !== 'countdown') { this.runGenerators(dt); Mobs.think(dt, this.mobTargets()); }
     Mobs.update(dt);
+    if (this.fighting()) Soldiers.think(dt);
+    Soldiers.update(dt);
     this.pickup();
     this.updateGenVisuals(dt);
     this.updateParticles(dt);
@@ -201,7 +206,7 @@ const Game = {
 
   // ---------- Удары, стройка, поломка ----------
   canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.panelOpen(); },
-  panelOpen() { return this.shopOpen || this.chestOpen; },
+  panelOpen() { return this.shopOpen || this.chestOpen || this.ordersOpen; },
 
   // Как в Майнкрафте:
   //  ЛКМ — удар (соперник/боевик в прицеле) или ломание блока (зажать). Что в руке — неважно, блок тоже.
@@ -233,7 +238,14 @@ const Game = {
     let mob = Mobs.rayHit(eye, dir, PLAYER.hitReach);
     if (mob && hit && hit.dist < mob.dist) mob = null;
     if (mob && enemyDist !== null) { if (mob.dist < enemyDist) enemyDist = null; else mob = null; }
-    const fight = enemyDist !== null || mob !== null; // в прицеле тот, кого можно ударить
+    // рядовой в прицеле (свой или чужой): ЛКМ — ударить (огонь по своим разрешён), ПКМ по своему — приказы
+    let sol = Soldiers.rayHit(eye, dir, PLAYER.reach);
+    if (sol && hit && hit.dist < sol.dist) sol = null;
+    if (sol && ((enemyDist !== null && enemyDist < sol.dist) || (mob && mob.dist < sol.dist))) sol = null;
+    if (sol) { enemyDist = null; mob = null; }
+    if (sol && Input.mouseRightPressed && sol.s.mine) { Soldiers.openOrders(sol.s); return; }
+    const solHit = sol && sol.dist <= PLAYER.hitReach ? sol.s : null;
+    const fight = enemyDist !== null || mob !== null || !!sol; // в прицеле тот, кого можно ударить
     // на какого торговца смотрим (если он ближе блока)
     let trader = -1;
     this.traders.forEach((tr, i) => {
@@ -260,6 +272,7 @@ const Game = {
       Net.send({ t: 'swing' });
       if (enemyDist !== null) { if (this.hitCd <= 0) this.attack(dir); }
       else if (mob) { if (this.hitCd <= 0) this.attackMob(mob.i); }
+      else if (solHit) { if (this.hitCd <= 0) this.attackSoldier(solHit); }
       else if (!block) Sound.play('swing');
     }
 
@@ -397,6 +410,8 @@ const Game = {
     }
     const mob = Mobs.rayHit(eye, dir, dist);
     if (mob && mob.dist < dist) { dist = mob.dist; target = { kind: 'mob', i: mob.i }; }
+    const sol = Soldiers.rayHit(eye, dir, dist);
+    if (sol && sol.dist < dist) { dist = sol.dist; target = { kind: 'sol', s: sol.s }; }
     const end = eye.clone().addScaledVector(dir, dist);
 
     // след пули из дула и сообщение сопернику (он нарисует трассер и услышит выстрел)
@@ -415,7 +430,7 @@ const Game = {
       return;
     }
     // урон: в голову больше, вдалеке меньше
-    const feet = target.kind === 'enemy' ? this.remote.root.position : Mobs.list[target.i].view.root.position;
+    const feet = target.kind === 'enemy' ? this.remote.root.position : target.kind === 'sol' ? target.s.view.root.position : Mobs.list[target.i].view.root.position;
     const headY = target.kind === 'enemy' ? (this.remote.sneak ? 1.3 : 1.45) : 1.45;
     const head = end.y - feet.y >= headY;
     const fall = dist <= G.falloffFrom ? 1 : 1 - (1 - G.falloffMin) * Math.min(1, (dist - G.falloffFrom) / (G.range - G.falloffFrom));
@@ -426,7 +441,8 @@ const Game = {
       const k = new THREE.Vector3(dir.x, 0, dir.z).normalize().multiplyScalar(G.knockback);
       Net.send({ t: 'hit', dmg, kx: k.x, ky: G.auto ? 1 : 2, kz: k.z, crit: head, gun: true });
       this.remote.hurt();
-    } else this.attackMob(target.i, dmg);
+    } else if (target.kind === 'sol') Soldiers.hit(target.s.id, dmg, App.player.pos, this.myTeam);
+    else this.attackMob(target.i, dmg);
     if (this.ammo[id] === 0) this.reload();
   },
 
@@ -500,6 +516,8 @@ const Game = {
         }
         const mob = Mobs.rayHit(r.pos, r.dir, Math.min(dist, step));
         if (mob && mob.dist < dist) { dist = mob.dist; hitWall = null; direct = mob.i; }
+        const sol = Soldiers.rayHit(r.pos, r.dir, Math.min(dist, step));
+        if (sol && sol.dist < dist) { dist = sol.dist; hitWall = null; direct = 'S' + sol.s.id; }
         if (dist <= step || (r.life -= dt) <= 0) {
           const at = r.pos.clone().addScaledVector(r.dir, Math.min(dist, step));
           App.scene.remove(r.m);
@@ -598,6 +616,11 @@ const Game = {
       const isDirect = direct === i, k = isDirect ? 1 : hurtK(m.view.root.position);
       if (k >= 0) { this.attackMob(i, hurt(k, isDirect)); hitAny = true; }
     });
+    for (const s of Soldiers.list) { // рядовых тоже (и своих — огонь по своим разрешён)
+      if (!s.alive) continue;
+      const isDirect = direct === 'S' + s.id, k = isDirect ? 1 : hurtK(s.view.root.position);
+      if (k >= 0) { Soldiers.hit(s.id, hurt(k, isDirect), at, this.myTeam); hitAny = true; }
+    }
     if (hitAny) { UI.hitMarker(false); Sound.play('hitmark'); }
     // себя тоже задевает (вполсилы)
     const P = App.player, k = hurtK(P.pos);
@@ -872,6 +895,7 @@ const Game = {
         y + 1 > P.pos.y && y < P.pos.y + PLAYER.height) return false;
     if (this.remote && this.remoteAlive && this.remote.occupies(x, y, z)) return false;
     if (Mobs.occupies(x, y, z)) return false;
+    if (Soldiers.occupies(x, y, z)) return false;
     for (const s of MAP.shops) if (Math.floor(s.x) === x && Math.floor(s.z) === z && y >= s.y && y < s.y + 2) return false; // в торговца нельзя
     // нельзя закрывать генераторы
     for (const g of this.gens) if (g.x === x && g.z === z && (y === g.y || y === g.y + 1)) return false;
@@ -920,12 +944,50 @@ const Game = {
     else { Net.send({ t: 'mhit', i, dmg }); Mobs.list[i].view.hurt(); }
   },
 
+  // Ударили рядового (своего тоже можно)
+  attackSoldier(s) {
+    const { dmg } = this.hitDamage();
+    this.hitCd = PLAYER.hitCooldown;
+    Sound.play('hit');
+    Soldiers.hit(s.id, dmg, App.player.pos, this.myTeam);
+  },
+
+  // Урон боевику от кого угодно (рядовой, ракета). Его здоровье считает хост: гость шлёт 'mhit'.
+  // team — кто бил (ему награда), from — откуда (боевик повернётся туда)
+  mobDamage(i, dmg, team, from) {
+    if (Net.isHost) Mobs.damage(i, dmg, team, from);
+    else {
+      Net.send({ t: 'mhit', i, dmg, f: from ? [from.x, from.y, from.z].map((v) => Math.round(v * 100) / 100) : null });
+      if (Mobs.list[i]) Mobs.list[i].view.hurt();
+    }
+  },
+
+  // В нас попал рядовой. team — чей он (свой — это огонь по своим), from — где стоит
+  soldierShotMe(dmg, from, team) {
+    if (!this.alive || !this.fighting()) return;
+    const own = team === this.myTeam;
+    this.hp -= dmg;
+    this.lastHitAt = this.time;
+    if (!own) this.lastPvpAt = this.time;
+    const P = App.player, v = P.vel;
+    const away = new THREE.Vector3(P.pos.x - from.x, 0, P.pos.z - from.z);
+    if (away.lengthSq() > 0.001) { away.normalize().multiplyScalar(SOLDIER.knockback); v.x += away.x; v.z += away.z; }
+    UI.flashDamage();
+    Sound.play('hurt');
+    if (own && this.time - (this.ffT || -99) > 3) { this.ffT = this.time; UI.feed('Свой рядовой попал в тебя! Не стой на линии огня'); }
+    UI.hud();
+    if (this.hp > 0) return;
+    this.die(!own, own ? 'подстрелен своим рядовым' : 'убит'); // и в тренировке по-честному (как с боевиком, v0.53)
+  },
+
   // Кого боевики могут увидеть и подстрелить (вызывает хост)
   mobTargets() {
     const t = [];
     if (this.alive) t.push({ team: this.myTeam, pos: App.player.pos, eye: App.player.sneaking ? PLAYER.eyeSneak : PLAYER.eye });
     if (this.remote && this.remoteAlive && this.remote.visible)
       t.push({ team: this.enemyTeam(), pos: this.remote.root.position, eye: this.remote.sneak ? PLAYER.eyeSneak : PLAYER.eye });
+    // рядовые обеих команд — тоже цели
+    for (const s of Soldiers.list) if (s.alive) t.push({ team: s.team, key: 'S' + s.id, sid: s.id, pos: s.view.root.position, eye: 1.55 });
     return t;
   },
 
@@ -969,6 +1031,7 @@ const Game = {
     this.alive = false;
     UI.closeShop();
     UI.closeChest(); // то, что держали мышкой в окне, вернётся в инвентарь — и пропадёт вместе с ним
+    Soldiers.closeOrders();
     const loot = { coin: Inv.count(this.inv, 'coin') };
     const final = !this.bedStanding(this.myTeam);
     const carried = this.beds[this.myTeam] && !MAP.beds[this.myTeam]; // кровать была в руках или в сундуке
@@ -1078,6 +1141,10 @@ const Game = {
   // Одна проверка и для покупки, и для цвета плиток в лавке — чтобы они не расходились.
   planBuy(i) {
     const item = SHOP[i];
+    if (item.soldier) { // рядовой не ложится в инвентарь — он приходит сам. Лимита нет (решение владельца)
+      const price = this.free ? 0 : item.cost.coin, coins = Inv.count(this.inv, 'coin');
+      return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { soldier: true };
+    }
     if (item.sword !== undefined && this.bestSword() >= item.sword) return { why: 'owned', msg: 'Нож у тебя уже есть', line: 'sword' };
     if (item.gun && Inv.count(this.inv, item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
     if (item.give && item.give.chest && (MAP.chests[this.myTeam] || Inv.count(this.inv, 'chest')))
@@ -1109,6 +1176,16 @@ const Game = {
     const tr = this.traders[this.myTeam];
     const plan = this.planBuy(i);
     if (plan.why) { UI.shopMsg(plan.msg); tr.react(plan.line); UI.shopResult(i, false); Sound.play('deny'); return; }
+    if (plan.soldier) {
+      if (!this.free) Inv.take(this.inv, 'coin', item.cost.coin);
+      Soldiers.buy();
+      UI.shopMsg('Рядовой прибыл! ПКМ по нему — приказы');
+      tr.react('buy');
+      Sound.play('coin');
+      UI.hud();
+      UI.shopResult(i, true);
+      return;
+    }
     const tmp = plan.inv, id = plan.id;
     this.inv = tmp;
     // v0.44 (решение владельца): пистолет и АК приходят с ПУСТЫМ магазином — патроны покупай отдельно.
@@ -1133,6 +1210,7 @@ const Game = {
     if (Net.isHost) {
       UI.feed(`${this.remoteName || 'Соперник'} отключился`);
       if (this.remote) { this.remote.dispose(); this.remote = null; }
+      Soldiers.clearTeam(this.enemyTeam());
       this.phase = 'solo';
       App.player.frozen = false;
       this.alive = true; this.eliminated = false;
@@ -1260,11 +1338,12 @@ const Game = {
       case 'shot': { // боевик выстрелил (шлёт хост)
         Mobs.shotFx(m.i, m.e);
         const mob = Mobs.list[m.i];
-        if (m.hit && m.tgt === this.myTeam && mob) this.mobShotMe(m.dmg, mob.view.root.position);
+        if (m.hit && m.sid !== undefined && m.sid !== null) { if (mob) Soldiers.hitByMob(m.sid, m.dmg, mob.view.root.position); }
+        else if (m.hit && m.tgt === this.myTeam && mob) this.mobShotMe(m.dmg, mob.view.root.position);
         break;
       }
       case 'mhit': // гость ударил боевика (видит только хост)
-        if (Net.isHost) Mobs.damage(m.i, m.dmg, this.enemyTeam(), this.remote ? this.remote.root.position : null);
+        if (Net.isHost) Mobs.damage(m.i, m.dmg, this.enemyTeam(), m.f ? new THREE.Vector3(...m.f) : this.remote ? this.remote.root.position : null);
         break;
       case 'mdead': { // боевик убит (шлёт хост)
         const mob = Mobs.list[m.i];
@@ -1272,6 +1351,19 @@ const Game = {
         this.mobKilled(m.by, m.coin);
         break;
       }
+      // ----- рядовые (soldiers.js) -----
+      case 'sol': // где рядовые соперника
+        Soldiers.applyState(m.s);
+        break;
+      case 'sshot': // его рядовой выстрелил (может, в меня или в моего рядового)
+        Soldiers.remoteShot(m);
+        break;
+      case 'shit': // соперник попал в моего рядового
+        Soldiers.damage(m.id, m.dmg, m.f ? new THREE.Vector3(...m.f) : null, this.enemyTeam());
+        break;
+      case 'sdead': // его рядовой погиб
+        Soldiers.remoteDead(m);
+        break;
     }
   },
 };

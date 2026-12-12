@@ -132,6 +132,8 @@ function setupMenu() {
   $('fatalBtn').onclick = () => location.href = location.pathname;
   $('pause').onclick = () => App.lock();
   $('shopClose').onclick = () => UI.closeShop();
+  $('ordersClose').onclick = () => Soldiers.closeOrders();
+  document.querySelectorAll('#orders [data-o]').forEach((b) => (b.onclick = () => Soldiers.order(b.dataset.o, !!b.dataset.all)));
 }
 
 function startGame(name, team, free) {
@@ -155,8 +157,14 @@ function setupKeys() {
       if (digit >= 1 && digit <= INV_HOTBAR) UI.hotSwap(digit - 1);
       return;
     }
+    if (Game.ordersOpen) { // окно приказов рядовому: 1–3 — этому, 4–6 — всем
+      const o = ['follow', 'stay', 'bed'];
+      if (digit >= 1 && digit <= 6) Soldiers.order(o[(digit - 1) % 3], digit > 3);
+      if (e.code === 'Escape') Soldiers.closeOrders();
+      return;
+    }
     if (Game.shopOpen) {
-      if (e.code.startsWith('Digit')) { const i = digit - 1; if (i >= 0 && i < SHOP.length) Game.buy(i); } // 1…4
+      if (e.code.startsWith('Digit')) { const i = digit === 0 ? 9 : digit - 1; if (i >= 0 && i < SHOP.length) Game.buy(i); } // 1…9, 0 — десятый
       if (e.code === 'KeyB' || e.code === 'Escape') UI.closeShop();
       return;
     }
@@ -214,4 +222,4 @@ requestAnimationFrame(loop);
 console.log(`${GAME_TITLE} ${VERSION} загружена`);
 
 // для отладки из консоли браузера (F12): DBG.Game, DBG.App …
-window.DBG = { App, Game, Net, Input };
+window.DBG = { App, Game, Net, Input, Soldiers };

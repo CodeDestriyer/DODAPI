@@ -113,6 +113,7 @@ const Grass = {
     if (App.started && App.player) list.push(App.player.pos);
     if (typeof Game !== 'undefined' && Game.remote && Game.remote.visible) list.push(Game.remote.root.position);
     if (typeof Mobs !== 'undefined') for (const m of Mobs.list) if (m.alive && m.x !== undefined) list.push(m); // боевики тоже мнут
+    if (typeof Soldiers !== 'undefined') for (const s of Soldiers.list) if (s.alive) list.push(s.view.root.position); // и рядовые
     return list;
   },
 

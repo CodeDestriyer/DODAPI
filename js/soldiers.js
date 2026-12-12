@@ -1,0 +1,737 @@
+// ============================================================
+// soldiers.js — РЯДОВЫЕ С АВТОМАТОМ (покупаются в лавке, v0.52)
+//
+// Кто что решает:
+//  • Своими рядовыми управляет ХОЗЯИН (тот, кто купил): ищет им путь, двигает,
+//    стреляет и считает их здоровье. 10 раз в секунду шлёт сопернику, где они ('sol').
+//  • Соперник только рисует чужих рядовых. Ударил/подстрелил чужого рядового —
+//    шлёт хозяину 'shit'. Выстрел рядового — 'sshot' (трассер, звук и, если попал в
+//    соперника или его рядового, — сколько урона). Погиб — 'sdead'. Ломает блоки — обычный 'block'.
+//
+// Чтобы НЕ ЗАСТРЕВАЛ (решение владельца — без телепорта, только честный обход):
+//  • путь ищется по блокам (A*, как навигатор): обходит стены, запрыгивает на 1 блок,
+//    спрыгивает до 5 блоков, не срезает углы, понимает ступеньки, кровати и подоконники;
+//  • путь пересчитывается раз в секунду (мир всё время ломают и строят);
+//  • упёрся — прыгает; не помогло за 2 с — запоминает «тут не пройти» и ищет другой путь;
+//  • цель недостижима (ты на башне без лестницы) — идёт в самую близкую точку, куда можно дойти.
+// Числа — SOLDIER в config.js.
+// ============================================================
+
+const ORDER_NAMES = { follow: 'за мной', stay: 'стоит', bed: '⚔ кровать' };
+
+const Soldiers = {
+  list: [],         // все рядовые на карте: свои (mine) и соперника
+  seq: 0,
+  sendT: 0,
+  sentAny: false,   // слали ли непустой список (чтобы один раз послать пустой — «все погибли»)
+  ordering: null,   // кому сейчас отдаём приказ (открыто окно приказов)
+
+  init(scene) { this.scene = scene; this.clear(); },
+
+  // Убрать всех (новый матч)
+  clear() {
+    for (const s of this.list) this.scene.remove(s.view.root);
+    this.list = [];
+    this.ordering = null;
+    this.closeOrders();
+  },
+  // Убрать рядовых одной команды (соперник отключился)
+  clearTeam(team) {
+    for (const s of this.list) if (s.team === team) this.scene.remove(s.view.root);
+    this.list = this.list.filter((s) => s.team !== team);
+  },
+
+  byId(id) { return this.list.find((s) => s.id === id); },
+  mine() { return this.list.filter((s) => s.mine && s.alive); },
+
+  // Создать рядового (вид + мозги). mine — наш (управляем мы)
+  make(id, team, mine, x, y, z) {
+    const view = new MobView(this.scene, true, team);
+    view.snap(x, y, z, 0);
+    view.setHp(SOLDIER.hp);
+    const s = {
+      id, team, mine, view, alive: true, hp: SOLDIER.hp, removeT: 0,
+      mode: 'follow', stay: null,
+      body: {
+        world: App.world, pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), onGround: false, sneaking: false,
+        collides: LocalPlayer.prototype.collides, groundBelow: LocalPlayer.prototype.groundBelow, moveAxis: LocalPlayer.prototype.moveAxis,
+      },
+      yaw: 0, pitch: 0,
+      path: [], pathT: Math.random() * 0.5, moving: false, ban: new Map(), bestD: Infinity, stuckT: 0, jumpCd: 0, airT: 0,
+      tgt: null, cur: null, react: 0, fireT: 0, burstLeft: 0, burstT: 0, scanT: Math.random() * 0.15,
+      dig: null,
+    };
+    if (mine) { // над своими — табличка с приказом
+      s.tag = this.makeTag();
+      this.setTag(s.tag, ORDER_NAMES.follow);
+      view.root.add(s.tag);
+    }
+    this.list.push(s);
+    return s;
+  },
+
+  // Табличка над головой своего рядового: «за мной» / «стоит» / «⚔ кровать»
+  makeTag() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 64;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    sp.scale.set(1.0, 0.25, 1);
+    sp.position.y = 2.4;
+    sp.userData.canvas = c;
+    return sp;
+  },
+  setTag(sp, text) {
+    const c = sp.userData.canvas, ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.font = 'bold 36px sans-serif';
+    const w = Math.min(250, ctx.measureText(text).width + 28);
+    ctx.fillStyle = 'rgba(15, 18, 24, 0.7)';
+    ctx.fillRect((256 - w) / 2, 8, w, 48);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = TEAMS[Game.myTeam].css;
+    ctx.fillText(text, 128, 33);
+    sp.material.map.needsUpdate = true;
+  },
+
+  // ---------- Покупка: рядовой появляется рядом с тобой ----------
+  buy() {
+    const P = App.player, spot = this.freeSpot(P.pos);
+    const s = this.make(Game.myTeam * 100000 + (++this.seq), Game.myTeam, true, spot.x, spot.y, spot.z);
+    s.yaw = P.yaw; s.view.snap(spot.x, spot.y, spot.z, P.yaw);
+    UI.feed('Рядовой прибыл! ПКМ по нему — приказы');
+    this.sendT = 0;
+  },
+
+  // Свободное место рядом (сзади и по бокам от игрока), куда можно поставить человечка
+  freeSpot(pos) {
+    const fx = Math.floor(pos.x), fz = Math.floor(pos.z), fy = Math.floor(pos.y + 0.1);
+    const ctx = { ban: new Map(), dig: false, team: Game.myTeam };
+    const tries = [[0, 1], [1, 0], [-1, 0], [1, 1], [-1, 1], [0, -1], [1, -1], [-1, -1], [0, 2], [2, 0], [-2, 0], [0, -2]];
+    for (const [dx, dz] of tries)
+      for (const dy of [0, 1, -1])
+        if (this.stand(fx + dx, fy + dy, fz + dz, ctx) === 0 && !this.occupies(fx + dx, fy + dy, fz + dz)) return { x: fx + dx + 0.5, y: this.floorY(fx + dx, fy + dy, fz + dz), z: fz + dz + 0.5 };
+    return { x: pos.x, y: pos.y, z: pos.z };
+  },
+  // Высота пола в клетке (на кровати/подоконнике — выше, на тропинке — чуть ниже)
+  floorY(x, y, z) {
+    const W = App.world, t = W.get(x, y, z);
+    if (this.low(t)) return y + blockHeight(t);
+    const below = W.get(x, y - 1, z);
+    return below ? y - 1 + (simpleBlock(below) ? blockHeight(below) : 1) : y;
+  },
+
+  // ============================================================
+  // ПОИСК ПУТИ (A*) по клеткам. Узел — клетка, где стоят ноги.
+  // ============================================================
+  // Невысокий блок (кровать, подоконник): на него просто наступают, он не мешает телу
+  low(t) { return t !== B.AIR && blockHeight(t) <= 0.6 && simpleBlock(t); },
+  // Цена «пройти сквозь» блок: 0 — воздух, Infinity — нельзя, иначе — сломать его (только в атаке на кровать)
+  blockCost(t, ctx) {
+    if (t === B.AIR) return 0;
+    if (!ctx.dig) return Infinity;
+    const def = BLOCKS[t];
+    if (!def || !def.time || t === B.CHEST || t === B.GOLD_PAD) return Infinity; // сундук и генератор не трогаем
+    if (bedTeam(t) === ctx.team) return Infinity;                                // свою кровать — тем более
+    return 2 + def.time * SOLDIER.digMul * 1.5;
+  },
+  // Можно ли стоять в клетке (x,y,z)? 0 — да, число — да, если сломать блоки, Infinity — нет
+  stand(x, y, z, ctx) {
+    if (x < 0 || z < 0 || x >= WORLD.X || z >= WORLD.Z || y < 1 || y >= WORLD.Y - 2) return Infinity;
+    if (ctx.ban.has(this.key(x, y, z))) return Infinity;
+    const W = App.world, t0 = W.get(x, y, z);
+    if (this.low(t0)) return W.get(x, y + 1, z) === B.AIR && W.get(x, y + 2, z) === B.AIR ? 0 : Infinity; // стоим на кровати — голова выше
+    if (!W.solid(x, y - 1, z)) return Infinity; // не на чем стоять
+    return this.blockCost(t0, ctx) + this.blockCost(W.get(x, y + 1, z), ctx);
+  },
+  // Свободно ли тело в клетке (ноги и голова), без поломки
+  pass(x, y, z) {
+    const W = App.world, t = W.get(x, y, z);
+    return (t === B.AIR || this.low(t)) && W.get(x, y + 1, z) === B.AIR;
+  },
+  key(x, y, z) { return x + WORLD.X * (z + WORLD.Z * y); },
+  unkey(k) { const x = k % WORLD.X, t = (k - x) / WORLD.X, z = t % WORLD.Z; return { x, y: (t - z) / WORLD.Z, z }; },
+
+  // Ищем путь от клетки from до клетки, где goal(x,y,z) === true. h(x,y,z) — оценка расстояния до цели.
+  // Не нашли за SOLDIER.searchLimit шагов — путь до самой близкой к цели клетки (лучше, чем стоять).
+  findPath(from, goal, h, ctx) {
+    const g = new Map(), parent = new Map(), closed = new Set();
+    const heap = []; // [f, key] — двоичная куча
+    const push = (f, k) => {
+      heap.push([f, k]);
+      let i = heap.length - 1;
+      while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; }
+    };
+    const pop = () => {
+      const top = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        let i = 0;
+        for (;;) {
+          const l = i * 2 + 1, r = l + 1;
+          let m = i;
+          if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+          if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+          if (m === i) break;
+          [heap[m], heap[i]] = [heap[i], heap[m]]; i = m;
+        }
+      }
+      return top;
+    };
+    const sk = this.key(from.x, from.y, from.z);
+    g.set(sk, 0); push(h(from.x, from.y, from.z), sk);
+    let best = sk, bestH = h(from.x, from.y, from.z), found = null, n = 0;
+    const W = App.world;
+    const visit = (k0, g0, x, y, z, cost) => {
+      const k = this.key(x, y, z), ng = g0 + cost;
+      if (closed.has(k) || ng >= (g.get(k) ?? Infinity)) return;
+      g.set(k, ng); parent.set(k, k0);
+      push(ng + h(x, y, z), k);
+    };
+    while (heap.length && n < ctx.limit) {
+      const [, k0] = pop();
+      if (closed.has(k0)) continue;
+      closed.add(k0); n++;
+      const { x, y, z } = this.unkey(k0), g0 = g.get(k0);
+      if (goal(x, y, z)) { found = k0; break; }
+      const hh = h(x, y, z);
+      if (hh < bestH) { bestH = hh; best = k0; }
+      for (const [dx, dz] of SOLDIER_DIRS) {
+        const nx = x + dx, nz = z + dz;
+        if (dx && dz) { // по диагонали — только по ровному и не срезая углы
+          if (this.stand(nx, y, nz, ctx) === 0 && this.pass(x + dx, y, z) && this.pass(x, y, z + dz)) visit(k0, g0, nx, y, nz, 1.42);
+          continue;
+        }
+        const c = this.stand(nx, y, nz, ctx);
+        if (c < Infinity) { visit(k0, g0, nx, y, nz, 1 + c); continue; }
+        // вверх на блок (прыжок или ступенька): над головой должно быть место
+        const t1 = W.get(nx, y, nz), stair = BLOCKS[t1] && BLOCKS[t1].stair;
+        const head = stair ? 0 : this.blockCost(W.get(x, y + 2, z), ctx);
+        if (head < Infinity) {
+          const c2 = this.stand(nx, y + 1, nz, ctx);
+          if (c2 < Infinity) visit(k0, g0, nx, y + 1, nz, (stair ? 1.1 : 1.6) + c2 + head);
+        }
+        // вниз: шагаем в пустоту и падаем до пола (не глубже 5 блоков)
+        if (this.pass(nx, y, nz)) {
+          for (let d = 1; d <= 5; d++) {
+            if (this.stand(nx, y - d, nz, ctx) === 0) { visit(k0, g0, nx, y - d, nz, 1 + d * 0.4); break; }
+            if (W.solid(nx, y - d, nz)) break;
+          }
+        }
+      }
+    }
+    // собираем путь от цели (или ближайшей к ней клетки) назад к старту
+    let k = found !== null ? found : best;
+    const path = [];
+    while (k !== sk && k !== undefined) { path.push(this.unkey(k)); k = parent.get(k); }
+    path.reverse();
+    return { path, found: found !== null };
+  },
+
+  // В какой клетке стоят ноги. +0.55: на половинке ступеньки (ноги на высоте y+0.5) считаем, что уже стоим
+  // над ступенькой — иначе поиск пути начинался бы «изнутри» ступеньки и не видел дороги вверх
+  cellOf(pos) { return { x: Math.floor(pos.x), y: Math.floor(pos.y + 0.55), z: Math.floor(pos.z) }; },
+
+  // Пересчитать путь к цели по приказу
+  plan(s, goalPos) {
+    const from = this.cellOf(s.body.pos);
+    const ctx = { ban: s.ban, dig: s.mode === 'bed', team: s.team, limit: s.mode === 'bed' ? 9000 : 5000 };
+    let goal, h;
+    if (s.mode === 'bed') {
+      const cells = MAP.beds[1 - s.team];
+      goal = (x, y, z) => cells.some(([bx, by, bz]) => Math.max(Math.abs(x - bx), Math.abs(z - bz)) <= 1 && y >= by - 1 && y <= by + 1);
+      const [bx, by, bz] = cells[0];
+      h = (x, y, z) => Math.hypot(x - bx, z - bz) + Math.abs(y - by) * 0.7;
+    } else {
+      const gx = Math.floor(goalPos.x), gy = Math.floor(goalPos.y + 0.1), gz = Math.floor(goalPos.z);
+      const r = s.mode === 'stay' ? 0 : 2;
+      goal = (x, y, z) => Math.max(Math.abs(x - gx), Math.abs(z - gz)) <= r && y === gy; // рядом и на твоём уровне
+      h = (x, y, z) => Math.hypot(x - gx, z - gz) + Math.abs(y - gy) * 0.7;
+    }
+    // чистим старые «тут не пройти»
+    for (const [k, until] of s.ban) if (until < Game.time) s.ban.delete(k);
+    const res = this.findPath(from, goal, h, ctx);
+    s.path = res.path;
+    s.bestD = Infinity; s.stuckT = 0;
+    return res.found;
+  },
+
+  // ============================================================
+  // МОЗГИ (только у хозяина), каждый кадр
+  // ============================================================
+  think(dt) {
+    if (!this.list.some((s) => s.mine && s.alive)) { this.broadcast(dt); return; }
+    const targets = this.targets();
+    let budget = 2; // путей за кадр (на всех) — чтобы не тормозило, если рядовых много
+    for (const s of this.list) {
+      if (!s.mine || !s.alive) continue;
+      budget -= this.brain(s, dt, targets, budget > 0) ? 1 : 0;
+    }
+    this.broadcast(dt);
+  },
+
+  // Все, в кого может попасть пуля: я, соперник, боевики, рядовые. pos — ноги, h — рост
+  targets() {
+    const t = [];
+    if (Game.alive) t.push({ kind: 'me', team: Game.myTeam, pos: App.player.pos, h: 1.8, key: 'me' });
+    const R = Game.remote;
+    if (R && Game.remoteAlive && R.visible) t.push({ kind: 'P', team: Game.enemyTeam(), pos: R.root.position, h: R.sneak ? 1.6 : 1.85, key: 'P' });
+    Mobs.list.forEach((m, i) => { if (m.view.alive && m.view.root.visible) t.push({ kind: 'M', i, team: -1, pos: m.view.root.position, h: 1.9, key: 'M' + i }); });
+    for (const s of this.list) if (s.alive) t.push({ kind: 'S', id: s.id, mine: s.mine, team: s.team, pos: s.view.root.position, h: 1.9, key: 'S' + s.id });
+    return t;
+  },
+
+  // Один рядовой: куда идти, в кого стрелять, двигаем. Возвращает true, если считал путь
+  brain(s, dt, targets, canPlan) {
+    const P = App.player, pos = s.body.pos;
+    let planned = false;
+    s.pathT -= dt; s.jumpCd -= dt;
+    s.airT = s.body.onGround ? 0 : s.airT + dt;
+
+    // ----- куда идти по приказу -----
+    let goal = null, want = false;
+    const enemy = 1 - s.team;
+    if (s.mode === 'bed' && !Game.bedStanding(enemy)) {
+      this.setMode(s, 'follow');
+      UI.feed('Рядовой: «Вражеской кровати нет — возвращаюсь к вам!»');
+    }
+    if (s.mode === 'follow') {
+      if (Game.alive) {
+        // где ты стоишь (пока ты в прыжке — берём, где стоял: иначе цель скакала бы вверх-вниз)
+        if (P.onGround || !this.ownerAt) this.ownerAt = P.pos.clone();
+        goal = this.ownerAt;
+        const d = Math.hypot(goal.x - pos.x, goal.z - pos.z), dy = Math.abs(this.cellOf(goal).y - this.cellOf(pos).y);
+        // догоняем, когда отстал или ты на другом уровне; останавливаемся рядом
+        want = d > (s.moving ? SOLDIER.followNear : SOLDIER.followFar) || dy >= 1;
+      }
+    } else if (s.mode === 'stay') {
+      goal = s.stay;
+      want = Math.hypot(s.stay.x - pos.x, s.stay.z - pos.z) > 0.6 || Math.abs(s.stay.y - pos.y) > 1;
+    } else if (s.mode === 'bed') {
+      want = !s.dig;
+      // дошёл до кровати — ломает её
+      const cells = MAP.beds[enemy], me = this.cellOf(pos);
+      if (!s.dig && cells.some(([bx, by, bz]) => Math.max(Math.abs(me.x - bx), Math.abs(me.z - bz)) <= 1 && me.y >= by - 1 && me.y <= by + 1)) {
+        const [bx, by, bz] = cells[0];
+        s.dig = { x: bx, y: by, z: bz, f: 0, tick: 0 };
+        want = false;
+      }
+    }
+    s.moving = want;
+
+    // ----- путь -----
+    if (want && canPlan && (s.airT < 1) && (s.pathT <= 0 || !s.path.length || (goal && s.goalAt && s.goalAt.distanceTo(goal) > 2.5))) {
+      const found = this.plan(s, goal);
+      s.goalAt = goal ? goal.clone() : null;
+      s.pathT = s.mode === 'bed' ? 2 : 1;
+      if (!found && !s.path.length) s.pathT = 2; // туда не дойти, и ближе уже некуда — стоим и реже пересчитываем
+      planned = true;
+    }
+    if (!want) s.path = [];
+
+    // ----- идём по пути -----
+    let dir = null;
+    if (s.dig) this.digStep(s, dt);
+    else if (s.path.length) {
+      const w = s.path[0];
+      const block = s.mode === 'bed' ? this.blockerOn(s, w) : null;
+      if (block) s.dig = { x: block[0], y: block[1], z: block[2], f: 0, tick: 0 };
+      else {
+        const dx = w.x + 0.5 - pos.x, dz = w.z + 0.5 - pos.z, d = Math.hypot(dx, dz);
+        const cy = this.cellOf(pos).y;
+        if (d < 0.32 && Math.abs(cy - w.y) <= 1) { s.path.shift(); s.bestD = Infinity; s.stuckT = 0; }
+        else {
+          dir = { x: dx / d, z: dz / d };
+          // клетка выше — прыгаем (на ступеньку физика поднимет сама, но и прыжок не мешает)
+          if (w.y > cy && d < 1.5 && s.body.onGround && s.jumpCd <= 0) { s.jump = true; s.jumpCd = 0.35; }
+          // застрял? (не приближаемся к точке пути)
+          if (d < s.bestD - 0.05) { s.bestD = d; s.stuckT = 0; }
+          else s.stuckT += dt;
+          if (s.stuckT > 0.7 && s.body.onGround && s.jumpCd <= 0) { s.jump = true; s.jumpCd = 0.6; }
+          if (s.stuckT > SOLDIER.stuckTime) { // не пройти — запоминаем клетку на 8 с и ищем другой путь
+            s.ban.set(this.key(w.x, w.y, w.z), Game.time + 8);
+            s.path = []; s.pathT = 0; s.stuckT = 0;
+          }
+        }
+      }
+    }
+
+    // ----- бой -----
+    this.fight(s, dt, targets);
+
+    // ----- движение (та же физика, что у игрока) -----
+    let speed = SOLDIER.walk;
+    if (s.mode === 'follow' && goal && pos.distanceTo(goal) > 8) speed = SOLDIER.run; // сильно отстал — бегом
+    if (s.burstLeft > 0) speed *= 0.6;                                               // стреляя, идёт медленнее
+    // не толпиться: расходятся друг от друга и от хозяина
+    let sx = 0, sz = 0;
+    for (const o of this.list) {
+      if (o === s || !o.alive) continue;
+      const ox = pos.x - o.view.root.position.x, oz = pos.z - o.view.root.position.z, od = Math.hypot(ox, oz);
+      if (od < 0.8 && od > 0.001 && Math.abs(pos.y - o.view.root.position.y) < 1.5) { sx += ox / od * (0.8 - od); sz += oz / od * (0.8 - od); }
+    }
+    if (Game.alive) {
+      const ox = pos.x - P.pos.x, oz = pos.z - P.pos.z, od = Math.hypot(ox, oz);
+      if (od < 1 && od > 0.001 && Math.abs(pos.y - P.pos.y) < 1.5) { sx += ox / od * (1 - od); sz += oz / od * (1 - od); }
+    }
+    const wx = (dir ? dir.x * speed : 0) + sx * 4, wz = (dir ? dir.z * speed : 0) + sz * 4;
+    this.physics(s, dt, wx, wz);
+
+    // ----- куда смотрит -----
+    if (s.cur) {
+      const c = s.cur;
+      s.yaw = Math.atan2(-(c.pos.x - pos.x), -(c.pos.z - pos.z));
+      s.pitch = Math.atan2(c.pos.y + 1.1 - (pos.y + 1.5), Math.hypot(c.pos.x - pos.x, c.pos.z - pos.z));
+    } else {
+      s.pitch = 0;
+      if (s.dig) s.yaw = Math.atan2(-(s.dig.x + 0.5 - pos.x), -(s.dig.z + 0.5 - pos.z));
+      else if (dir) s.yaw = Math.atan2(-dir.x, -dir.z);
+    }
+    s.view.root.position.copy(pos);
+    s.view.setTarget(pos.x, pos.y, pos.z, s.yaw);
+    s.view.aimPitch = s.pitch;
+    return planned;
+  },
+
+  // Физика тела — как у игрока (те же столкновения и перешагивание ступенек)
+  physics(s, dt, wx, wz) {
+    const b = s.body, v = b.vel;
+    const k = Math.min(1, (b.onGround ? 14 : 6) * dt);
+    v.x += (wx - v.x) * k;
+    v.z += (wz - v.z) * k;
+    if (s.jump && b.onGround) { v.y = PLAYER.jump; b.onGround = false; }
+    s.jump = false;
+    v.y = Math.max(v.y - PLAYER.gravity * dt, -50);
+    // застрял внутри блока (поставили блок прямо в него) — выталкиваем вверх
+    if (b.collides(b.pos.x, b.pos.y, b.pos.z)) { b.pos.y = Math.floor(b.pos.y) + 1; v.y = 0; }
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)) * dt / 0.35));
+    const sdt = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      const was = b.onGround;
+      b.onGround = false;
+      b.moveAxis('y', v.y * sdt);
+      if (!b.onGround && was && v.y <= 0 && b.groundBelow(b.pos.x, b.pos.y, b.pos.z)) b.onGround = true;
+      b.moveAxis('x', v.x * sdt);
+      b.moveAxis('z', v.z * sdt);
+    }
+    if (b.pos.y < VOID_Y) this.kill(s, -1, 'упал в пустоту');
+  },
+
+  // Атака на кровать: какой блок на пути к точке w надо сломать (или null)
+  blockerOn(s, w) {
+    const W = App.world, me = this.cellOf(s.body.pos);
+    const cells = [[w.x, w.y, w.z], [w.x, w.y + 1, w.z]];
+    if (w.y > me.y) cells.push([me.x, me.y + 2, me.z]); // запрыгнуть — нужно место над головой
+    const ctx = { dig: true, team: s.team };
+    for (const c of cells) {
+      const t = W.get(...c);
+      if (t === B.AIR || (this.low(t) && c[1] === w.y)) continue;
+      if (this.blockCost(t, ctx) < Infinity) return c;
+    }
+    return null;
+  },
+
+  // Ломает блок (стоит и долбит). Дольше, чем игрок рукой (SOLDIER.digMul)
+  digStep(s, dt) {
+    const d = s.dig, W = App.world, t = W.get(d.x, d.y, d.z);
+    if (t === B.AIR) { s.dig = null; return; }
+    const def = BLOCKS[t];
+    if (!def || !def.time || bedTeam(t) === s.team) { s.dig = null; return; }
+    d.f += dt / (def.time * SOLDIER.digMul);
+    if ((d.tick -= dt) <= 0) {
+      d.tick = 0.25;
+      Game.spawnDebris(d.x, d.y, d.z, t, 2);
+      Sound.block('dig', t, d);
+    }
+    if (d.f < 1) return;
+    s.dig = null;
+    const bt = bedTeam(t);
+    if (bt >= 0) { // вражеская кровать!
+      Game.destroyBed(bt, false);
+      Net.send({ t: 'bed', team: bt });
+      UI.feed('Твой рядовой сломал вражескую кровать!');
+      this.setMode(s, 'follow');
+      return;
+    }
+    Game.spawnDebris(d.x, d.y, d.z, t);
+    Sound.block('break', t, d);
+    W.set(d.x, d.y, d.z, B.AIR);
+    Net.send({ t: 'block', x: d.x, y: d.y, z: d.z, b: 0 });
+    if (Game.breaking && Game.breaking.x === d.x && Game.breaking.y === d.y && Game.breaking.z === d.z) Game.breaking = null;
+  },
+
+  // ============================================================
+  // БОЙ
+  // ============================================================
+  // Ближайший враг, которого видно (соперник, его рядовые, боевики)
+  pickTarget(s, targets) {
+    const pos = s.body.pos, eye = new THREE.Vector3(pos.x, pos.y + 1.5, pos.z);
+    let best = null, bestD = SOLDIER.range;
+    for (const t of targets) {
+      if (t.kind === 'me' || t.team === s.team) continue; // свои — не цель (но под пулю попасть могут)
+      const aim = new THREE.Vector3(t.pos.x, t.pos.y + t.h * 0.6, t.pos.z);
+      const d = eye.distanceTo(aim);
+      if (d >= bestD) continue;
+      const dir = aim.clone().sub(eye).normalize();
+      const wall = App.world.raycast(eye, dir, d);
+      if (wall && wall.dist < d - 0.3) continue;
+      best = t; bestD = d;
+    }
+    return best;
+  },
+
+  fight(s, dt, targets) {
+    if ((s.scanT -= dt) <= 0) { s.scanT = 0.15; s.cur = this.pickTarget(s, targets); }
+    else if (s.cur) s.cur = targets.find((t) => t.key === s.cur.key) || null; // свежая позиция той же цели
+    const c = s.cur;
+    if (!c) { s.tgt = null; s.burstLeft = 0; return; }
+    if (s.tgt !== c.key) { s.tgt = c.key; s.react = SOLDIER.reaction; }
+    if ((s.react -= dt) > 0) return;
+    if (s.burstLeft > 0) {
+      if ((s.burstT -= dt) <= 0) {
+        s.burstT = SOLDIER.burstDelay; s.burstLeft--;
+        if (!this.friendInWay(s, c)) this.fire(s, c, targets); // свой встал на линию огня — эту пулю придержит
+      }
+    } else if ((s.fireT -= dt) <= 0) {
+      // не начинает очередь, если хозяин или свой рядовой прямо на линии огня (но шальная пуля всё равно может задеть)
+      if (this.friendInWay(s, c)) { s.fireT = 0.3; return; }
+      s.fireT = SOLDIER.fireEvery * (0.8 + Math.random() * 0.4);
+      s.burstLeft = SOLDIER.burst - 1; s.burstT = SOLDIER.burstDelay;
+      this.fire(s, c, targets);
+    }
+  },
+
+  // Стоит ли хозяин или свой рядовой между рядовым и целью (ближе 0.7 блока к линии огня)?
+  friendInWay(s, c) {
+    const a = new THREE.Vector3(s.body.pos.x, s.body.pos.y + 1.5, s.body.pos.z);
+    const b = new THREE.Vector3(c.pos.x, c.pos.y + 1.1, c.pos.z), ab = b.clone().sub(a), len = ab.length();
+    ab.divideScalar(len);
+    const inWay = (f) => [0.4, 1.0, 1.5].some((y) => {
+      const p = new THREE.Vector3(f.x, f.y + y, f.z), tt = p.clone().sub(a).dot(ab);
+      return tt > 0 && tt < len && a.clone().addScaledVector(ab, tt).distanceTo(p) < 0.7;
+    });
+    if (Game.alive && inWay(App.player.pos)) return true;
+    return this.list.some((o) => o !== s && o.alive && o.team === s.team && inWay(o.view.root.position));
+  },
+
+  // Пуля в коробку тела (ноги pos, рост h): расстояние или null
+  rayBody(origin, dir, pos, h, maxD) {
+    const hw = 0.4;
+    const box = new THREE.Box3(new THREE.Vector3(pos.x - hw, pos.y, pos.z - hw), new THREE.Vector3(pos.x + hw, pos.y + h, pos.z + hw));
+    const hit = new THREE.Ray(origin, dir).intersectBox(box, new THREE.Vector3());
+    if (!hit) return null;
+    const d = hit.distanceTo(origin);
+    return d <= maxD ? d : null;
+  },
+
+  // Выстрел: настоящая пуля с разбросом — попадает в первое, что на пути (в своих тоже: огонь по своим разрешён)
+  fire(s, c, targets) {
+    const pos = s.body.pos;
+    const eye = new THREE.Vector3(pos.x, pos.y + 1.5, pos.z);
+    const aim = new THREE.Vector3(c.pos.x, c.pos.y + c.h * 0.58, c.pos.z);
+    const dir = aim.sub(eye).normalize();
+    // разброс: случайная точка в конусе (на ходу — шире)
+    const moving = Math.hypot(s.body.vel.x, s.body.vel.z) > 0.5;
+    const sp = SOLDIER.spread + (moving ? SOLDIER.spreadMove : 0), ang = Math.random() * Math.PI * 2, r = sp * Math.sqrt(Math.random());
+    const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+    const up = new THREE.Vector3().crossVectors(right, dir).normalize();
+    dir.addScaledVector(right, Math.cos(ang) * r).addScaledVector(up, Math.sin(ang) * r).normalize();
+    const start = eye.clone().addScaledVector(dir, 0.45); // из-за своей коробки, чтобы не попасть в себя
+    const maxD = SOLDIER.range + 8;
+    const wall = App.world.raycast(start, dir, maxD);
+    let dist = wall ? wall.dist : maxD, hit = null;
+    for (const t of targets) {
+      if (t.kind === 'S' && t.id === s.id) continue;
+      const d = this.rayBody(start, dir, t.pos, t.h, dist);
+      if (d !== null && d < dist) { dist = d; hit = t; }
+    }
+    const end = start.clone().addScaledVector(dir, dist);
+    const e = [end.x, end.y, end.z].map((v) => Math.round(v * 100) / 100);
+    this.shotFx(s, e);
+    const dmg = SOLDIER.dmg;
+    let tg;
+    if (hit) {
+      if (hit.kind === 'me') Game.soldierShotMe(dmg, pos, s.team);
+      else if (hit.kind === 'P') { tg = 'P'; Game.remote.hurt(); }
+      else if (hit.kind === 'M') Game.mobDamage(hit.i, dmg, s.team, pos);
+      else if (hit.kind === 'S') {
+        if (hit.mine) this.damage(hit.id, dmg, pos, s.team);
+        else { tg = 'S' + hit.id; const o = this.byId(hit.id); if (o) o.view.hurt(); }
+      }
+    } else if (wall) Game.spawnDebris(wall.x, wall.y, wall.z, App.world.get(wall.x, wall.y, wall.z), 2, wall);
+    Net.send({ t: 'sshot', id: s.id, e, tg, dmg });
+  },
+
+  // Вспышка, трассер и звук (у обоих игроков)
+  shotFx(s, e) {
+    if (!s || !s.alive) return;
+    s.view.flash();
+    const from = s.view.muzzlePos();
+    Mobs.tracer(from, new THREE.Vector3(e[0], e[1], e[2]));
+    Sound.play('ak', { x: from.x - 0.5, y: from.y - 0.5, z: from.z - 0.5 });
+  },
+
+  // ============================================================
+  // УРОН И СМЕРТЬ
+  // ============================================================
+  // Кто-то попал в рядового. Считает только хозяин: чужого — шлём хозяину 'shit'.
+  // byTeam — чья команда стреляла/била (свои тоже могут — огонь по своим), from — откуда (повернётся туда)
+  hit(id, dmg, from, byTeam) {
+    const s = this.byId(id);
+    if (!s || !s.alive) return;
+    if (s.mine) { this.damage(id, dmg, from, byTeam); return; }
+    s.view.hurt();
+    Net.send({ t: 'shit', id, dmg, f: from ? [from.x, from.y, from.z].map((v) => Math.round(v * 100) / 100) : null });
+  },
+
+  // Урон своему рядовому (вызывает хозяин)
+  damage(id, dmg, from, byTeam) {
+    const s = this.byId(id);
+    if (!s || !s.mine || !s.alive) return;
+    s.hp -= dmg;
+    s.view.hurt();
+    s.view.setHp(Math.max(0, s.hp));
+    // в него стреляют, а он никого не видит — оборачивается туда
+    if (from && !s.cur) s.yaw = Math.atan2(-(from.x - s.body.pos.x), -(from.z - s.body.pos.z));
+    this.sendT = 0;
+    if (s.hp <= 0) this.kill(s, byTeam, byTeam === s.team ? 'убит своими' : 'убит');
+  },
+
+  // Рядовой погиб — насовсем (решение владельца). Врагу за него награда
+  kill(s, byTeam, how) {
+    if (!s.alive) return;
+    s.alive = false; s.removeT = 3; s.dig = null;
+    s.view.setAlive(false);
+    if (s.tag) s.tag.visible = false;
+    const coin = byTeam === 1 - s.team ? SOLDIER.reward : 0;
+    Net.send({ t: 'sdead', id: s.id, by: byTeam, coin });
+    UI.feed(`Твой рядовой погиб (${how})`);
+    if (this.ordering === s) this.closeOrders();
+  },
+
+  // Соперник сообщил: его рядовой погиб
+  remoteDead(m) {
+    const s = this.byId(m.id);
+    if (s) { s.alive = false; s.removeT = 3; s.view.setAlive(false); }
+    if (m.by === Game.myTeam && m.coin) { Game.give('coin', m.coin); Sound.play('coin'); UI.feed(Game.free ? 'Рядовой соперника убит' : `Рядовой соперника убит +${m.coin} 🪙`); UI.hud(); }
+    else UI.feed('Рядовой соперника погиб');
+  },
+
+  // Боевик подстрелил рядового (хост решил, попал ли)
+  hitByMob(id, dmg, from) {
+    const s = this.byId(id);
+    if (s && s.mine) this.damage(id, dmg, from, -1);
+  },
+
+  // ============================================================
+  // СЕТЬ
+  // ============================================================
+  // Хозяин рассылает своих: [id, x, y, z, yaw, наклон, здоровье]
+  broadcast(dt) {
+    if (!Net.peers.size || (this.sendT -= dt) > 0) return;
+    this.sendT = 1 / MOB_SEND_RATE;
+    const mine = this.mine();
+    if (!mine.length && !this.sentAny) return;
+    this.sentAny = mine.length > 0;
+    const r = (v) => Math.round(v * 100) / 100;
+    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp]) });
+  },
+
+  // Пришёл список рядовых соперника
+  applyState(arr) {
+    const team = Game.enemyTeam(), seen = new Set();
+    for (const [id, x, y, z, yaw, pitch, hp] of arr) {
+      seen.add(id);
+      let s = this.byId(id);
+      if (!s) s = this.make(id, team, false, x, y, z);
+      if (!s.alive) continue;
+      s.view.setTarget(x, y, z, yaw);
+      s.view.aimPitch = pitch;
+      s.hp = hp; s.view.setHp(hp);
+    }
+    // кого нет в списке — убрали (новый матч)
+    for (const s of this.list) if (!s.mine && s.alive && !seen.has(s.id)) { s.alive = false; s.removeT = 0; s.view.setAlive(false); }
+  },
+
+  // Соперник: его рядовой выстрелил
+  remoteShot(m) {
+    const s = this.byId(m.id);
+    this.shotFx(s, m.e);
+    if (!m.tg) return;
+    const from = s ? s.view.root.position : null;
+    if (m.tg === 'P') Game.soldierShotMe(m.dmg, from || App.player.pos, Game.enemyTeam());
+    else if (m.tg[0] === 'S') this.damage(Number(m.tg.slice(1)), m.dmg, from, Game.enemyTeam());
+  },
+
+  // ============================================================
+  // У ОБОИХ: анимация, попадания лучом, занятые клетки
+  // ============================================================
+  update(dt) {
+    for (const s of this.list) s.view.update(dt);
+    // погибших убираем, когда доиграла анимация падения
+    const gone = this.list.filter((s) => !s.alive && (s.removeT -= dt) <= 0);
+    if (gone.length) {
+      for (const s of gone) this.scene.remove(s.view.root);
+      this.list = this.list.filter((s) => !gone.includes(s));
+    }
+  },
+
+  // На какого рядового смотрим? {s, dist} или null
+  rayHit(origin, dir, maxDist) {
+    let best = null;
+    for (const s of this.list) {
+      const d = s.view.rayHit(origin, dir, maxDist);
+      if (d !== null && (!best || d < best.dist)) best = { s, dist: d };
+    }
+    return best;
+  },
+
+  occupies(x, y, z) { return this.list.some((s) => s.view.occupies(x, y, z)); },
+
+  // ============================================================
+  // ПРИКАЗЫ (ПКМ по своему рядовому)
+  // ============================================================
+  setMode(s, mode) {
+    s.mode = mode; s.path = []; s.pathT = 0; s.dig = null;
+    if (mode === 'stay') s.stay = s.body.pos.clone();
+    if (s.tag) this.setTag(s.tag, ORDER_NAMES[mode]);
+  },
+
+  openOrders(s) {
+    if (!s || !s.mine || !s.alive) return;
+    this.ordering = s;
+    Game.ordersOpen = true;
+    $('ordersAll').textContent = this.mine().length;
+    $('ordersNow').textContent = ORDER_NAMES[s.mode];
+    $('orders').hidden = false;
+    document.exitPointerLock();
+  },
+  closeOrders() {
+    if (!Game.ordersOpen) return;
+    Game.ordersOpen = false;
+    this.ordering = null;
+    $('orders').hidden = true;
+    App.lock();
+  },
+
+  // Приказ: mode — follow / stay / bed, all — всем своим рядовым (иначе тому, по кому кликнули)
+  order(mode, all) {
+    const list = all ? this.mine() : this.ordering && this.ordering.alive ? [this.ordering] : [];
+    if (mode === 'bed' && !Game.bedStanding(Game.enemyTeam())) {
+      Sound.play('deny');
+      UI.feed('Вражеская кровать сейчас не стоит — атаковать нечего');
+      this.closeOrders();
+      return;
+    }
+    for (const s of list) this.setMode(s, mode);
+    if (list.length) {
+      const who = list.length > 1 ? `Рядовые (${list.length})` : 'Рядовой';
+      UI.feed(`${who}: «${{ follow: 'Есть, за вами!', stay: 'Есть стоять здесь!', bed: 'Есть, в атаку на кровать!' }[mode]}»`);
+    }
+    this.closeOrders();
+  },
+};
+
+// 8 направлений: сначала прямые (по ним можно прыгать и спрыгивать), потом диагонали
+const SOLDIER_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
