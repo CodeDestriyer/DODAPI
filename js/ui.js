@@ -169,7 +169,7 @@ const UI = {
   // картинка товара: блоки — кубиком, мечи/яблоко — пиксельной иконкой
   shopIcon(it) {
     if (it.icon === 'sword') return itemIconURL('sword', it.tier);
-    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'sledge') return itemIconURL(it.icon, 0);
+    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'sledge' || it.icon === 'fpv') return itemIconURL(it.icon, 0);
     if (it.icon === 'chest') return blockIconURL('chest_top', 'chest_side');
     if (it.icon === 'soldier') return itemIconURL('soldier', Game.myTeam); // каска с полосой своей команды
     const tile = it.icon;
@@ -184,7 +184,7 @@ const UI = {
     SHOP.forEach((it, i) => {
       const b = document.createElement('button');
       b.className = 'tile';
-      b.innerHTML = `<span class="num">${(i + 1) % 10}</span><img class="tico" src="${this.shopIcon(it)}">` +
+      b.innerHTML = `<span class="num">${SHOP_KEYS[i] || ''}</span><img class="tico" src="${this.shopIcon(it)}">` +
         (it.count ? `<span class="tcnt">${it.count}</span>` : '') +
         `<span class="tname">${it.name}</span><span class="tprice"></span>`;
       // покупаем сразу при нажатии (не ждём, пока кнопку отпустят) — так быстрее

@@ -189,3 +189,26 @@ img.coin { width: 18px; height: 18px; image-rendering: pixelated; vertical-align
 .orow button:hover { background: #4a7250; }
 .orow button[data-o="bed"] { background: #6a3a34; border-color: #1e0e0c; box-shadow: inset 0 -3px 0 #4a2622, inset 0 3px 0 #8a524a; }
 .orow button[data-o="bed"]:hover { background: #82463e; }
+
+/* ===== Камера FPV-дрона (v0.58): мыло, блёклые цвета, снег, надписи ===== */
+#game.fpvCam { image-rendering: pixelated; filter: saturate(0.35) contrast(1.35) brightness(1.08) sepia(0.12); }
+#fpv { position: absolute; inset: 0; overflow: hidden; }
+#fpvNoise { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+#fpv .fpvScan { position: absolute; inset: 0;
+  background: repeating-linear-gradient(to bottom, rgba(0,0,0,0.22) 0 2px, transparent 2px 4px),
+              radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.75) 100%); }
+.fpvOsd { position: absolute; color: #f2f2f2; font: bold 20px/1.2 monospace; text-shadow: 0 0 3px #000, 1px 1px 0 #000; letter-spacing: 1px; }
+.fpvOsd.tl { left: 6%; top: 7%; }
+.fpvOsd.tr { left: 6%; top: calc(7% + 28px); } /* под батареей: справа сверху — лента сообщений */
+.fpvOsd.bl { left: 6%; bottom: 20%; }
+.fpvOsd.br { right: 6%; bottom: 20%; }
+.fpvOsd.bc { left: 50%; bottom: 20%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
+.fpvOsd.cc { left: 50%; top: 32%; transform: translateX(-50%); color: #ff4a3a; font-size: 30px; }
+.fpvOsd.help { left: 50%; bottom: 5%; transform: translateX(-50%); font-size: 13px; opacity: 0.75; white-space: nowrap; }
+#fpvBat.low { color: #ff4a3a; animation: fpvBlink 0.5s steps(2) infinite; }
+@keyframes fpvBlink { 50% { opacity: 0.2; } }
+#fpvThr { width: 140px; height: 12px; border: 2px solid #f2f2f2; box-shadow: 0 0 3px #000; }
+#fpvThr i { display: block; height: 100%; width: 40%; background: #f2f2f2; }
+.fpvCross { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px;
+  border: 2px solid rgba(255,255,255,0.8); border-radius: 50%; box-shadow: 0 0 3px #000; }
+#hud.fpvOn #crosshair, #hud.fpvOn #hotbar, #hud.fpvOn #ammo, #hud.fpvOn #sword, #hud.fpvOn #res { display: none; }

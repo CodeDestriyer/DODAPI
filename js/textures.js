@@ -374,6 +374,25 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
+  } else if (kind === 'fpv') {
+    // FPV-дрон сверху: рама крестом, 4 круглых пропеллера по углам, в середине корпус, снизу торчит оливковая боеголовка
+    const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
+    for (let i = 3; i <= 12; i++) { px(i, i, '#2a2c30'); px(15 - i, i, '#2a2c30'); } // лучи рамы
+    for (const [cx, cy] of [[3, 3], [12, 3], [3, 12], [12, 12]]) {               // пропеллеры
+      fill(cx - 2, cy - 1, cx + 2, cy + 1, '#8a8e96'); fill(cx - 1, cy - 2, cx + 1, cy + 2, '#8a8e96');
+      fill(cx - 1, cy - 1, cx + 1, cy + 1, '#5a5e66'); px(cx, cy, '#1e2024');
+    }
+    fill(6, 5, 9, 10, '#3a3d44');   // корпус
+    fill(6, 5, 9, 5, '#d0a020');    // жёлтая стяжка батареи
+    fill(7, 1, 8, 5, '#55602f');    // боеголовка вперёд (вверх на иконке)
+    fill(7, 0, 8, 0, '#2a2c30');
+    px(7, 9, '#c84030'); px(8, 9, '#c84030'); // огонёк сзади
+    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
+    const outline = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
+      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'ammo') {
     // три латунных патрона стоймя: медная пуля сверху, латунная гильза, тёмное донце, контур
     const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };

@@ -100,6 +100,7 @@ const Game = {
     this.winner = -1;
     this.breaking = null;
     this.clearRockets();
+    Drone.clear(); // FPV-дроны — тоже
     Mobs.reset();
     Soldiers.clear(); // рядовые — только на один матч
     App.player.spawnAt(MAP.spawns[this.myTeam]);
@@ -131,6 +132,7 @@ const Game = {
     if (this.phase === 'end') return;
     this.phase = 'end';
     this.winner = winner;
+    Drone.clear();
     App.player.frozen = true;
     if (Net.isHost) Net.send({ t: 'win', team: winner });
     UI.showEnd(winner === this.myTeam, winner);
@@ -206,6 +208,7 @@ const Game = {
     this.updateGenVisuals(dt);
     this.updateParticles(dt);
     this.updateRockets(dt);
+    Drone.update(dt); // FPV-дрон: полёт, камера, помехи; дроны соперника
 
     // сеть: шлём свою позицию
     this.sendT -= dt;
@@ -232,7 +235,7 @@ const Game = {
   },
 
   // ---------- Удары, стройка, поломка ----------
-  canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.panelOpen(); },
+  canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.panelOpen() && !Drone.piloting(); },
   panelOpen() { return this.shopOpen || this.chestOpen || this.ordersOpen; },
 
   // Как в Майнкрафте:
@@ -247,7 +250,7 @@ const Game = {
     this.placeCd = Math.max(0, this.placeCd - dt);
     const held = this.heldItem();
     P.hand.show(held);
-    P.hand.setVisible(this.alive);
+    P.hand.setVisible(this.alive && !Drone.piloting()); // летим на дроне — руки не видно
     const isGun = held && held.kind === 'gun';
     const G = isGun ? GUNS[held.gun] : null; // числа ствола в руке (пистолет / автомат)
     this.updateGun(dt, isGun ? held.gun : null);
@@ -293,6 +296,14 @@ const Game = {
       return;
     }
     P.aiming = false;
+
+    // ---------- FPV-дрон в руке (v0.58): ЛКМ — запуск (drone.js), ПКМ — торговец/сундук как обычно ----------
+    if (held && held.kind === 'fpv') {
+      this.breaking = null;
+      if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
+      if (Input.mouseLeftPressed) Drone.launch();
+      return;
+    }
 
     // ---------- кувалда (v0.55): ЛКМ — тяжёлый удар с замахом, а не «держать и ломать» ----------
     if (held && held.kind === 'sledge') this.sledgeUpdate(dt, block, enemyDist, mob, dir);
@@ -477,6 +488,8 @@ const Game = {
     if (mob && mob.dist < dist) { dist = mob.dist; target = { kind: 'mob', i: mob.i }; }
     const sol = Soldiers.rayHit(eye, dir, dist);
     if (sol && sol.dist < dist) { dist = sol.dist; target = { kind: 'sol', s: sol.s }; }
+    const dr = Drone.rayHit(eye, dir, dist); // вражеский FPV-дрон — можно сбить
+    if (dr && dr.dist < dist) { dist = dr.dist; target = { kind: 'drone', id: dr.id }; }
     const end = eye.clone().addScaledVector(dir, dist);
 
     // след пули из дула и сообщение сопернику (он нарисует трассер и услышит выстрел)
@@ -491,6 +504,13 @@ const Game = {
         this.spawnDebris(wall.x, wall.y, wall.z, type, 3, wall);
         Sound.block('dig', type, wall);
       }
+      if (this.ammo[id] === 0) this.reload();
+      return;
+    }
+    if (target.kind === 'drone') { // сбили дрон: хозяин сам его взорвёт и пришлёт 'boom'
+      Net.send({ t: 'fpvHit', id: target.id });
+      UI.hitMarker(false); Sound.play('hitmark');
+      UI.feed('Вражеский дрон сбит!');
       if (this.ammo[id] === 0) this.reload();
       return;
     }
@@ -650,7 +670,8 @@ const Game = {
 
   // Взрыв моей ракеты: ломаем блоки, раздаём урон, рассказываем сопернику
   // direct — в кого ракета попала прямо: 'remote' (соперник), номер боевика или null (взорвалась у блока / сама)
-  rocketBoom(id, at, wall, dir, direct = null) {
+  // how — что написать, если задело тебя самого насмерть (у дрона — своё)
+  rocketBoom(id, at, wall, dir, direct = null, how = 'подорвался на своей ракете') {
     const cells = this.blastCells(wall, dir);
     this.boomFx(at, cells);
     const r2 = (v) => Math.round(v * 100) / 100;
@@ -697,7 +718,7 @@ const Game = {
         this.hp -= dmg; this.lastHitAt = this.time;
         UI.flashDamage(); Sound.play('hurt'); UI.hud();
         if (this.hp <= 0) {
-          this.die(this.time - this.lastPvpAt < 10, 'подорвался на своей ракете');
+          this.die(this.time - this.lastPvpAt < 10, how);
         }
       }
     }
@@ -1096,6 +1117,7 @@ const Game = {
   die(byEnemy, how) {
     if (!this.alive) return;
     this.alive = false;
+    Drone.lostLink(); // летал на дроне — он остаётся без пилота и падает
     if (this.mode === 'hunt') this.deaths++;
     UI.closeShop();
     UI.closeChest(); // то, что держали мышкой в окне, вернётся в инвентарь — и пропадёт вместе с ним
@@ -1260,7 +1282,7 @@ const Game = {
     // РПГ одноразовая, её заряд один и перезарядки нет — она приходит заряженной.
     if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
     // новый меч/пистолет попал в хотбар — сразу берём в руку
-    if (item.sword !== undefined || item.gun || id === 'sledge') { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
+    if (item.sword !== undefined || item.gun || id === 'sledge' || id === 'fpv') { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
     UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
     // про стволы и РПГ у торговца отдельные напутствия
     tr.react(id === 'ammo' ? (Math.random() < 0.5 ? 'ammo' : 'buy') : id === 'rpg' ? 'rpg' : item.gun && Math.random() < 0.6 ? 'gun' : 'buy');
@@ -1350,7 +1372,14 @@ const Game = {
         this.spawnRocket(m.id, new THREE.Vector3(...m.p), new THREE.Vector3(...m.d).normalize(), new THREE.Vector3(...m.m), false);
         Sound.play('rocket', { x: m.m[0] - 0.5, y: m.m[1] - 0.5, z: m.m[2] - 0.5 });
         break;
-      case 'boom': { // его ракета взорвалась: убираем её, рисуем взрыв, сносим те же блоки
+      case 'fpv': // где его FPV-дрон (рисуем и слышим)
+        Drone.onNet(m);
+        break;
+      case 'fpvHit': // соперник попал пулей в мой дрон
+        Drone.shotDown(m.id);
+        break;
+      case 'boom': { // его ракета (или дрон) взорвалась: убираем её, рисуем взрыв, сносим те же блоки
+        Drone.remove(m.id);
         const r = (this.rockets || []).find((q) => q.id === m.id);
         if (r) { App.scene.remove(r.m); this.rockets = this.rockets.filter((q) => q !== r); }
         this.boomFx(new THREE.Vector3(...m.p), m.c || []);

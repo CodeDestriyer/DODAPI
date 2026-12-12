@@ -135,7 +135,9 @@ class LocalPlayer {
 
   update(dt) {
     // ----- поворот мышью -----
-    if (Input.locked) {
+    // piloting — летим на FPV-дроне (drone.js): мышь и клавиши у дрона, тело просто стоит
+    const ctl = Input.locked && !this.piloting;
+    if (ctl) {
       this.yaw -= Input.dx * 0.0022;
       this.pitch -= Input.dy * 0.0022;
       this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch));
@@ -144,15 +146,15 @@ class LocalPlayer {
     if (!this.frozen) {
       // ----- куда хотим идти -----
       let fx = 0, fz = 0;
-      if (Input.locked) {
+      if (ctl) {
         if (Input.down('KeyW')) fz -= 1;
         if (Input.down('KeyS')) fz += 1;
         if (Input.down('KeyA')) fx -= 1;
         if (Input.down('KeyD')) fx += 1;
       }
       // C — присесть, Shift — бежать (бежим только вперёд и не приседая)
-      this.sneaking = Input.locked && Input.down('KeyC');
-      this.sprinting = Input.locked && !this.sneaking && fz < 0 && (Input.down('ShiftLeft') || Input.down('ShiftRight'));
+      this.sneaking = ctl && Input.down('KeyC');
+      this.sprinting = ctl && !this.sneaking && fz < 0 && (Input.down('ShiftLeft') || Input.down('ShiftRight'));
       const len = Math.hypot(fx, fz) || 1;
       fx /= len; fz /= len;
       const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
@@ -165,7 +167,7 @@ class LocalPlayer {
       this.vel.x += (wx - this.vel.x) * k;
       this.vel.z += (wz - this.vel.z) * k;
 
-      if (Input.locked && Input.down('Space') && this.onGround) { this.vel.y = PLAYER.jump; this.onGround = false; }
+      if (ctl && Input.down('Space') && this.onGround) { this.vel.y = PLAYER.jump; this.onGround = false; }
       this.vel.y -= PLAYER.gravity * dt;
       this.vel.y = Math.max(this.vel.y, -50);
 
@@ -181,6 +183,9 @@ class LocalPlayer {
         this.moveAxis('z', this.vel.z * sdt);
       }
     }
+
+    // камерой сейчас управляет дрон (Drone.update ставит её сам)
+    if (this.piloting) { this.sprinting = false; return; }
 
     // ----- камера в глазах -----
     const eye = this.sneaking ? PLAYER.eyeSneak : PLAYER.eye;
@@ -249,6 +254,10 @@ const ItemMeshes = {
       this.buildSledge(g, basic);
     } else if (what.kind === 'gun' && what.gun === 'ak') {
       this.buildAK(g, basic);
+    } else if (what.kind === 'fpv') {
+      const m = Drone.buildModel(-1); // дрон в руке: держим снизу, пропеллеры стоят
+      m.scale.setScalar(0.55); m.position.set(0, 0.06, -0.05);
+      g.add(m);
     } else if (what.kind === 'gun' && what.gun === 'rpg') {
       this.buildRPG(g, basic);
     } else if (what.kind === 'gun') {
@@ -413,10 +422,11 @@ const SLEDGE_HOLD = {
   hit:  { pos: [0.16, -0.3, -0.6], rot: [0.05, 0.15, -0.1], item: [-1.35, 0, 0.35] }, // удар: боёк внизу перед тобой
 };
 
-// Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, 'h' кувалда, '' пусто
+// Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, 'h' кувалда, 'f' FPV-дрон, '' пусто
 function itemCode(what) {
   if (!what) return '';
   if (what.kind === 'sledge') return 'h';
+  if (what.kind === 'fpv') return 'f';
   return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : what.gun === 'ak' ? 'a' : what.gun === 'rpg' ? 'r' : 'g';
 }
 function itemFromCode(code) {
@@ -427,6 +437,7 @@ function itemFromCode(code) {
   if (code[0] === 'a') return { kind: 'gun', gun: 'ak' };
   if (code[0] === 'r') return { kind: 'gun', gun: 'rpg' };
   if (code[0] === 'h') return { kind: 'sledge' };
+  if (code[0] === 'f') return { kind: 'fpv' };
   return null;
 }
 

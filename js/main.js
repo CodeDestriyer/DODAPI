@@ -171,17 +171,18 @@ function setupKeys() {
       return;
     }
     if (Game.shopOpen) {
-      if (e.code.startsWith('Digit')) { const i = digit === 0 ? 9 : digit - 1; if (i >= 0 && i < SHOP.length) Game.buy(i); } // 1…9, 0 — десятый
+      if (e.code.startsWith('Digit') || e.code === 'Minus') { const i = SHOP_KEYS.indexOf(e.code === 'Minus' ? '-' : String(digit)); if (i >= 0 && i < SHOP.length) Game.buy(i); } // 1…9, 0, минус — по SHOP_KEYS
       if (e.code === 'KeyB' || e.code === 'Escape') UI.closeShop();
       return;
     }
+    if (e.code === 'KeyM') { UI.feed(Sound.toggleMute() ? 'Звук выключен (M — включить)' : 'Звук включён'); return; }
+    if (Drone.piloting()) return; // летим на дроне — клавиши управляют им (drone.js), а не игроком
     if (digit >= 1 && digit <= INV_HOTBAR) { Game.slot = digit - 1; UI.hud(); }
     if (e.code === 'KeyB' && Input.locked) UI.openShop();
     if (e.code === 'KeyR' && Input.locked && Game.heldItem() && Game.heldItem().kind === 'gun') Game.reload();
-    if (e.code === 'KeyM') UI.feed(Sound.toggleMute() ? 'Звук выключен (M — включить)' : 'Звук включён');
   });
   addEventListener('wheel', (e) => {
-    if (!Input.locked) return;
+    if (!Input.locked || Drone.piloting()) return;
     Game.slot = (Game.slot + (e.deltaY > 0 ? 1 : INV_HOTBAR - 1)) % INV_HOTBAR;
     UI.hud();
   }, { passive: true });
@@ -229,4 +230,4 @@ requestAnimationFrame(loop);
 console.log(`${GAME_TITLE} ${VERSION} загружена`);
 
 // для отладки из консоли браузера (F12): DBG.Game, DBG.App …
-window.DBG = { App, Game, Net, Input, Soldiers };
+window.DBG = { App, Game, Net, Input, Soldiers, Drone };

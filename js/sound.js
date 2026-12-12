@@ -99,6 +99,39 @@ const Sound = {
     }
   },
 
+  // Жужжание FPV-дрона (v0.58): непрерывный звук, пока он летит. Два моторных тона (пила + меандр) через фильтр.
+  // Возвращает { set(freq, vol), stop() } — частота растёт с газом, громкость — от расстояния.
+  buzz() {
+    if (!this.ensure()) return null;
+    const c = this.ctx;
+    const g = c.createGain(); g.gain.value = 0;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.7;
+    const o1 = c.createOscillator(), o2 = c.createOscillator();
+    o1.type = 'sawtooth'; o2.type = 'square';
+    o1.frequency.value = 180; o2.frequency.value = 272;
+    const g2 = c.createGain(); g2.gain.value = 0.35; // второй тон тише
+    o1.connect(f); o2.connect(g2); g2.connect(f); f.connect(g); g.connect(this.master);
+    o1.start(); o2.start();
+    let dead = false;
+    return {
+      set(freq, vol) {
+        if (dead) return;
+        const t = c.currentTime;
+        o1.frequency.setTargetAtTime(freq, t, 0.06);
+        o2.frequency.setTargetAtTime(freq * 1.51, t, 0.06);
+        f.frequency.setTargetAtTime(freq * 4, t, 0.06);
+        g.gain.setTargetAtTime(Math.max(0, vol), t, 0.06);
+      },
+      stop() {
+        if (dead) return;
+        dead = true;
+        const t = c.currentTime;
+        g.gain.setTargetAtTime(0, t, 0.03);
+        o1.stop(t + 0.3); o2.stop(t + 0.3);
+      },
+    };
+  },
+
   // Прочие звуки
   play(name, pos) {
     if (!this.ensure()) return;
