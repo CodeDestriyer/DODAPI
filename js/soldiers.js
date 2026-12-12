@@ -186,7 +186,7 @@ const Soldiers = {
     let best = sk, bestH = h(from.x, from.y, from.z), found = null, n = 0;
     const W = App.world;
     const visit = (k0, g0, x, y, z, cost) => {
-      const k = this.key(x, y, z), ng = g0 + cost;
+      const k = this.key(x, y, z), ng = g0 + cost + (ctx.avoid ? ctx.avoid.get(k) || 0 : 0);
       if (closed.has(k) || ng >= (g.get(k) ?? Infinity)) return;
       g.set(k, ng); parent.set(k, k0);
       push(ng + h(x, y, z), k);
@@ -235,11 +235,41 @@ const Soldiers = {
   // над ступенькой — иначе поиск пути начинался бы «изнутри» ступеньки и не видел дороги вверх
   cellOf(pos) { return { x: Math.floor(pos.x), y: Math.floor(pos.y + 0.55), z: Math.floor(pos.z) }; },
 
+  // ---------- Боевая группа (v0.65) ----------
+  // Товарищи по атаке: свои живые рядовые с тем же приказом (в зачистке — и с той же целью)
+  squad(s) {
+    return this.list.filter((o) => o !== s && o.mine && o.alive && o.mode === s.mode && (s.mode !== 'clear' || o.hunt === s.hunt));
+  },
+  // Штрафы для поиска пути: клетки на путях товарищей и там, где они стоят (рядом — меньше).
+  // Поиск выбирает дорожку в стороне — группа идёт веером, а не толпой и не гуськом
+  avoidMap(s) {
+    const map = new Map(), R = SQUAD.laneR;
+    const mark = (c) => {
+      for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
+        const d = Math.max(Math.abs(dx), Math.abs(dz)), pen = SQUAD.lane * (1 - d / (R + 1));
+        const k = this.key(c.x + dx, c.y, c.z + dz);
+        if (pen > (map.get(k) || 0)) map.set(k, pen);
+      }
+    };
+    for (const o of this.squad(s)) {
+      mark(this.cellOf(o.body.pos));
+      for (const c of o.path) mark(c);
+    }
+    return map;
+  },
+  // Сколько идти до цели по прямой (кто в группе впереди)
+  goalDist(s) {
+    const pos = s.body.pos;
+    if (s.mode === 'clear') { const m = Mobs.list[s.hunt]; return m ? Math.hypot(m.x - pos.x, m.z - pos.z) : 0; }
+    const cells = MAP.beds[1 - s.team];
+    return cells ? Math.hypot(cells[0][0] + 0.5 - pos.x, cells[0][2] + 0.5 - pos.z) : 0;
+  },
+
   // Пересчитать путь к цели по приказу
   plan(s, goalPos) {
     const from = this.cellOf(s.body.pos);
     const far = s.mode === 'bed' || s.mode === 'clear';
-    const ctx = { ban: s.ban, dig: s.mode === 'bed', team: s.team, limit: far ? 9000 : 5000 };
+    const ctx = { ban: s.ban, dig: s.mode === 'bed', team: s.team, limit: far ? 9000 : 5000, avoid: far ? this.avoidMap(s) : null };
     let goal, h;
     if (s.mode === 'clear') {
       // зачистка: дойти до места в 5 клетках от террориста, на его этаже (±1), ОТКУДА ЕГО ВИДНО — и там стрелять
@@ -273,7 +303,7 @@ const Soldiers = {
     let res = this.findPath(from, goal, h, ctx);
     s.digPath = ctx.dig;
     if (s.mode === 'clear' && !res.found) { // пройти нельзя (заложили вход) — тогда с поломкой стен
-      const res2 = this.findPath(from, goal, h, { ...ctx, dig: true });
+      const res2 = this.findPath(from, goal, h, { ...ctx, dig: true, avoid: null }); // без штрафов: иначе прорубал бы «свою» дорожку сквозь стены
       if (res2.found) { res = res2; s.digPath = true; }
       else { // и так не добраться (крыша домика без лестницы) — этого пока пропускаем, берём следующего
         s.skip.set(s.hunt, Game.time + 20);
@@ -405,12 +435,23 @@ const Soldiers = {
     let speed = SOLDIER.walk;
     if (s.mode === 'follow' && goal && pos.distanceTo(goal) > 8) speed = SOLDIER.run; // сильно отстал — бегом
     if (s.burstLeft > 0) speed *= 0.6;                                               // стреляя, идёт медленнее
-    // не толпиться: расходятся друг от друга и от хозяина
+    const attack = s.mode === 'clear' || s.mode === 'bed';
+    if (attack && dir) { // боевая группа: дистанция в колонне и не отрываться от своих
+      const team = this.squad(s);
+      const ahead = team.some((o) => {
+        const p = o.view.root.position, ox = p.x - pos.x, oz = p.z - pos.z, od = Math.hypot(ox, oz);
+        return od < SQUAD.gap && od > 0.001 && Math.abs(p.y - pos.y) < 1.5 && (ox * dir.x + oz * dir.z) / od > 0.6;
+      });
+      if (ahead) speed *= SQUAD.gapSlow;
+      else if (team.length && this.goalDist(s) < Math.min(...team.map((o) => this.goalDist(o))) - SQUAD.lead) speed *= SQUAD.leadSlow;
+    }
+    // не толпиться: расходятся друг от друга и от хозяина (в атаке — шире)
+    const sep = attack ? SQUAD.sep : 0.8;
     let sx = 0, sz = 0;
     for (const o of this.list) {
       if (o === s || !o.alive) continue;
       const ox = pos.x - o.view.root.position.x, oz = pos.z - o.view.root.position.z, od = Math.hypot(ox, oz);
-      if (od < 0.8 && od > 0.001 && Math.abs(pos.y - o.view.root.position.y) < 1.5) { sx += ox / od * (0.8 - od); sz += oz / od * (0.8 - od); }
+      if (od < sep && od > 0.001 && Math.abs(pos.y - o.view.root.position.y) < 1.5) { sx += ox / od * (sep - od); sz += oz / od * (sep - od); }
     }
     if (Game.alive) {
       const ox = pos.x - P.pos.x, oz = pos.z - P.pos.z, od = Math.hypot(ox, oz);
