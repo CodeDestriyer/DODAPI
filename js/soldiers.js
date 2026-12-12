@@ -568,8 +568,10 @@ const Soldiers = {
     if (!s || !s.alive) return;
     s.view.flash();
     const from = s.view.muzzlePos();
-    Mobs.tracer(from, new THREE.Vector3(e[0], e[1], e[2]));
+    const end = new THREE.Vector3(e[0], e[1], e[2]);
+    Mobs.tracer(from, end);
     Sound.play('ak', { x: from.x - 0.5, y: from.y - 0.5, z: from.z - 0.5 });
+    Sound.bullet(from, end); // пролетела у головы — свист
   },
 
   // ============================================================

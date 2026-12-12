@@ -489,7 +489,7 @@ const Game = {
       if (wall) { // пыль от блока
         const type = App.world.get(wall.x, wall.y, wall.z);
         this.spawnDebris(wall.x, wall.y, wall.z, type, 3, wall);
-        Sound.block('dig', type, wall);
+        Sound.impact(type, wall); // стук по материалу, от камня и металла — иногда рикошет
       }
       if (this.ammo[id] === 0) this.reload();
       return;
@@ -1312,9 +1312,11 @@ const Game = {
       case 'gun': // соперник выстрелил: трассер из его ствола и звук (w — какой ствол, у старых версий нет — пистолет)
         if (this.remote) {
           const from = this.remote.muzzlePos();
-          Mobs.tracer(from, new THREE.Vector3(m.e[0], m.e[1], m.e[2]));
+          const end = new THREE.Vector3(m.e[0], m.e[1], m.e[2]);
+          Mobs.tracer(from, end);
           this.remote.fire();
           Sound.play((GUNS[m.w] || GUN).sound, { x: from.x - 0.5, y: from.y - 0.5, z: from.z - 0.5 });
+          Sound.bullet(from, end); // пролетела у головы — свист
         }
         break;
       case 'swing':

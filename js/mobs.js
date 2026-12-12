@@ -349,8 +349,10 @@ const Mobs = {
     if (!m || !m.view.alive) return;
     m.view.flash();
     const from = m.view.muzzlePos();
-    this.tracer(from, new THREE.Vector3(e[0], e[1], e[2]));
+    const end = new THREE.Vector3(e[0], e[1], e[2]);
+    this.tracer(from, end);
     Sound.play(m.ak ? 'ak' : 'shot', { x: from.x - 0.5, y: from.y - 0.5, z: from.z - 0.5 });
+    Sound.bullet(from, end); // пролетела у головы — свист
   },
 
   // След пули от from до to (гаснет за 0.08 с). Им пользуются и боевики, и пистолет игроков

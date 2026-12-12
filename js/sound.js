@@ -3,11 +3,34 @@
 // Никаких чужих звуковых файлов: каждый звук собирается из «шума»
 // (как шорох) и «тона» (как писк), пропущенных через фильтры.
 // Ткань — глухо, дерево — стук, камень — звонко и сухо.
+//
+// v0.58 — звук «в пространстве» и живые выстрелы:
+//  • Sound.bus: слева/справа (по взгляду), вдали тише и ГЛУШЕ, дальнее — с эхом;
+//  • эхо двух видов: «поле» (реверберация) и отражение от стен (для выстрелов и взрывов);
+//  • компрессор на выходе — очереди и взрывы не хрипят;
+//  • выстрел из слоёв: щелчок + хлопок + удар + хвост; свой ствол ещё лязгает затвором и роняет гильзу;
+//  • каждый выстрел чуть другой (высота, громкость) — очередь не звучит одним сэмплом;
+//  • пуля пролетела у головы — свист (Sound.bullet), пуля в камень/металл — иногда рикошет (Sound.impact);
+//  • взрыв рядом — звук глохнет и звенит в ушах.
+// Ручки громкости — SOUND_* в config.js.
 // ============================================================
+
+// Слои выстрела для каждого ствола. Числа подобраны на слух:
+// crack — резкий щелчок (высокие частоты), body — хлопок (частота «съезжает» вниз),
+// thump — низкий удар в грудь (только вблизи), tail — хвост, как выстрел гуляет по полю.
+const GUN_SOUNDS = {
+  pistol: { crack: [3600, 0.022, 1.0], body: [1500, 520, 0.12, 1.2], thump: [190, 50, 0.09, 0.8], tail: [950, 0.45, 0.32], bolt: 0.05, casing: 1 },
+  ak:     { crack: [2900, 0.028, 1.0],  body: [950, 300, 0.14, 1.15], thump: [140, 40, 0.13, 0.9], tail: [750, 0.7, 0.42], bolt: 0.03, casing: 0.6 },
+  shot:   { crack: [3200, 0.03, 0.8],   body: [1200, 420, 0.15, 0.95], thump: [120, 45, 0.14, 0.6], tail: [850, 0.6, 0.38] }, // боевик
+};
 
 const Sound = {
   ctx: null,
-  master: null,
+  master: null,   // общая громкость (её же приглушает голос торговца)
+  muffle: null,   // фильтр «оглушило»: после взрыва рядом срезает верха
+  verb: null,     // вход реверберации («поле»)
+  slap: null,     // вход отражения от стен (выстрелы, взрывы)
+  out: null,      // куда сейчас подключать звук (ставит bus)
   muted: false,
   noiseBuf: null,
 
@@ -16,15 +39,59 @@ const Sound = {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return true; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
-    this.ctx = new AC();
-    this.master = this.ctx.createGain();
-    this.master.gain.value = SOUND_VOLUME;
-    this.master.connect(this.ctx.destination);
+    const c = this.ctx = new AC();
+
+    // master → «оглушение» → мягкий ограничитель → колонки.
+    // Ограничитель: тихое и среднее пропускает как есть, а громкое (очередь + взрыв разом)
+    // плавно «скругляет» вместо хрипа. Встроенный компрессор браузера не берём — он глушит всё подряд.
+    const comp = c.createWaveShaper();
+    const curve = new Float32Array(2049);
+    for (let i = 0; i < curve.length; i++) {
+      const x = (i / 1024 - 1) * 2, a = Math.abs(x); // вход от −2 до 2
+      curve[i] = Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
+    }
+    comp.curve = curve; comp.oversample = '2x';
+    const pre = c.createGain(); pre.gain.value = 0.5; // ограничитель читает вход от −1 до 1, а кривая рассчитана до ±2 — уменьшаем вдвое
+    pre.connect(comp); comp.connect(c.destination);
+    this.comp = pre;
+    this.muffle = c.createBiquadFilter();
+    this.muffle.type = 'lowpass'; this.muffle.frequency.value = 20000;
+    this.muffle.connect(pre);
+    this.master = c.createGain();
+    this.master.gain.value = this.muted ? 0 : SOUND_VOLUME;
+    this.master.connect(this.muffle);
+
     // одна секунда белого шума — из неё режем все шорохи
-    const n = this.ctx.sampleRate;
-    this.noiseBuf = this.ctx.createBuffer(1, n, n);
+    const n = c.sampleRate;
+    this.noiseBuf = c.createBuffer(1, n, n);
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+
+    // реверберация: «отклик поля» — шум, затухающий за ~1.6 с (в каждом ухе свой)
+    const len = Math.floor(n * 1.6);
+    const ir = c.createBuffer(2, len, n);
+    for (let ch = 0; ch < 2; ch++) {
+      const a = ir.getChannelData(ch);
+      for (let i = 0; i < len; i++) a[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 4);
+    }
+    const conv = c.createConvolver();
+    conv.buffer = ir;
+    const verbOut = c.createGain();
+    verbOut.gain.value = SOUND_REVERB;
+    this.verb = c.createGain();
+    this.verb.connect(conv); conv.connect(verbOut); verbOut.connect(this.master);
+
+    // отражение от стен: два глухих повтора (0.13 и 0.29 с) с затуханием
+    this.slap = c.createGain();
+    const slapLp = c.createBiquadFilter();
+    slapLp.type = 'lowpass'; slapLp.frequency.value = 2200;
+    const slapOut = c.createGain(); slapOut.gain.value = SOUND_ECHO;
+    for (const [t, v] of [[0.13, 1], [0.29, 0.55]]) {
+      const dl = c.createDelay(1); dl.delayTime.value = t;
+      const g = c.createGain(); g.gain.value = v;
+      this.slap.connect(dl); dl.connect(g); g.connect(slapLp);
+    }
+    slapLp.connect(slapOut); slapOut.connect(this.master); slapOut.connect(this.verb);
     return true;
   },
 
@@ -35,159 +102,283 @@ const Sound = {
     return this.muted;
   },
 
-  // Шорох: шум через фильтр. type — lowpass/bandpass/highpass, freq — «высота»
-  noise(dur, type, freq, q, vol, delay = 0) {
+  // ---------- «Откуда» звук ----------
+  // Насколько громко (0..1) и далеко. pos — левый-нижний угол клетки {x,y,z} (как раньше), ничего = у нас в голове.
+  far(pos, range = 28) {
+    if (!pos || !App.player) return 1;
+    const p = App.player.pos;
+    const d = Math.hypot(pos.x + 0.5 - p.x, pos.y + 0.5 - (p.y + 1.5), pos.z + 0.5 - p.z);
+    return Math.max(0, 1 - d / range);
+  },
+
+  // Готовит вход для одного звука и кладёт его в this.out:
+  // громкость по расстоянию, вдали глуше, поворот влево/вправо, часть — в эхо.
+  // echo — сколько слать в отражение от стен (выстрелы, взрывы). Возвращает k (0..1) или 0 — не слышно.
+  bus(pos, range = 28, echo = 0) {
+    const c = this.ctx;
+    let k = 1, pan = 0, near = 1;
+    if (pos && App.player) {
+      const p = App.player.pos;
+      const dx = pos.x + 0.5 - p.x, dy = pos.y + 0.5 - (p.y + 1.5), dz = pos.z + 0.5 - p.z;
+      const dist = Math.hypot(dx, dy, dz);
+      near = Math.max(0, 1 - dist / range);
+      if (near <= 0) return 0;
+      k = Math.pow(near, 1.2); // затихает чуть быстрее, чем по прямой, — как в жизни
+      const h = Math.hypot(dx, dz);
+      if (h > 0.3) { // вектор «вправо» от взгляда: (cos yaw, −sin yaw)
+        const yaw = App.player.yaw;
+        pan = ((dx * Math.cos(yaw) - dz * Math.sin(yaw)) / h) * Math.min(1, h / 3) * 0.8;
+      }
+    }
+    const g = c.createGain();
+    g.gain.value = k;
+    const lp = c.createBiquadFilter(); // вдали верха пропадают — звук глуше
+    lp.type = 'lowpass';
+    lp.frequency.value = 700 + 19000 * near * near;
+    g.connect(lp);
+    let o = lp;
+    if (pan && c.createStereoPanner) { const pn = c.createStereoPanner(); pn.pan.value = pan; lp.connect(pn); o = pn; }
+    o.connect(this.master);
+    const rv = c.createGain(); // чем дальше — тем больше «поля» относительно самого звука
+    rv.gain.value = 0.35 + 1.4 * (1 - near);
+    o.connect(rv); rv.connect(this.verb);
+    if (echo) { const s = c.createGain(); s.gain.value = echo * (0.5 + (1 - near)); o.connect(s); s.connect(this.slap); }
+    this.out = g;
+    return k;
+  },
+
+  // Случайный множитель: звук каждый раз чуть другой
+  vary(spread = 0.06) { return 1 + (Math.random() * 2 - 1) * spread; },
+
+  // Шорох: шум через фильтр. type — lowpass/bandpass/highpass, freq — «высота»,
+  // to — к какой частоте фильтр «съезжает» (0 — стоит), attack — плавное начало (с)
+  noise(dur, type, freq, q, vol, delay = 0, to = 0, attack = 0) {
     const c = this.ctx, t = c.currentTime + delay;
     const src = c.createBufferSource();
     src.buffer = this.noiseBuf;
     src.playbackRate.value = 0.8 + Math.random() * 0.4; // каждый раз чуть по-разному
     const f = c.createBiquadFilter();
-    f.type = type; f.frequency.value = freq; f.Q.value = q;
+    f.type = type; f.Q.value = q;
+    f.frequency.setValueAtTime(freq, t);
+    if (to) f.frequency.exponentialRampToValueAtTime(to, t + attack + dur);
     const g = c.createGain();
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    src.connect(f); f.connect(g); g.connect(this.master);
-    src.start(t, Math.random() * 0.5, dur + 0.05);
+    if (attack) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); }
+    else g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + attack + dur);
+    src.connect(f); f.connect(g); g.connect(this.out || this.master);
+    src.start(t, Math.random() * 0.4, attack + dur + 0.05);
   },
 
   // Тон: волна заданной частоты, может «съезжать» к to
-  tone(freq, dur, vol, wave = 'sine', to = 0, delay = 0) {
+  tone(freq, dur, vol, wave = 'sine', to = 0, delay = 0, attack = 0) {
     const c = this.ctx, t = c.currentTime + delay;
     const o = c.createOscillator();
     o.type = wave;
     o.frequency.setValueAtTime(freq, t);
-    if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + attack + dur);
     const g = c.createGain();
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.connect(g); g.connect(this.master);
-    o.start(t); o.stop(t + dur + 0.05);
+    if (attack) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); }
+    else g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + attack + dur);
+    o.connect(g); g.connect(this.out || this.master);
+    o.start(t); o.stop(t + attack + dur + 0.05);
   },
 
-  // Из чего блок: ткань / дерево / камень
+  // Звон металла: несколько «нестройных» тонов (гильза, рикошет, попадание в каску)
+  ring(base, dur, vol, delay = 0) {
+    for (const [m, v] of [[1, 1], [1.47, 0.6], [2.09, 0.4], [2.76, 0.25]])
+      this.tone(base * m, dur * (1.1 - m * 0.2), vol * v, 'sine', 0, delay);
+  },
+
+  // Из чего блок: ткань / дерево / камень / металл
   material(type) {
     if (type === B.WOOL_R || type === B.WOOL_B || type === B.LEAVES || type === B.SANDBAG || bedTeam(type) >= 0) return 'cloth';
     if (type === B.PLANKS || type === B.CRATE || type === B.LOG || type === B.CHEST) return 'wood';
+    if (type === B.METAL || type === B.TRIM_R || type === B.TRIM_B || type === B.BARREL) return 'metal';
     return 'stone';
-  },
-
-  // Тише, если далеко от нас (pos — {x,y,z} или ничего = рядом)
-  far(pos, range = 28) {
-    if (!pos || !App.player) return 1;
-    const p = App.player.pos;
-    const d = Math.hypot(pos.x + 0.5 - p.x, pos.y + 0.5 - p.y, pos.z + 0.5 - p.z);
-    return Math.max(0, 1 - d / range);
   },
 
   // Звук блока: what — dig (стук при ломании), break (сломали), place (поставили)
   block(what, type, pos) {
-    if (!this.ensure()) return;
-    const k = this.far(pos);
-    if (k <= 0) return;
-    const m = this.material(type);
-    const loud = (what === 'dig' ? 0.35 : what === 'break' ? 0.9 : 0.7) * k;
+    if (!this.ensure() || !this.bus(pos)) return;
+    const m = this.material(type), v = this.vary();
+    const loud = what === 'dig' ? 0.35 : what === 'break' ? 0.9 : 0.7;
     const len = what === 'dig' ? 0.07 : what === 'break' ? 0.22 : 0.12;
-    if (m === 'cloth') this.noise(len * 1.2, 'lowpass', 700, 0.7, loud * 0.9);
-    else if (m === 'wood') {
-      this.noise(len, 'bandpass', 900, 1.5, loud);
-      this.tone(what === 'break' ? 160 : 210, len * 0.9, loud * 0.5, 'triangle', 120);
-      if (what === 'break') this.noise(0.12, 'bandpass', 600, 2, loud * 0.6, 0.06);
+    if (m === 'cloth') {
+      this.noise(len * 1.2, 'lowpass', 700 * v, 0.7, loud * 0.9);
+      if (what === 'break') this.noise(0.14, 'lowpass', 500, 0.7, loud * 0.4, 0.07);
+    } else if (m === 'wood') {
+      this.noise(len, 'bandpass', 900 * v, 1.5, loud);
+      this.tone((what === 'break' ? 160 : 210) * v, len * 0.9, loud * 0.5, 'triangle', 120);
+      if (what === 'break') { // треск щепок
+        this.noise(0.12, 'bandpass', 600, 2, loud * 0.6, 0.06);
+        this.noise(0.04, 'highpass', 2500, 1, loud * 0.35, 0.11);
+      }
     } else {
-      this.noise(len, 'highpass', 1800, 0.8, loud * 0.8);
-      this.noise(len * 0.8, 'bandpass', 3200, 3, loud * 0.5);
-      if (what === 'break') this.noise(0.15, 'highpass', 1200, 0.7, loud * 0.5, 0.05);
+      this.noise(len, 'highpass', 1800 * v, 0.8, loud * 0.8);
+      this.noise(len * 0.8, 'bandpass', 3200 * v, 3, loud * 0.5);
+      if (m === 'metal') this.ring(850 * v, 0.22, loud * 0.1);
+      if (what === 'break') for (let i = 0; i < 3; i++) // осыпаются камешки
+        this.noise(0.04, 'bandpass', 1800 + Math.random() * 2200, 2, loud * 0.3, 0.06 + i * 0.05 + Math.random() * 0.03);
+    }
+    this.out = null;
+  },
+
+  // Пуля попала в блок: стук по материалу и иногда рикошет (камень, металл)
+  impact(type, pos) {
+    this.block('dig', type, pos);
+    const m = this.material(type);
+    if ((m === 'stone' || m === 'metal') && Math.random() < (m === 'metal' ? 0.6 : 0.3) && this.bus(pos, 40, 0.3)) {
+      const f = 2400 + Math.random() * 1600;
+      this.tone(f, 0.2, 0.13, 'sine', f * 0.45, 0.01);           // «пиу» — уходит вниз
+      this.noise(0.05, 'highpass', 4000, 1, 0.2, 0.01);
+      if (m === 'metal') this.ring(1100 * this.vary(), 0.25, 0.08);
+      this.out = null;
+    }
+  },
+
+  // Пуля пролетела мимо нас (from → to): свист и сухой щелчок, если близко к голове
+  bullet(from, to) {
+    if (!this.ctx || !App.player) return;
+    const P = App.player, e = { x: P.pos.x, y: P.pos.y + 1.5, z: P.pos.z };
+    const ax = to.x - from.x, ay = to.y - from.y, az = to.z - from.z;
+    const L2 = ax * ax + ay * ay + az * az;
+    if (L2 < 1) return;
+    const t = Math.max(0, Math.min(1, ((e.x - from.x) * ax + (e.y - from.y) * ay + (e.z - from.z) * az) / L2));
+    const cx = from.x + ax * t, cy = from.y + ay * t, cz = from.z + az * t;
+    const d = Math.hypot(cx - e.x, cy - e.y, cz - e.z);
+    if (d > SOUND_WHIZ_DIST || Math.hypot(from.x - e.x, from.z - e.z) < 4) return; // далеко или стреляем рядом
+    const k = 1 - d / SOUND_WHIZ_DIST;
+    if (!this.bus({ x: cx - 0.5, y: cy - 0.5, z: cz - 0.5 }, 8)) return;
+    const v = this.vary(0.15);
+    this.noise(0.012, 'highpass', 4500, 1, 1.0 * k);                        // щелчок рассекаемого воздуха
+    this.noise(0.14, 'bandpass', 4800 * v, 1.8, 1.4 * k, 0, 1200 * v, 0.015); // «фьюу» с понижением
+    this.out = null;
+  },
+
+  // Выстрел из слоёв. own — наш ствол (у уха: затвор и гильза), иначе — чужой (только сам выстрел).
+  gun(name, own) {
+    const S = GUN_SOUNDS[name], v = this.vary(0.06), l = this.vary(0.1);
+    this.noise(S.crack[1], 'highpass', S.crack[0] * v, 0.7, S.crack[2] * l);
+    this.noise(S.body[2], 'bandpass', S.body[0] * v, 0.9, S.body[3] * l, 0, S.body[1] * v);
+    this.tone(S.thump[0] * v, S.thump[2], S.thump[3] * l * (own ? 1 : 0.6), 'sine', S.thump[1]);
+    this.noise(S.tail[1], 'lowpass', S.tail[0] * v, 0.7, S.tail[2] * l, 0.01, S.tail[0] * 0.35, 0.015);
+    if (!own) return;
+    if (S.bolt) { // лязг затвора
+      this.noise(0.018, 'bandpass', 2600 * v, 3, 0.28, S.bolt);
+      this.tone(1900 * v, 0.025, 0.05, 'square', 1300, S.bolt + 0.01);
+    }
+    if (S.casing && Math.random() < S.casing) { // гильза звенит, падая под ноги (2–3 подскока)
+      const t = 0.32 + Math.random() * 0.15, f = 3600 * this.vary(0.12);
+      this.ring(f, 0.07, 0.05, t);
+      this.ring(f * 1.03, 0.05, 0.025, t + 0.09);
+      if (Math.random() < 0.5) this.ring(f * 0.98, 0.04, 0.012, t + 0.15);
     }
   },
 
   // Прочие звуки
   play(name, pos) {
     if (!this.ensure()) return;
-    const k = this.far(pos, name === 'boom' ? 110 : name === 'shot' || name === 'pistol' || name === 'ak' || name === 'rocket' ? 70 : 28); // выстрелы и взрывы слышно издалека
-    if (k <= 0) return;
+    const gun = name === 'shot' || name === 'pistol' || name === 'ak';
+    const range = name === 'boom' ? 110 : gun || name === 'rocket' ? 70 : 28; // выстрелы и взрывы слышно издалека
+    const k = this.bus(pos, range, name === 'boom' ? 1 : gun || name === 'rocket' ? 0.7 : 0);
+    if (!k) return;
     switch (name) {
-      case 'pistol': // пистолет игрока: резкий хлопок + щелчок затвора
-        this.noise(0.04, 'highpass', 3500, 0.7, 0.8 * k);
-        this.noise(0.16, 'bandpass', 1100, 0.9, 1.0 * k);
-        this.tone(160, 0.1, 0.6 * k, 'square', 60);
-        this.noise(0.02, 'highpass', 5000, 2, 0.25 * k, 0.07);
+      case 'pistol': // пистолет: резкий хлопок + щелчок затвора + гильза
+      case 'ak':     // автомат: громче и ниже пистолета — тяжёлый хлопок, «бум»
+      case 'shot':   // выстрел боевика
+        this.gun(name, !pos);
         break;
-      case 'ak': // автомат: громче и ниже пистолета — тяжёлый хлопок, «бум» и звон металла
-        this.noise(0.035, 'highpass', 2800, 0.7, 0.9 * k);
-        this.noise(0.13, 'bandpass', 650, 0.8, 1.1 * k);
-        this.noise(0.22, 'lowpass', 900, 0.7, 0.7 * k);
-        this.tone(120, 0.12, 0.7 * k, 'square', 45);
-        this.tone(2600, 0.03, 0.06 * k, 'square', 1800, 0.03);
+      case 'rocket': // выстрел РПГ: глухой хлопок пуска и нарастающее шипение двигателя
+        this.noise(0.08, 'lowpass', 500, 0.7, 1.0);
+        this.tone(90, 0.18, 0.7, 'sine', 40);
+        this.noise(0.9, 'bandpass', 700, 0.7, 0.5, 0.03, 2600, 0.06);
+        this.noise(0.7, 'highpass', 3000, 0.5, 0.22, 0.05, 0, 0.05);
         break;
-      case 'rocket': // выстрел РПГ: глухой хлопок пуска и долгое шипение двигателя
-        this.noise(0.08, 'lowpass', 500, 0.7, 1.0 * k);
-        this.tone(90, 0.18, 0.6 * k, 'sine', 40);
-        this.noise(0.9, 'bandpass', 1800, 0.6, 0.45 * k, 0.03);
-        this.noise(0.6, 'highpass', 3000, 0.5, 0.2 * k, 0.05);
+      case 'boom': { // взрыв: удар, низкий гул, осыпающиеся обломки
+        const v = this.vary(0.08);
+        this.noise(0.05, 'highpass', 1500, 0.5, 1.0);
+        this.noise(1.2, 'lowpass', 320 * v, 0.8, 1.4, 0, 120);
+        this.noise(0.5, 'bandpass', 700 * v, 0.7, 0.8, 0.02);
+        this.tone(70 * v, 0.9, 1.0, 'sine', 25);
+        this.tone(45 * v, 1.1, 0.6, 'triangle', 22, 0.05);
+        for (let i = 0; i < 6; i++) // обломки падают вразнобой
+          this.noise(0.04, 'bandpass', 1500 + Math.random() * 2500, 1.5, 0.15 + Math.random() * 0.15, 0.25 + Math.random() * 0.8);
+        if (k > 0.75) this.deafen((k - 0.75) * 4); // совсем рядом — оглушило
         break;
-      case 'boom': // взрыв: удар, низкий гул и осыпающиеся обломки
-        this.noise(0.06, 'highpass', 1500, 0.5, 1.0 * k);
-        this.noise(0.9, 'lowpass', 300, 0.8, 1.4 * k);
-        this.noise(0.5, 'bandpass', 700, 0.7, 0.8 * k, 0.02);
-        this.tone(70, 0.7, 0.9 * k, 'sine', 28);
-        this.tone(45, 0.9, 0.6 * k, 'triangle', 25, 0.05);
-        this.noise(0.4, 'highpass', 2500, 0.7, 0.25 * k, 0.25); // камешки сыплются
-        break;
+      }
       case 'empty':  // пустой магазин — сухой щелчок
-        this.noise(0.02, 'highpass', 4000, 2, 0.5 * k);
+        this.noise(0.02, 'highpass', 4000, 2, 0.5);
+        this.tone(2400, 0.015, 0.06, 'square');
         break;
       case 'reload':  // магазин вынули
-        this.noise(0.03, 'bandpass', 2500, 3, 0.5 * k);
-        this.tone(700, 0.04, 0.15 * k, 'square', 400, 0.05);
+        this.noise(0.03, 'bandpass', 2500, 3, 0.5);
+        this.tone(700, 0.04, 0.15, 'square', 400, 0.05);
+        this.noise(0.06, 'lowpass', 900, 1, 0.2, 0.08); // магазин в подсумок
         break;
       case 'reload2': // магазин вставили и передёрнули затвор
-        this.noise(0.03, 'bandpass', 2000, 3, 0.6 * k);
-        this.noise(0.04, 'highpass', 3000, 2, 0.6 * k, 0.12);
-        this.tone(900, 0.03, 0.15 * k, 'square', 500, 0.14);
+        this.noise(0.03, 'bandpass', 2000, 3, 0.6);
+        this.noise(0.04, 'highpass', 3000, 2, 0.6, 0.12);
+        this.tone(900, 0.03, 0.15, 'square', 500, 0.14);
+        this.ring(1500, 0.08, 0.04, 0.14);
         break;
-      case 'hitmark':  // попал в тело
-        this.tone(1500, 0.05, 0.25 * k, 'square');
+      case 'hitmark':  // попал в тело: короткий «тук» и писк
+        this.noise(0.05, 'lowpass', 700, 1, 0.35);
+        this.tone(1500, 0.05, 0.22, 'square');
         break;
-      case 'headshot': // попал в голову — звонче
-        this.tone(2200, 0.06, 0.3 * k, 'square');
-        this.tone(3000, 0.08, 0.2 * k, 'square', 0, 0.04);
-        break;
-      case 'shot':  // выстрел боевика: хлопок + низкий «бум»
-        this.noise(0.05, 'highpass', 2500, 0.7, 0.7 * k);
-        this.noise(0.22, 'lowpass', 1400, 0.8, 0.9 * k);
-        this.tone(110, 0.16, 0.5 * k, 'sine', 45);
+      case 'headshot': // попал в голову — звонко, как по каске
+        this.noise(0.04, 'lowpass', 900, 1, 0.3);
+        this.tone(2200, 0.06, 0.28, 'square');
+        this.tone(3000, 0.08, 0.18, 'square', 0, 0.04);
+        this.ring(1700, 0.25, 0.06, 0.01);
         break;
       case 'hit':   // удар по игроку
-        this.noise(0.1, 'lowpass', 900, 1, 0.9 * k);
-        this.tone(140, 0.12, 0.6 * k, 'sine', 60);
+        this.noise(0.1, 'lowpass', 900 * this.vary(), 1, 0.9);
+        this.tone(140 * this.vary(), 0.12, 0.6, 'sine', 60);
         break;
       case 'hurt':  // попали по нам
-        this.noise(0.12, 'lowpass', 1200, 1, 1 * k);
-        this.tone(220, 0.18, 0.5 * k, 'square', 110);
+        this.noise(0.12, 'lowpass', 1200, 1, 1);
+        this.tone(220 * this.vary(), 0.18, 0.5, 'square', 110);
         break;
-      case 'swing': // взмах мимо
-        this.noise(0.09, 'bandpass', 2400, 0.8, 0.15 * k);
+      case 'swing': // взмах мимо: «вжух»
+        this.noise(0.11, 'bandpass', 600 * this.vary(0.15), 1.2, 0.22, 0, 2400, 0.03);
         break;
       case 'coin':  // монетки
-        this.tone(1320, 0.08, 0.25 * k, 'square');
-        this.tone(1980, 0.12, 0.2 * k, 'square', 0, 0.06);
+        this.tone(1320, 0.08, 0.25, 'square');
+        this.tone(1980, 0.12, 0.2, 'square', 0, 0.06);
         break;
       case 'click': // переложил предмет в инвентаре
-        this.noise(0.025, 'bandpass', 3000, 2, 0.25 * k);
+        this.noise(0.025, 'bandpass', 3000, 2, 0.25);
         break;
       case 'chest': // открыл армейский сундук: металлические защёлки и крышка
-        this.noise(0.03, 'highpass', 3500, 2, 0.5 * k);
-        this.noise(0.03, 'highpass', 3500, 2, 0.5 * k, 0.07);
-        this.noise(0.18, 'lowpass', 600, 1, 0.5 * k, 0.12);
-        this.tone(180, 0.15, 0.25 * k, 'square', 120, 0.12);
+        this.noise(0.03, 'highpass', 3500, 2, 0.5);
+        this.noise(0.03, 'highpass', 3500, 2, 0.5, 0.07);
+        this.noise(0.18, 'lowpass', 600, 1, 0.5, 0.12);
+        this.tone(180, 0.15, 0.25, 'square', 120, 0.12);
         break;
       case 'deny':  // не хватает / нельзя
-        this.tone(180, 0.15, 0.3 * k, 'square', 140);
+        this.tone(180, 0.15, 0.3, 'square', 140);
         break;
       case 'bed':   // кровать сломана
-        this.tone(660, 0.25, 0.4 * k, 'square', 330);
-        this.tone(440, 0.35, 0.4 * k, 'square', 220, 0.2);
+        this.tone(660, 0.25, 0.4, 'square', 330);
+        this.tone(440, 0.35, 0.4, 'square', 220, 0.2);
         break;
     }
+    this.out = null;
+  },
+
+  // Оглушило взрывом: на s (0..1) звук глохнет и звенит в ушах, потом проходит
+  deafen(s) {
+    s = Math.min(1, s) * SOUND_DEAFEN;
+    if (s <= 0) return;
+    const c = this.ctx, t = c.currentTime, f = this.muffle.frequency;
+    f.cancelScheduledValues(t);
+    f.setValueAtTime(20000, t + 0.12); // сам удар слышен целиком, уши закладывает после
+    f.exponentialRampToValueAtTime(Math.max(350, 4000 * (1 - s)), t + 0.25);
+    f.setTargetAtTime(20000, t + 0.6 + s, 0.5);
+    this.out = this.comp; // «пиии» в ушах — мимо фильтра (он сейчас срезает верха)
+    this.tone(3700, 1.2 + s * 1.5, 0.05 * s * (this.muted ? 0 : SOUND_VOLUME), 'sine', 3500, 0.2, 0.1);
+    this.out = null;
   },
 };
 
