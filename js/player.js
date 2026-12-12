@@ -326,12 +326,11 @@ const ItemMeshes = {
   },
 };
 
-// Кувалда (v0.52): длинная деревянная рукоять вверх (+y) из правого кулака (начало координат),
-// сверху — тяжёлый стальной боёк поперёк. userData.leftGrip — где рукоять держит левая рука.
+// Кувалда (v0.55): деревянная рукоять вверх (+y) из правого кулака (начало координат), сверху — тяжёлый стальной боёк поперёк.
 ItemMeshes.buildSledge = function (g, basic) {
   const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); g.add(m); return m; };
   const WOOD = 0xa0703c, WOOD_D = 0x76502a, STEEL = 0x50555c, STEEL_L = 0x7a8088, STEEL_D = 0x2c2f33;
-  const L = SLEDGE_HOLD.len; // длина рукояти (v0.53: вдвое длиннее — 1.4)
+  const L = SLEDGE_HOLD.len; // длина рукояти
   box(0.05, L, 0.05, WOOD, 0, L / 2 - 0.15, 0);        // рукоять: от -0.15 (под кулаком) вверх
   box(0.054, 0.012, 0.054, WOOD_D, 0, 0.0, 0);         // обмотка снизу (тёмные полоски)
   box(0.054, 0.012, 0.054, WOOD_D, 0, -0.06, 0);
@@ -342,8 +341,6 @@ ItemMeshes.buildSledge = function (g, basic) {
   box(0.12, 0.13, 0.03, STEEL_D, 0, top + 0.02, 0.155); // торцы бойка (потемнее)
   box(0.12, 0.13, 0.03, STEEL_D, 0, top + 0.02, -0.155);
   box(0.07, 0.05, 0.07, STEEL_D, 0, top - 0.055, 0);   // клин, где рукоять входит в боёк
-  const grip = new THREE.Object3D(); grip.position.set(0, SLEDGE_HOLD.grip, 0); g.add(grip);
-  g.userData.leftGrip = grip;
 };
 
 ItemMeshes.buildRPG = function (g, basic) {
@@ -406,9 +403,15 @@ const GUN_HOLD = {
   rpg: { hip: [0.28, 0.04, -0.38], ads: [0.12, -0.279, -0.36], tilt: 0, left: [-0.02, -0.04, -0.5], leftTo: [-0.5, -0.55, -0.15], keepFist: true },
 };
 
-// Как держать кувалду от первого лица: rot — наклон (рукоять из правого кулака вверх-влево),
-// leftTo — куда уходит левый локоть (от кулака на рукояти).
-const SLEDGE_HOLD = { len: 1.4, grip: 0.5, rot: [-0.9, 0.2, 0.9], leftTo: [-0.9, -0.2, 0.3] }; // len — длина рукояти, grip — где левый кулак, leftTo — в осях самой кувалды
+// Кувалда от первого лица (v0.55): лежит на правом плече, по ЛКМ — замах назад и удар сверху вниз через центр экрана.
+// Позы: pos/rot — где и как повёрнута рука (root), item — как кувалда повёрнута в кулаке (машет «кистью»,
+// чтобы рукав не залезал в кадр). Между позами — плавный переход. len — длина рукояти.
+const SLEDGE_HOLD = {
+  len: 0.95,
+  rest: { pos: [0.38, -0.45, -0.7], rot: [0.05, 0.3, -0.5], item: [0, 0, 0] },      // на плече: боёк справа вверху
+  up:   { pos: [0.42, -0.38, -0.62], rot: [0.05, 0.3, -0.5], item: [0.75, 0, 0] },  // замах: боёк уходит за плечо
+  hit:  { pos: [0.16, -0.3, -0.6], rot: [0.05, 0.15, -0.1], item: [-1.35, 0, 0.35] }, // удар: боёк внизу перед тобой
+};
 
 // Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, 'h' кувалда, '' пусто
 function itemCode(what) {
@@ -461,6 +464,25 @@ class HeldItem {
     this.bob = 0;
   }
 
+  // Кувалда: поза по времени удара this.strike (null — лежит на плече). Game.sledgeUpdate пишет strike каждый кадр.
+  poseSledge(bobX, bobY) {
+    const H = SLEDGE_HOLD, W = SLEDGE.windup, t = this.strike;
+    const ease = (k) => k * k * (3 - 2 * k);
+    let a = H.rest, b = H.rest, k = 0;
+    if (t != null) {
+      const up = W * 0.7;                     // 70% замаха — поднимаем, остальное — резко вниз
+      if (t < up) { a = H.rest; b = H.up; k = ease(t / up); }
+      else if (t < W) { a = H.up; b = H.hit; k = ((t - up) / (W - up)) ** 2; } // разгоняется к удару
+      else if (t < W + 0.08) { a = b = H.hit; } // чуть задержались в точке удара
+      else { a = H.hit; b = H.rest; k = ease(Math.min(1, (t - W - 0.08) / (SLEDGE.recover - 0.08))); }
+    }
+    const L = (i, key) => a[key][i] + (b[key][i] - a[key][i]) * k;
+    this.root.position.set(L(0, 'pos') + bobX, L(1, 'pos') + bobY, L(2, 'pos'));
+    this.root.rotation.set(L(0, 'rot'), L(1, 'rot'), L(2, 'rot'));
+    this.arm.rotation.set(0, 0, 0);
+    if (this.current) this.current.rotation.set(L(0, 'item'), L(1, 'item'), L(2, 'item'));
+  }
+
   // Поставить руку туда же, где камера (перед рисованием и перед расчётом дула)
   sync() {
     this.camera.updateMatrixWorld();
@@ -478,18 +500,15 @@ class HeldItem {
     this.current = ItemMeshes.build(what);
     if (what && what.kind === 'sword') this.current.rotation.set(-0.6, 0, 0.15);
     if (what && what.kind === 'block') this.current.rotation.set(0, 0.6, 0);
-    if (what && what.kind === 'sledge') this.current.rotation.set(SLEDGE_HOLD.rot[0], SLEDGE_HOLD.rot[1], SLEDGE_HOLD.rot[2]);
+    this.sledge = !!(what && what.kind === 'sledge');
     this.gun = what && what.kind === 'gun';
     this.hold = this.gun ? GUN_HOLD[what.gun] || GUN_HOLD.gun : null;
     // у автомата левая рука держит цевьё. Делаем её как правую (та же толщина, кулак + рукав),
     // а не тонкой палкой: кулак обхватывает цевьё снизу, рука уходит вниз-влево-назад за край экрана.
-    // У кувалды (v0.52) левый кулак — на рукояти (userData.leftGrip), локоть — SLEDGE_HOLD.leftTo.
     this.leftArm = null;
-    const lg = this.current.userData.leftGrip;
-    if ((this.gun && this.hold && this.hold.left) || lg) {
+    if (this.gun && this.hold && this.hold.left) {
       const la = new THREE.Group();
-      const grip = lg ? lg.position.clone() : new THREE.Vector3(...this.hold.left);
-      const to = new THREE.Vector3(...(lg ? SLEDGE_HOLD.leftTo : this.hold.leftTo || [-0.42, -0.6, -0.02])); // куда уходит локоть
+      const grip = new THREE.Vector3(...this.hold.left), to = new THREE.Vector3(...(this.hold.leftTo || [-0.42, -0.6, -0.02])); // куда уходит локоть
       const arm = new THREE.Group();            // ось руки: +z — от кулака к локтю
       arm.position.copy(grip);
       arm.lookAt(to);
@@ -550,6 +569,7 @@ class HeldItem {
     this.fist.visible = !(stock && ak > 0.6) || !!(this.hold && this.hold.keepFist); // у автомата в прицеле правый кулак у самого лица — тоже прячем
     this.fist.scale.set(1 - 0.45 * gk, 1, 1 - 0.3 * gk); // с пистолетом кулак уже — обхватывает рукоять
     this.root.rotation.x += ((this.hold && this.hold.tilt) || 0) * ak; // у пистолета в прицеле чуть видно затвор сверху
+    if (this.sledge) this.poseSledge(bobX, bobY);
     const fl = this.current && this.current.userData.flash;
     if (fl) { this.flashT = (this.flashT || 0) - dt; fl.visible = this.flashT > 0; fl.rotation.z = Math.random() * 3; }
   }
