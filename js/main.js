@@ -165,7 +165,7 @@ function setupKeys() {
       return;
     }
     if (Game.ordersOpen) { // окно приказов рядовому: 1–3 — этому, 4–6 — всем
-      const o = ['follow', 'stay', 'bed'];
+      const o = ['follow', 'stay', thirdOrder()];
       if (digit >= 1 && digit <= 6) Soldiers.order(o[(digit - 1) % 3], digit > 3);
       if (e.code === 'Escape') Soldiers.closeOrders();
       return;
