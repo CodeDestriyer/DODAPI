@@ -47,6 +47,19 @@
 
 <!-- ===== Интерфейс во время игры ===== -->
 <div id="hud" hidden>
+  <!-- Камера FPV-дрона (v0.59): снег помех и надписи как на настоящем экране пилота. Лежит ПОД остальным HUD -->
+  <div id="fpv" hidden>
+    <canvas id="fpvNoise" width="160" height="90"></canvas>
+    <div class="fpvScan"></div>
+    <div class="fpvOsd tl" id="fpvBat"></div>
+    <div class="fpvOsd tr" id="fpvSig"></div>
+    <div class="fpvOsd bl" id="fpvAlt"></div>
+    <div class="fpvOsd br" id="fpvSpd"></div>
+    <div class="fpvOsd bc">ГАЗ<div id="fpvThr"><i></i></div></div>
+    <div class="fpvOsd cc" id="fpvMsg"></div>
+    <div class="fpvCross"></div>
+    <div class="fpvOsd help">W/S — газ · Пробел — полный газ · мышь — нос и поворот · A/D — крен · ЛКМ — взорвать</div>
+  </div>
   <div id="lobby"></div>
   <div id="beds"></div>
   <div id="feed"></div>
@@ -140,6 +153,7 @@
 <script src="js/avatars.js"></script>
 <script src="js/mobs.js"></script>
 <script src="js/soldiers.js"></script>
+<script src="js/drone.js"></script>
 <script src="js/net.js"></script>
 <script src="js/game.js"></script>
 <script src="js/ui.js"></script>
