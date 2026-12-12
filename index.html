@@ -20,6 +20,14 @@
       <label><input type="radio" name="mode" id="modeTest"> Тестовый режим (всё бесплатно)</label>
     </div>
 
+    <!-- Режим игры выбирает создатель комнаты; гостю он придёт сам -->
+    <div class="modes">
+      <b>Режим:</b>
+      <label><input type="radio" name="gmode" id="gmBeds" checked> Кровати</label>
+      <label><input type="radio" name="gmode" id="gmHunt"> Зачистка</label>
+    </div>
+    <div class="modeDesc" id="modeDesc"></div>
+
     <button id="create" class="big">Создать комнату</button>
     <div class="or">или</div>
     <div class="row">

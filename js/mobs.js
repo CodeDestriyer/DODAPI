@@ -253,7 +253,7 @@ const Mobs = {
         m.respawnT -= dt;
         // новый приходит на пост, только если рядом с постом никого нет (не появляться перед носом)
         const near = targets.some((t) => Math.hypot(t.pos.x - m.post.x, t.pos.y - m.post.y, t.pos.z - m.post.z) < 7);
-        if (m.respawnT <= 0 && !near) {
+        if (m.respawnT <= 0 && !near && Game.mode !== 'hunt') { // в «Зачистке» убитые не возвращаются
           Object.assign(m, { x: m.post.x, y: m.post.y, z: m.post.z, yaw: m.post.yaw, s: 0, hp: MOB.hp, alive: true, tgt: null, vy: 0, burstLeft: 0 });
           m.view.setAlive(true); m.view.snap(m.x, m.y, m.z, m.yaw);
         }

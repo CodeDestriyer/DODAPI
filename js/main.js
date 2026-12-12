@@ -69,6 +69,12 @@ function setupMenu() {
   const test = () => $('modeTest').checked;
   const mode = () => (test() ? 'local' : 'online');
   const name = () => { const n = $('name').value.trim().slice(0, 14) || 'Игрок'; localStorage.setItem('nk_name', n); return n; };
+  // Режим игры (кровати / зачистка) — решает создатель комнаты; выбор запоминаем
+  const gameMode = () => ($('gmHunt').checked ? 'hunt' : 'beds');
+  if (localStorage.getItem('nk_gmode') === 'hunt') $('gmHunt').checked = true;
+  const showModeDesc = () => { $('modeDesc').textContent = MODES[gameMode()].desc + ' (выбирает создатель комнаты)'; localStorage.setItem('nk_gmode', gameMode()); };
+  $('gmBeds').onchange = $('gmHunt').onchange = showModeDesc;
+  showModeDesc();
   let joining = null; // ник гостя, пока ждём 'start' от хоста
   const busy = (text) => { $('status').textContent = text; $('create').disabled = $('join').disabled = !!text; };
 
@@ -91,9 +97,9 @@ function setupMenu() {
     busy('Создаю комнату…');
     const n = name();
     Net.on('ready', (code) => {
-      startGame(n, Hero.team, test()); // хост играет за ту команду, которую выбрал
+      startGame(n, Hero.team, test(), gameMode()); // хост играет за ту команду, которую выбрал
       const link = location.origin + location.pathname + '?join=' + code + (test() ? '&test' : '');
-      UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
+      UI.lobby(`Код комнаты: <b>${code}</b> · ${MODES[Game.mode].name} — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
       $('copyLink').onclick = () => { navigator.clipboard.writeText(link); UI.feed('Ссылка скопирована — отправь её другу'); };
     });
     Net.host(mode());
@@ -128,7 +134,7 @@ function setupMenu() {
   Hero.init();
   Hero.setName(name());
 
-  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName, hostTeam: Game.myTeam }); Game.startMatch(); App.lock(); };
+  $('again').onclick = () => { Game.sendStart(); App.lock(); };
   $('fatalBtn').onclick = () => location.href = location.pathname;
   $('pause').onclick = () => App.lock();
   $('shopClose').onclick = () => UI.closeShop();
@@ -136,14 +142,14 @@ function setupMenu() {
   document.querySelectorAll('#orders [data-o]').forEach((b) => (b.onclick = () => Soldiers.order(b.dataset.o, !!b.dataset.all)));
 }
 
-function startGame(name, team, free) {
+function startGame(name, team, free, mode) {
   $('menu').hidden = true;
   $('hud').hidden = false;
   App.started = true;
   Hero.stop();
   UI.init();
   Game.free = !!free; // тестовый режим — всё бесплатно
-  Game.init(name, team);
+  Game.init(name, team, mode); // гостю режим придёт от хоста в 'start'
   App.lock();
 }
 

@@ -65,8 +65,7 @@ const UI = {
     }
     if (Game.chestOpen) this.renderInv(); // окно сундука открыто — тоже обновить
 
-    const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${!Game.beds[t] ? '❌ сломана' : MAP.beds[t] ? '🛏️ стоит' : '✋ не стоит!'}</span>`;
-    $('beds').innerHTML = bed(0) + bed(1);
+    this.top();
     this.itemName();
     // патроны — только когда ствол в руке: «в магазине / в запасе»
     const a = $('ammo');
@@ -356,12 +355,28 @@ const UI = {
     if (s) t.textContent = ITEMS[s.id].name + (s.n > 1 ? ' ×' + s.n : '');
   },
 
+  // Строка сверху справа: в «Кроватях» — чьи кровати стоят, в «Зачистке» — сколько террористов осталось и кто сколько убил
+  top() {
+    const name = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}`;
+    let h;
+    if (Game.mode === 'hunt') {
+      h = `<span>🎯 Террористов: <b>${Game.mobsLeft()}</b>/${Mobs.list.length}</span>` +
+        `${name(0)}: <b>${Game.kills[0]}</b></span>${name(1)}: <b>${Game.kills[1]}</b></span>`;
+    } else {
+      const bed = (t) => `${name(t)}: ${!Game.beds[t] ? '❌ сломана' : MAP.beds[t] ? '🛏️ стоит' : '✋ не стоит!'}</span>`;
+      h = bed(0) + bed(1);
+    }
+    if ($('beds').innerHTML !== h) $('beds').innerHTML = h;
+  },
+
   // ---------- Конец матча ----------
+  // winner = -1 — ничья (в «Зачистке» убили поровну)
   showEnd(won, winner) {
     $('end').hidden = false;
-    $('endTitle').textContent = won ? '🏆 ПОБЕДА!' : 'Поражение';
-    $('endTitle').style.color = won ? '#ffd84a' : '#ff6a6a';
-    $('endText').textContent = `Победили «${TEAMS[winner].name}».`;
+    $('endTitle').textContent = winner < 0 ? 'Ничья' : won ? '🏆 ПОБЕДА!' : 'Поражение';
+    $('endTitle').style.color = winner < 0 ? '#ffffff' : won ? '#ffd84a' : '#ff6a6a';
+    const score = Game.mode === 'hunt' ? `Террористов убито: ${TEAMS[0].name} — ${Game.kills[0]}, ${TEAMS[1].name} — ${Game.kills[1]}. ` : '';
+    $('endText').textContent = score + (winner < 0 ? 'Поровну!' : `Победили «${TEAMS[winner].name}».`);
     $('again').hidden = !Net.isHost;
     $('againWait').hidden = Net.isHost;
     document.exitPointerLock();
