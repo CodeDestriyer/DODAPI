@@ -47,12 +47,14 @@ function buildMap(world, mode = 'beds') {
         world.set(x, TOP - k, z, k === 0 ? B.GRASS : k < 3 ? B.DIRT : B.STONE);
   }
 
-  // Ограда по краю карты и дно: коренная порода — не ломается (ломать можно всё остальное),
-  // поэтому из карты не выбраться ни сквозь стену, ни подкопом вниз. Ставится последней — поверх всего.
+  // Край карты (v0.68 — вместо чёрной стены лес, мы на опушке): крайний ряд клеток — под землёй коренная порода,
+  // сверху дёрн B.TURF (не ломается — не подкопаться), выше — невидимая «чаща» B.THICKET до верха мира (не пройти, не перелезть). Сам лес — forest.js.
+  // Дно — коренная порода. Ставится последней — поверх всего.
   function fence() {
     for (let y = TOP - GROUND_DEPTH; y < WORLD.Y; y++) {
-      for (let x = 0; x < WORLD.X; x++) { world.set(x, y, 0, B.BEDROCK); world.set(x, y, WORLD.Z - 1, B.BEDROCK); }
-      for (let z = 0; z < WORLD.Z; z++) { world.set(0, y, z, B.BEDROCK); world.set(WORLD.X - 1, y, z, B.BEDROCK); }
+      const t = y < TOP ? B.BEDROCK : y === TOP ? B.TURF : B.THICKET;
+      for (let x = 0; x < WORLD.X; x++) { world.set(x, y, 0, t); world.set(x, y, WORLD.Z - 1, t); }
+      for (let z = 0; z < WORLD.Z; z++) { world.set(0, y, z, t); world.set(WORLD.X - 1, y, z, t); }
     }
     for (let x = 0; x < WORLD.X; x++) for (let z = 0; z < WORLD.Z; z++) world.set(x, TOP - GROUND_DEPTH, z, B.BEDROCK);
   }
@@ -389,6 +391,7 @@ function buildMap(world, mode = 'beds') {
     { type: 'center_coin', team: -1, x: MX, y: TOP + 17, z: 48 }, // на крыше многоэтажки (крыша — TOP + 16)
   ];
 
-  // живая трава на травяных блоках (grass.js)
+  // живая трава на травяных блоках (grass.js) и лес вокруг (forest.js)
   Grass.build(world);
+  Forest.build(world.scene, TOP);
 }
