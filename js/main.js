@@ -69,12 +69,6 @@ function setupMenu() {
   const test = () => $('modeTest').checked;
   const mode = () => (test() ? 'local' : 'online');
   const name = () => { const n = $('name').value.trim().slice(0, 14) || 'Игрок'; localStorage.setItem('nk_name', n); return n; };
-  // Режим игры (кровати / зачистка) — решает создатель комнаты; выбор запоминаем
-  const gameMode = () => ($('gmHunt').checked ? 'hunt' : 'beds');
-  if (localStorage.getItem('nk_gmode') === 'hunt') $('gmHunt').checked = true;
-  const showModeDesc = () => { $('modeDesc').textContent = MODES[gameMode()].desc + ' (выбирает создатель комнаты)'; localStorage.setItem('nk_gmode', gameMode()); };
-  $('gmBeds').onchange = $('gmHunt').onchange = showModeDesc;
-  showModeDesc();
   let joining = null; // ник гостя, пока ждём 'start' от хоста
   const busy = (text) => { $('status').textContent = text; $('create').disabled = $('join').disabled = !!text; };
 
@@ -97,9 +91,9 @@ function setupMenu() {
     busy('Создаю комнату…');
     const n = name();
     Net.on('ready', (code) => {
-      startGame(n, Hero.team, test(), gameMode()); // хост играет за ту команду, которую выбрал
+      startGame(n, Hero.team, test()); // хост играет за ту команду, которую выбрал
       const link = location.origin + location.pathname + '?join=' + code + (test() ? '&test' : '');
-      UI.lobby(`Код комнаты: <b>${code}</b> · ${MODES[Game.mode].name} — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
+      UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
       $('copyLink').onclick = () => { navigator.clipboard.writeText(link); UI.feed('Ссылка скопирована — отправь её другу'); };
     });
     Net.host(mode());
@@ -119,6 +113,13 @@ function setupMenu() {
     Net.join(mode(), code);
   };
 
+  // Одиночная «Зачистка»: без комнаты и без сети — сам себе хост (генераторы и террористы работают)
+  $('solo').onclick = () => {
+    Net.isHost = true;
+    startGame(name(), Hero.team, test(), 'hunt');
+    Game.startMatch();
+  };
+
   // Хост прислал 'start': берём команду, противоположную его
   function beginAsGuest(m) {
     const team = 1 - (m.hostTeam === 1 ? 1 : 0); // старые версии не шлют hostTeam — хост красный
@@ -134,7 +135,7 @@ function setupMenu() {
   Hero.init();
   Hero.setName(name());
 
-  $('again').onclick = () => { Game.sendStart(); App.lock(); };
+  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName, hostTeam: Game.myTeam }); Game.startMatch(); App.lock(); };
   $('fatalBtn').onclick = () => location.href = location.pathname;
   $('pause').onclick = () => App.lock();
   $('shopClose').onclick = () => UI.closeShop();
@@ -149,7 +150,7 @@ function startGame(name, team, free, mode) {
   Hero.stop();
   UI.init();
   Game.free = !!free; // тестовый режим — всё бесплатно
-  Game.init(name, team, mode); // гостю режим придёт от хоста в 'start'
+  Game.init(name, team, mode); // mode 'hunt' — одиночная «Зачистка», иначе обычная онлайн-игра
   App.lock();
 }
 

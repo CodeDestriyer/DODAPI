@@ -8,18 +8,18 @@
 //    считает своё здоровье (а сопернику сообщает, что случилось);
 //  • хост (создатель комнаты) считает генераторы, ведёт боевиков (mobs.js) и объявляет победу.
 //
-// Режимы (MODES в config.js): 'beds' — кровати; 'hunt' — «Зачистка»: кроватей нет,
-// кто убил больше террористов (боевиков) — тот и победил. Счёт убийств ведут оба
-// (по 'mdead' от хоста), а конец матча объявляет хост.
+// Одиночная «Зачистка» (mode = 'hunt'): сети нет, игрок сам себе хост (Net.isHost = true),
+// поэтому генераторы и боевики работают как обычно. Цель — перебить всех террористов.
 // ============================================================
 
 const Game = {
   free: false,        // тестовый режим: лавка бесплатная, монеток нет вообще
   phase: 'solo',      // 'solo' — один в комнате (тренировка), 'countdown', 'play', 'end'
-  mode: 'beds',       // 'beds' — кровати, 'hunt' — «Зачистка» (решает хост)
-  kills: [0, 0],      // «Зачистка»: сколько террористов убила каждая команда
-  cleared: false,     // «Зачистка» в одиночку: все убиты — скоро тренировка заново
-  topT: 0,            // когда обновить строку счёта сверху
+  mode: 'beds',       // 'beds' — онлайн с кроватями, 'hunt' — одиночная «Зачистка»
+  kills: 0,           // «Зачистка»: сколько террористов убил (ты и твои рядовые)
+  deaths: 0,          // «Зачистка»: сколько раз умер
+  huntStart: 0,       // «Зачистка»: когда начался бой (для времени на экране победы)
+  topT: 0,            // когда обновить строку сверху
   myTeam: 0,
   myName: 'Игрок',
   hp: PLAYER.maxHp,
@@ -55,7 +55,7 @@ const Game = {
   init(name, team, mode) {
     this.myName = name;
     this.myTeam = team;
-    this.mode = MODES[mode] ? mode : 'beds';
+    this.mode = mode === 'hunt' ? 'hunt' : 'beds';
     App.player.hand.setTeam(team);
     this.traders = MAP.shops.map((s, i) => new Trader(App.scene, s, i));
     Mobs.init(App.scene);
@@ -82,16 +82,13 @@ const Game = {
   resetRound() {
     buildMap(App.world);
     this.beds = [true, true];
-    if (this.mode === 'hunt') { // «Зачистка»: кроватей нет — убираем их с карты
-      for (const team of [0, 1]) if (MAP.beds[team]) {
-        for (const c of MAP.beds[team]) App.world.set(...c, B.AIR);
-        MAP.beds[team] = null;
-      }
-      this.beds = [false, false];
+    if (this.mode === 'hunt') { // «Зачистка»: вражеской кровати нет (своя стоит — на ней возрождаешься)
+      const e = this.enemyTeam();
+      if (MAP.beds[e]) for (const c of MAP.beds[e]) App.world.set(...c, B.AIR);
+      MAP.beds[e] = null;
+      this.beds[e] = false;
     }
-    this.kills = [0, 0];
-    this.cleared = false;
-    this.huntStart = this.time;
+    this.kills = 0; this.deaths = 0; this.huntStart = this.time;
     this.gens = MAP.gens.map((g) => ({ ...g, ...GEN_TYPES[g.type], count: 0, t: 0 }));
     this.pickT = this.gens.map(() => 0);
     this.inv = Inv.make(INV_SIZE);     // пустые руки
@@ -109,12 +106,6 @@ const Game = {
     if (this.remote) { this.remote.setVisible(true); this.remote.lastPos.set(0, 0, 0); }
   },
 
-  // Хост: сказать гостю «начинаем» (с командой и режимом) и начать у себя
-  sendStart() {
-    Net.send({ t: 'start', hostName: this.myName, hostTeam: this.myTeam, mode: this.mode });
-    this.startMatch();
-  },
-
   // Хост и гость вызывают это одновременно по сообщению 'start'
   startMatch() {
     this.resetRound();
@@ -125,31 +116,15 @@ const Game = {
     UI.closeChest();
     UI.hideEnd();
     UI.lobby('');
-    if (this.mode === 'hunt') UI.feed(`«Зачистка»: убей больше террористов, чем ${this.remoteName || 'соперник'}. Кроватей нет — возрождаешься всегда.`);
+    if (this.mode === 'hunt') UI.feed('Зачистка: убей всех террористов в многоэтажке. Они не возвращаются.');
     UI.hud();
   },
 
   // ---------- «Зачистка» ----------
-  // Сколько террористов ещё живы
   mobsLeft() { return Mobs.list.filter((m) => m.alive).length; },
-
-  // Хост (и игрок в одиночку): не пора ли заканчивать?
+  // Всех перебил — победа (проверяем часто: террорист может и сам упасть с крыши)
   checkHunt() {
-    const left = this.mobsLeft();
-    if (this.phase === 'solo') {
-      if (left > 0 || this.cleared || this.eliminated) return;
-      this.cleared = true;
-      this.soloRestartT = SOLO_RESTART + 4;
-      const sec = Math.round(this.time - this.huntStart);
-      UI.center('ЗАЧИСТКА ЗАВЕРШЕНА!', 3);
-      UI.feed(`Все террористы уничтожены за ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}. Скоро — заново.`);
-      return;
-    }
-    if (this.phase !== 'play' || !Net.isHost) return;
-    const [a, b] = this.kills;
-    if (a > b + left) this.endMatch(0);        // синие уже не догонят
-    else if (b > a + left) this.endMatch(1);   // красные уже не догонят
-    else if (left === 0) this.endMatch(-1);    // всех перебили поровну — ничья
+    if (this.phase === 'play' && this.mobsLeft() === 0) this.endMatch(this.myTeam);
   },
 
   endMatch(winner) {
@@ -157,7 +132,7 @@ const Game = {
     this.phase = 'end';
     this.winner = winner;
     App.player.frozen = true;
-    if (Net.isHost) Net.send({ t: 'win', team: winner, kills: this.kills });
+    if (Net.isHost) Net.send({ t: 'win', team: winner });
     UI.showEnd(winner === this.myTeam, winner);
   },
 
@@ -175,7 +150,7 @@ const Game = {
       const before = Math.ceil(this.countdownT);
       this.countdownT -= dt;
       if (Math.ceil(this.countdownT) !== before && this.countdownT > 0) UI.center(String(Math.ceil(this.countdownT)), 0.9);
-      if (this.countdownT <= 0) { this.phase = 'play'; P.frozen = false; UI.center('В БОЙ!', 1.2); }
+      if (this.countdownT <= 0) { this.phase = 'play'; P.frozen = false; UI.center('В БОЙ!', 1.2); this.huntStart = this.time; }
     }
 
     // смерть и возрождение
@@ -183,7 +158,7 @@ const Game = {
       this.respawnT -= dt;
       UI.setRespawn(Math.ceil(this.respawnT));
       if (this.respawnT <= 0) {
-        if (this.mode === 'hunt' || this.bedStanding(this.myTeam)) this.respawn(); // в «Зачистке» — всегда
+        if (this.bedStanding(this.myTeam)) this.respawn();
         else { // кровать сломали (или она не стоит), пока мы ждали возрождения — выбываем
           if (this.beds[this.myTeam]) { this.beds[this.myTeam] = false; Net.send({ t: 'bed', team: this.myTeam }); }
           this.eliminated = true;
@@ -195,11 +170,11 @@ const Game = {
         }
       }
     }
-    // «Зачистка»: счёт сверху (живые террористы меняются и без событий — упал с крыши) и проверка конца
-    if (this.mode === 'hunt' && (this.topT -= dt) <= 0) { this.topT = 0.3; UI.top(); this.checkHunt(); }
+    // «Зачистка»: строка сверху (сколько осталось, время) и проверка победы
+    if (this.mode === 'hunt' && (this.topT -= dt) <= 0) { this.topT = 0.25; UI.top(); this.checkHunt(); }
 
-    // тренировка: выбыл (или всех террористов перебил) — через несколько секунд всё начинается заново
-    if ((this.eliminated || this.cleared) && this.phase === 'solo') {
+    // тренировка: выбыл — через несколько секунд всё начинается заново (иначе висел бы над базой вечно)
+    if (this.eliminated && this.phase === 'solo') {
       this.soloRestartT -= dt;
       if (this.soloRestartT <= 0) {
         this.resetRound();
@@ -1099,10 +1074,9 @@ const Game = {
   // Боевик убит (team — кто убил). Награда — монетки
   mobKilled(team, coin) {
     const who = this.mode === 'hunt' ? 'Террорист' : 'Боевик';
-    if (this.mode === 'hunt' && (team === 0 || team === 1)) this.kills[team]++;
+    if (this.mode === 'hunt' && team === this.myTeam) this.kills++;
     if (team === this.myTeam) { this.give('coin', coin); Sound.play('coin'); UI.feed(this.free ? `${who} убит` : `${who} убит +${coin} 🪙`); UI.hud(); }
-    else UI.feed(`${this.remoteName} убил: ${who.toLowerCase()}а`);
-    if (this.mode === 'hunt') { UI.top(); this.checkHunt(); }
+    else UI.feed(`${this.remoteName} убил боевика`);
   },
 
   // По нам попали
@@ -1122,11 +1096,12 @@ const Game = {
   die(byEnemy, how) {
     if (!this.alive) return;
     this.alive = false;
+    if (this.mode === 'hunt') this.deaths++;
     UI.closeShop();
     UI.closeChest(); // то, что держали мышкой в окне, вернётся в инвентарь — и пропадёт вместе с ним
     Soldiers.closeOrders();
     const loot = { coin: Inv.count(this.inv, 'coin') };
-    const final = this.mode !== 'hunt' && !this.bedStanding(this.myTeam); // в «Зачистке» не выбывают
+    const final = !this.bedStanding(this.myTeam);
     const carried = this.beds[this.myTeam] && !MAP.beds[this.myTeam]; // кровать была в руках или в сундуке
     if (carried) { this.beds[this.myTeam] = false; Net.send({ t: 'bed', team: this.myTeam }); }
     this.inv = Inv.make(INV_SIZE); // всё пропадает (меч и пистолет тоже); сундук на базе — цел
@@ -1309,7 +1284,7 @@ const Game = {
       this.alive = true; this.eliminated = false;
       UI.hideEnd();
       UI.setRespawn(0);
-      UI.lobby(`Код комнаты: <b>${Net.code}</b> · ${MODES[this.mode].name} — ждём соперника…`);
+      UI.lobby(`Код комнаты: <b>${Net.code}</b> — ждём соперника…`);
       UI.hud();
     } else {
       UI.fatal('Хост вышел из игры или связь пропала.');
@@ -1323,12 +1298,12 @@ const Game = {
         if (this.remote) this.remote.dispose();
         this.remote = new Avatar(App.scene, m.name, this.enemyTeam()); // гостю — команда, которую не выбрал хост
         UI.lobby(`Код комнаты: <b>${Net.code}</b> — против тебя: <b>${escapeHtml(m.name)}</b>`);
-        this.sendStart();
+        Net.send({ t: 'start', hostName: this.myName, hostTeam: this.myTeam });
+        this.startMatch();
         break;
       case 'start': // хост начал матч (видит только гость)
         if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam()); }
         UI.lobby(`Комната <b>${Net.code}</b> — против тебя: <b>${escapeHtml(this.remoteName)}</b>`);
-        this.mode = MODES[m.mode] ? m.mode : 'beds'; // режим выбрал хост (старые версии не шлют — кровати)
         this.startMatch();
         break;
       case 'pos':
@@ -1416,7 +1391,6 @@ const Game = {
         Sound.play('coin');
         break;
       case 'win':
-        if (m.kills) this.kills = m.kills; // счёт хоста — главный (на случай, если что-то потерялось в сети)
         this.endMatch(m.team);
         break;
       case 'loot': // мы сломали сундук соперника — его хозяин прислал содержимое

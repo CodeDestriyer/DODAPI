@@ -38,8 +38,8 @@ h1 { font-size: 34px; color: #ffd84a; }
 #menu label { display: block; margin-bottom: 12px; }
 .modes { display: flex; gap: 16px; font-size: 14px; flex-wrap: wrap; }
 .modes label { margin: 0 0 12px !important; cursor: pointer; }
-.modeDesc { font-size: 13px; opacity: 0.8; margin: -6px 0 12px; max-width: 360px; }
 .or { text-align: center; color: #999; margin: 10px 0; }
+.soloDesc { font-size: 13px; color: #bbb; margin-top: 6px; max-width: 340px; }
 .row { display: flex; gap: 8px; }
 .row input { width: 110px; text-transform: uppercase; letter-spacing: 3px; font-weight: bold; }
 .row button { flex: 1; }
