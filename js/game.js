@@ -1081,11 +1081,12 @@ const Game = {
   // Кого боевики могут увидеть и подстрелить (вызывает хост)
   mobTargets() {
     const t = [];
-    if (this.alive) t.push({ team: this.myTeam, pos: App.player.pos, eye: App.player.sneaking ? PLAYER.eyeSneak : PLAYER.eye });
+    // h — рост «коробки» для честных пуль (v0.64): присел — цель ниже
+    if (this.alive) t.push({ team: this.myTeam, pos: App.player.pos, eye: App.player.sneaking ? PLAYER.eyeSneak : PLAYER.eye, h: App.player.sneaking ? 1.55 : PLAYER.height });
     if (this.remote && this.remoteAlive && this.remote.visible)
-      t.push({ team: this.enemyTeam(), pos: this.remote.root.position, eye: this.remote.sneak ? PLAYER.eyeSneak : PLAYER.eye });
+      t.push({ team: this.enemyTeam(), pos: this.remote.root.position, eye: this.remote.sneak ? PLAYER.eyeSneak : PLAYER.eye, h: this.remote.sneak ? 1.55 : PLAYER.height });
     // рядовые обеих команд — тоже цели
-    for (const s of Soldiers.list) if (s.alive) t.push({ team: s.team, key: 'S' + s.id, sid: s.id, pos: s.view.root.position, eye: 1.55 });
+    for (const s of Soldiers.list) if (s.alive) t.push({ team: s.team, key: 'S' + s.id, sid: s.id, pos: s.view.root.position, eye: 1.55, h: 1.9 });
     return t;
   },
 
