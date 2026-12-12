@@ -17,7 +17,9 @@
 // Числа — SOLDIER в config.js.
 // ============================================================
 
-const ORDER_NAMES = { follow: 'за мной', stay: 'стоит', bed: '⚔ кровать' };
+const ORDER_NAMES = { follow: 'за мной', stay: 'стоит', bed: '⚔ кровать', clear: '⚔ зачистка' };
+// Третий приказ: в «Кроватях» — атака на кровать, в «Зачистке» (одиночная) — зачистка этажей от террористов
+const thirdOrder = () => (Game.mode === 'hunt' ? 'clear' : 'bed');
 
 const Soldiers = {
   list: [],         // все рядовые на карте: свои (mine) и соперника
@@ -51,7 +53,7 @@ const Soldiers = {
     view.setHp(SOLDIER.hp);
     const s = {
       id, team, mine, view, alive: true, hp: SOLDIER.hp, removeT: 0,
-      mode: 'follow', stay: null,
+      mode: 'follow', stay: null, hunt: -1, huntT: 0, digPath: false, skip: new Map(),
       body: {
         world: App.world, pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), onGround: false, sneaking: false,
         collides: LocalPlayer.prototype.collides, groundBelow: LocalPlayer.prototype.groundBelow, moveAxis: LocalPlayer.prototype.moveAxis,
@@ -236,9 +238,26 @@ const Soldiers = {
   // Пересчитать путь к цели по приказу
   plan(s, goalPos) {
     const from = this.cellOf(s.body.pos);
-    const ctx = { ban: s.ban, dig: s.mode === 'bed', team: s.team, limit: s.mode === 'bed' ? 9000 : 5000 };
+    const far = s.mode === 'bed' || s.mode === 'clear';
+    const ctx = { ban: s.ban, dig: s.mode === 'bed', team: s.team, limit: far ? 9000 : 5000 };
     let goal, h;
-    if (s.mode === 'bed') {
+    if (s.mode === 'clear') {
+      // зачистка: дойти до места в 5 клетках от террориста, на его этаже (±1), ОТКУДА ЕГО ВИДНО — и там стрелять
+      const m = Mobs.list[s.hunt];
+      const gx = Math.floor(m.x), gy = Math.floor(m.y + 0.1), gz = Math.floor(m.z);
+      const chest = new THREE.Vector3(m.x, m.y + 1.2, m.z), seen = new Map();
+      goal = (x, y, z) => {
+        if (Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 5 || Math.abs(y - gy) > 1) return false;
+        const k = this.key(x, y, z);
+        if (!seen.has(k)) {
+          const eye = new THREE.Vector3(x + 0.5, y + 1.5, z + 0.5), d = eye.distanceTo(chest);
+          const wall = App.world.raycast(eye, chest.clone().sub(eye).normalize(), d);
+          seen.set(k, !wall || wall.dist > d - 0.9); // как в pickTarget: у самого боевика подоконник не мешает
+        }
+        return seen.get(k);
+      };
+      h = (x, y, z) => Math.hypot(x - gx, z - gz) + Math.abs(y - gy) * 2;
+    } else if (s.mode === 'bed') {
       const cells = MAP.beds[1 - s.team];
       goal = (x, y, z) => cells.some(([bx, by, bz]) => Math.max(Math.abs(x - bx), Math.abs(z - bz)) <= 1 && y >= by - 1 && y <= by + 1);
       const [bx, by, bz] = cells[0];
@@ -251,9 +270,23 @@ const Soldiers = {
     }
     // чистим старые «тут не пройти»
     for (const [k, until] of s.ban) if (until < Game.time) s.ban.delete(k);
-    const res = this.findPath(from, goal, h, ctx);
+    let res = this.findPath(from, goal, h, ctx);
+    s.digPath = ctx.dig;
+    if (s.mode === 'clear' && !res.found) { // пройти нельзя (заложили вход) — тогда с поломкой стен
+      const res2 = this.findPath(from, goal, h, { ...ctx, dig: true });
+      if (res2.found) { res = res2; s.digPath = true; }
+      else { // и так не добраться (крыша домика без лестницы) — этого пока пропускаем, берём следующего
+        s.skip.set(s.hunt, Game.time + 20);
+        s.huntT = 0;
+        s.path = [];
+        return false;
+      }
+    }
+    // счётчик «застрял» сбрасываем, только если следующая точка пути другая: путь пересчитывается раз в 1–2 с,
+    // и раньше каждый пересчёт обнулял его — «2 с без толку → обойти» почти никогда не срабатывало
+    const was = s.path[0], now = res.path[0];
+    if (!was || !now || was.x !== now.x || was.y !== now.y || was.z !== now.z) { s.bestD = Infinity; s.stuckT = 0; }
     s.path = res.path;
-    s.bestD = Infinity; s.stuckT = 0;
     return res.found;
   },
 
@@ -308,6 +341,13 @@ const Soldiers = {
     } else if (s.mode === 'stay') {
       goal = s.stay;
       want = Math.hypot(s.stay.x - pos.x, s.stay.z - pos.z) > 0.6 || Math.abs(s.stay.y - pos.y) > 1;
+    } else if (s.mode === 'clear') {
+      if (this.pickHunt(s, dt)) {
+        const m = Mobs.list[s.hunt];
+        goal = new THREE.Vector3(m.x, m.y, m.z);
+        // свою цель видно и она близко — стоим и стреляем, дальше не лезем
+        want = !s.dig && !(s.cur && s.cur.kind === 'M' && s.cur.i === s.hunt && Math.hypot(m.x - pos.x, m.z - pos.z) < 8);
+      }
     } else if (s.mode === 'bed') {
       want = !s.dig;
       // дошёл до кровати — ломает её
@@ -324,7 +364,7 @@ const Soldiers = {
     if (want && canPlan && (s.airT < 1) && (s.pathT <= 0 || !s.path.length || (goal && s.goalAt && s.goalAt.distanceTo(goal) > 2.5))) {
       const found = this.plan(s, goal);
       s.goalAt = goal ? goal.clone() : null;
-      s.pathT = s.mode === 'bed' ? 2 : 1;
+      s.pathT = s.mode === 'bed' ? 2 : s.mode === 'clear' ? 1.5 : 1;
       if (!found && !s.path.length) s.pathT = 2; // туда не дойти, и ближе уже некуда — стоим и реже пересчитываем
       planned = true;
     }
@@ -335,7 +375,7 @@ const Soldiers = {
     if (s.dig) this.digStep(s, dt);
     else if (s.path.length) {
       const w = s.path[0];
-      const block = s.mode === 'bed' ? this.blockerOn(s, w) : null;
+      const block = s.digPath ? this.blockerOn(s, w) : null;
       if (block) s.dig = { x: block[0], y: block[1], z: block[2], f: 0, tick: 0 };
       else {
         const dx = w.x + 0.5 - pos.x, dz = w.z + 0.5 - pos.z, d = Math.hypot(dx, dz);
@@ -343,8 +383,9 @@ const Soldiers = {
         if (d < 0.32 && Math.abs(cy - w.y) <= 1) { s.path.shift(); s.bestD = Infinity; s.stuckT = 0; }
         else {
           dir = { x: dx / d, z: dz / d };
-          // клетка выше — прыгаем (на ступеньку физика поднимет сама, но и прыжок не мешает)
-          if (w.y > cy && d < 1.5 && s.body.onGround && s.jumpCd <= 0) { s.jump = true; s.jumpCd = 0.35; }
+          // клетка выше — прыгаем (на ступеньку физика поднимет сама, но и прыжок не мешает).
+          // И когда пол там выше ног больше чем на шаг: со ступеньки (ноги на половинке) на подоконник — целый блок
+          if ((w.y > cy || this.floorY(w.x, w.y, w.z) - pos.y > 0.55) && d < 1.5 && s.body.onGround && s.jumpCd <= 0) { s.jump = true; s.jumpCd = 0.35; }
           // застрял? (не приближаемся к точке пути)
           if (d < s.bestD - 0.05) { s.bestD = d; s.stuckT = 0; }
           else s.stuckT += dt;
@@ -392,6 +433,32 @@ const Soldiers = {
     s.view.setTarget(pos.x, pos.y, pos.z, s.yaw);
     s.view.aimPitch = s.pitch;
     return planned;
+  },
+
+  // Зачистка: какого террориста идём брать (s.hunt — номер в Mobs.list). Ближайшего, и сначала — на нижних этажах
+  // (разница по высоте «стоит» вчетверо дороже). Цель держит, пока жив; раз в 3 с смотрит, нет ли заметно ближе.
+  // Живых не осталось — возвращается к тебе. Возвращает true, если цель есть.
+  pickHunt(s, dt) {
+    const pos = s.body.pos, cur = Mobs.list[s.hunt];
+    if (cur && cur.alive && (s.huntT -= dt) > 0) return true;
+    s.huntT = 3;
+    let best = -1, bestS = Infinity, left = 0;
+    Mobs.list.forEach((m, i) => {
+      if (!m.alive) return;
+      left++;
+      if ((s.skip.get(i) || 0) > Game.time) return; // до него не дойти — пока пропускаем
+      const sc = Math.hypot(m.x - pos.x, m.z - pos.z) + Math.abs(m.y - pos.y) * 4;
+      if (sc < bestS) { bestS = sc; best = i; }
+    });
+    if (best < 0) {
+      this.setMode(s, 'follow');
+      UI.feed(left ? 'Рядовой: «До остальных не добраться — возвращаюсь к вам!»' : 'Рядовой: «Чисто! Возвращаюсь к вам!»');
+      return false;
+    }
+    // старая цель жива и почти так же близко — не дёргаемся
+    if (cur && cur.alive && best !== s.hunt && !(s.skip.get(s.hunt) > Game.time) && bestS > 0.7 * (Math.hypot(cur.x - pos.x, cur.z - pos.z) + Math.abs(cur.y - pos.y) * 4)) best = s.hunt;
+    if (best !== s.hunt) { s.hunt = best; s.path = []; s.pathT = 0; }
+    return true;
   },
 
   // Физика тела — как у игрока (те же столкновения и перешагивание ступенек)
@@ -481,6 +548,7 @@ const Soldiers = {
         // кто стрелял в него — первым; дальше держит свою цель и добивает раненых, а не раскидывает огонь по всем
         let score = t.key === s.hitBy && s.hitT > 0 ? d * 0.3 : d;
         if (t.key === s.tgt) score *= 0.6;
+        if (s.mode === 'clear' && t.kind === 'M' && t.i === s.hunt) score *= 0.5; // зачистка: сначала того, кого идём брать
         if (t.kind === 'M' && Mobs.list[t.i]) score *= 0.5 + 0.5 * Math.max(0, Mobs.list[t.i].hp) / MOB.hp;
         if (score >= bestScore) break;
         const dir = aim.clone().sub(eye).normalize();
@@ -718,7 +786,7 @@ const Soldiers = {
   // ПРИКАЗЫ (ПКМ по своему рядовому)
   // ============================================================
   setMode(s, mode) {
-    s.mode = mode; s.path = []; s.pathT = 0; s.dig = null;
+    s.mode = mode; s.path = []; s.pathT = 0; s.dig = null; s.digPath = mode === 'bed'; s.hunt = -1; s.huntT = 0; s.skip.clear();
     if (mode === 'stay') s.stay = s.body.pos.clone();
     if (s.tag) this.setTag(s.tag, ORDER_NAMES[mode]);
   },
@@ -729,6 +797,14 @@ const Soldiers = {
     Game.ordersOpen = true;
     $('ordersAll').textContent = this.mine().length;
     $('ordersNow').textContent = ORDER_NAMES[s.mode];
+    // третий приказ зависит от режима: кровать или зачистка
+    const clear = thirdOrder() === 'clear';
+    $('ordAtk1').textContent = clear ? '3 · Зачистка' : '3 · В атаку на кровать';
+    $('ordAtk2').textContent = clear ? '6 · Зачистка' : '6 · В атаку';
+    $('ordAtk1').dataset.o = $('ordAtk2').dataset.o = thirdOrder();
+    $('ordersHint').textContent = clear
+      ? '«Зачистка» — идёт брать террористов по одному, с нижних этажей наверх; вход заложен — ломает стену. Всех убил — вернётся к тебе.'
+      : '«В атаку» — идёт к вражеской кровати, ломает стены на пути и саму кровать.';
     $('orders').hidden = false;
     document.exitPointerLock();
   },
@@ -740,7 +816,7 @@ const Soldiers = {
     App.lock();
   },
 
-  // Приказ: mode — follow / stay / bed, all — всем своим рядовым (иначе тому, по кому кликнули)
+  // Приказ: mode — follow / stay / bed / clear (только в «Зачистке»), all — всем своим рядовым (иначе тому, по кому кликнули)
   order(mode, all) {
     const list = all ? this.mine() : this.ordering && this.ordering.alive ? [this.ordering] : [];
     if (mode === 'bed' && !Game.bedStanding(Game.enemyTeam())) {
@@ -749,10 +825,16 @@ const Soldiers = {
       this.closeOrders();
       return;
     }
+    if (mode === 'clear' && !Mobs.list.some((m) => m.alive)) {
+      Sound.play('deny');
+      UI.feed('Террористов не осталось — зачищать некого');
+      this.closeOrders();
+      return;
+    }
     for (const s of list) this.setMode(s, mode);
     if (list.length) {
       const who = list.length > 1 ? `Рядовые (${list.length})` : 'Рядовой';
-      UI.feed(`${who}: «${{ follow: 'Есть, за вами!', stay: 'Есть стоять здесь!', bed: 'Есть, в атаку на кровать!' }[mode]}»`);
+      UI.feed(`${who}: «${{ follow: 'Есть, за вами!', stay: 'Есть стоять здесь!', bed: 'Есть, в атаку на кровать!', clear: 'Есть, зачищаем этажи!' }[mode]}»`);
     }
     this.closeOrders();
   },
