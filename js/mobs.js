@@ -228,7 +228,9 @@ const Mobs = {
     this.scene = scene;
     this.list.forEach((m) => scene.remove(m.view.root));
     // каждый второй (нечётный номер) — с АК-47; у обоих игроков одинаково, потому что MAP.mobs одинаковый
-    this.list = MAP.mobs.map((post, i) => ({ post, ak: i % 2 === 1, view: new MobView(scene, i % 2 === 1) }));
+    // в «Зачистке» автомат у всех
+    const ak = (i) => Game.mode === 'hunt' || i % 2 === 1;
+    this.list = MAP.mobs.map((post, i) => ({ post, ak: ak(i), view: new MobView(scene, ak(i)) }));
     this.tracerMat = new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9 });
     this.reset();
   },
@@ -330,9 +332,10 @@ const Mobs = {
     const i = this.list.indexOf(m);
     let chance = Math.max(MOB.accMin, MOB.accNear - best.d * MOB.accPerBlock);
     if (m.ak) chance *= MOB_AK.accMul;
-    const dmg = m.ak ? MOB_AK.dmg : MOB.dmg;
     const hit = Math.random() < chance;
-    const chest = new THREE.Vector3(best.t.pos.x, best.t.pos.y + 1.1, best.t.pos.z);
+    const head = hit && Math.random() < MOB.headChance; // попал — в голову или в корпус («Зачистка»; в онлайне шанс 0)
+    const dmg = (m.ak ? MOB_AK.dmg : MOB.dmg) * (head ? MOB.headMul : 1);
+    const chest = new THREE.Vector3(best.t.pos.x, best.t.pos.y + (head ? 1.6 : 1.1), best.t.pos.z);
     // промах — пуля уходит чуть в сторону
     const end = hit ? chest : chest.add(new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.3) * 1.4, (Math.random() - 0.5) * 2));
     const e = [end.x, end.y, end.z].map((v) => Math.round(v * 100) / 100);
@@ -340,7 +343,7 @@ const Mobs = {
     const sid = best.t.sid; // стреляет в рядового (soldiers.js) — урон считает его хозяин
     Net.send({ t: 'shot', i, e, tgt: best.t.team, hit, dmg, sid });
     if (hit && sid !== undefined) Soldiers.hitByMob(sid, dmg, m);
-    else if (hit && best.t.team === Game.myTeam) Game.mobShotMe(dmg, m);
+    else if (hit && best.t.team === Game.myTeam) Game.mobShotMe(dmg, m, head);
   },
 
   // Вспышка, трассер и звук выстрела (у обоих игроков)

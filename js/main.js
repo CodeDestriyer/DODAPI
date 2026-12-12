@@ -116,7 +116,7 @@ function setupMenu() {
   // Одиночная «Зачистка»: без комнаты и без сети — сам себе хост (генераторы и террористы работают)
   $('solo').onclick = () => {
     Net.isHost = true;
-    startGame(name(), Hero.team, test(), 'hunt');
+    startGame(name(), 0, test(), 'hunt'); // в «Зачистке» ты всегда на красной базе — застройка террористов на синей стороне
     Game.startMatch();
   };
 

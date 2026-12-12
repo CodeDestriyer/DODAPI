@@ -56,8 +56,13 @@ const Game = {
     this.myName = name;
     this.myTeam = team;
     this.mode = mode === 'hunt' ? 'hunt' : 'beds';
+    // террористы «Зачистки» сильнее обычных боевиков — их числа накладываем поверх (config.js, HUNT)
+    Object.assign(MOB, MOB_DEFAULT, this.mode === 'hunt' ? HUNT.mob : {});
+    Object.assign(MOB_AK, MOB_AK_DEFAULT, this.mode === 'hunt' ? HUNT.ak : {});
+    buildMap(App.world, this.mode); // карта режима нужна сразу: по ней расставляются торговцы, боевики, генераторы
     App.player.hand.setTeam(team);
-    this.traders = MAP.shops.map((s, i) => new Trader(App.scene, s, i));
+    this.traders = [];
+    MAP.shops.forEach((s, i) => { if (s) this.traders[i] = new Trader(App.scene, s, i); }); // в «Зачистке» торговец только твой
     Mobs.init(App.scene);
     Soldiers.init(App.scene);
     this.makeGenVisuals();
@@ -80,7 +85,7 @@ const Game = {
   },
 
   resetRound() {
-    buildMap(App.world);
+    buildMap(App.world, this.mode);
     this.beds = [true, true];
     if (this.mode === 'hunt') { // «Зачистка»: вражеской кровати нет (своя стоит — на ней возрождаешься)
       const e = this.enemyTeam();
@@ -104,6 +109,7 @@ const Game = {
     Soldiers.clear(); // рядовые — только на один матч
     App.player.spawnAt(MAP.spawns[this.myTeam]);
     if (this.remote) { this.remote.setVisible(true); this.remote.lastPos.set(0, 0, 0); }
+    if (this.mode === 'hunt') this.give('coin', HUNT.startCoins);
   },
 
   // Хост и гость вызывают это одновременно по сообщению 'start'
@@ -1057,8 +1063,9 @@ const Game = {
   },
 
   // В нас попал боевик. from — где он стоит (толкнёт от него)
-  mobShotMe(dmg, from) {
+  mobShotMe(dmg, from, head) {
     if (!this.alive || (this.phase !== 'play' && this.phase !== 'solo')) return;
+    if (head && this.time - (this.headMsgT || -9) > 3) { this.headMsgT = this.time; UI.feed('💥 Попали в голову!'); }
     this.hp -= dmg;
     this.lastHitAt = this.time;
     const P = App.player, v = P.vel;
