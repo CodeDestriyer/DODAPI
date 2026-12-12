@@ -58,7 +58,7 @@ const Soldiers = {
       },
       yaw: 0, pitch: 0,
       path: [], pathT: Math.random() * 0.5, moving: false, ban: new Map(), bestD: Infinity, stuckT: 0, jumpCd: 0, airT: 0,
-      tgt: null, cur: null, react: 0, fireT: 0, burstLeft: 0, burstT: 0, scanT: Math.random() * 0.15,
+      tgt: null, cur: null, aimY: 0.6, hitBy: null, hitT: 0, react: 0, fireT: 0, burstLeft: 0, burstT: 0, scanT: Math.random() * 0.15,
       dig: null,
     };
     if (mine) { // над своими — табличка с приказом
@@ -465,28 +465,42 @@ const Soldiers = {
   // БОЙ
   // ============================================================
   // Ближайший враг, которого видно (соперник, его рядовые, боевики)
+  // Боевик в окне высовывается с автоматом (mobs.js, lean) — последние 0.9 блока до него подоконник не закрывает,
+  // и целимся то в грудь, то в голову (из-под окна грудь закрыта стеной) — иначе он тебя видит, а ты его нет.
+  // Кто в рядового только что стрелял (hitBy) — тот цель в первую очередь.
   pickTarget(s, targets) {
     const pos = s.body.pos, eye = new THREE.Vector3(pos.x, pos.y + 1.5, pos.z);
-    let best = null, bestD = SOLDIER.range;
+    let best = null, bestD = SOLDIER.range, bestScore = Infinity;
     for (const t of targets) {
       if (t.kind === 'me' || t.team === s.team) continue; // свои — не цель (но под пулю попасть могут)
-      const aim = new THREE.Vector3(t.pos.x, t.pos.y + t.h * 0.6, t.pos.z);
-      const d = eye.distanceTo(aim);
-      if (d >= bestD) continue;
-      const dir = aim.clone().sub(eye).normalize();
-      const wall = App.world.raycast(eye, dir, d);
-      if (wall && wall.dist < d - 0.3) continue;
-      best = t; bestD = d;
+      const lean = t.kind === 'M' ? 0.9 : 0.3;
+      for (const k of t.kind === 'M' ? [0.6, 0.82] : [0.6]) {
+        const aim = new THREE.Vector3(t.pos.x, t.pos.y + t.h * k, t.pos.z);
+        const d = eye.distanceTo(aim);
+        if (d >= SOLDIER.range) break;
+        // кто стрелял в него — первым; дальше держит свою цель и добивает раненых, а не раскидывает огонь по всем
+        let score = t.key === s.hitBy && s.hitT > 0 ? d * 0.3 : d;
+        if (t.key === s.tgt) score *= 0.6;
+        if (t.kind === 'M' && Mobs.list[t.i]) score *= 0.5 + 0.5 * Math.max(0, Mobs.list[t.i].hp) / MOB.hp;
+        if (score >= bestScore) break;
+        const dir = aim.clone().sub(eye).normalize();
+        const wall = App.world.raycast(eye, dir, d);
+        if (wall && wall.dist < d - lean) continue;
+        best = t; bestD = d; bestScore = score; s.aimY = k;
+        break;
+      }
     }
     return best;
   },
 
   fight(s, dt, targets) {
+    s.hitT -= dt;
     if ((s.scanT -= dt) <= 0) { s.scanT = 0.15; s.cur = this.pickTarget(s, targets); }
     else if (s.cur) s.cur = targets.find((t) => t.key === s.cur.key) || null; // свежая позиция той же цели
     const c = s.cur;
     if (!c) { s.tgt = null; s.burstLeft = 0; return; }
-    if (s.tgt !== c.key) { s.tgt = c.key; s.react = SOLDIER.reaction; }
+    // в него стреляли — по стрелявшему отвечает сразу
+    if (s.tgt !== c.key) { s.tgt = c.key; s.react = c.key === s.hitBy && s.hitT > 0 ? 0.05 : SOLDIER.reaction; }
     if ((s.react -= dt) > 0) return;
     if (s.burstLeft > 0) {
       if ((s.burstT -= dt) <= 0) {
@@ -529,7 +543,8 @@ const Soldiers = {
   fire(s, c, targets) {
     const pos = s.body.pos;
     const eye = new THREE.Vector3(pos.x, pos.y + 1.5, pos.z);
-    const aim = new THREE.Vector3(c.pos.x, c.pos.y + c.h * 0.58, c.pos.z);
+    const aim = new THREE.Vector3(c.pos.x, c.pos.y + c.h * (s.aimY - 0.02), c.pos.z);
+    const dT = eye.distanceTo(aim); // до цели
     const dir = aim.sub(eye).normalize();
     // разброс: случайная точка в конусе (на ходу — шире)
     const moving = Math.hypot(s.body.vel.x, s.body.vel.z) > 0.5;
@@ -541,6 +556,9 @@ const Soldiers = {
     const maxD = SOLDIER.range + 8;
     const wall = App.world.raycast(start, dir, maxD);
     let dist = wall ? wall.dist : maxD, hit = null;
+    // боевик высунулся из окна — подоконник/косяк у самого боевика пулю не держит (как и его взгляд, см. pickTarget)
+    const leanThrough = c.kind === 'M' && wall && wall.dist > dT - 0.9;
+    if (leanThrough) dist = Math.min(maxD, dT + 0.6);
     for (const t of targets) {
       if (t.kind === 'S' && t.id === s.id) continue;
       const d = this.rayBody(start, dir, t.pos, t.h, dist);
@@ -549,7 +567,9 @@ const Soldiers = {
     const end = start.clone().addScaledVector(dir, dist);
     const e = [end.x, end.y, end.z].map((v) => Math.round(v * 100) / 100);
     this.shotFx(s, e);
-    const dmg = SOLDIER.dmg;
+    // в голову (верхние 0.4 роста) — ×headMul (в «Зачистке» ×2, в онлайне ×1)
+    const head = hit && hit.kind !== 'me' && end.y > hit.pos.y + hit.h - 0.4;
+    const dmg = SOLDIER.dmg * (head ? SOLDIER.headMul : 1);
     let tg;
     if (hit) {
       if (hit.kind === 'me') Game.soldierShotMe(dmg, pos, s.team);
@@ -559,7 +579,7 @@ const Soldiers = {
         if (hit.mine) this.damage(hit.id, dmg, pos, s.team);
         else { tg = 'S' + hit.id; const o = this.byId(hit.id); if (o) o.view.hurt(); }
       }
-    } else if (wall) Game.spawnDebris(wall.x, wall.y, wall.z, App.world.get(wall.x, wall.y, wall.z), 2, wall);
+    } else if (wall && !leanThrough) Game.spawnDebris(wall.x, wall.y, wall.z, App.world.get(wall.x, wall.y, wall.z), 2, wall);
     Net.send({ t: 'sshot', id: s.id, e, tg, dmg });
   },
 
@@ -623,7 +643,10 @@ const Soldiers = {
   // Боевик подстрелил рядового (хост решил, попал ли)
   hitByMob(id, dmg, from) {
     const s = this.byId(id);
-    if (s && s.mine) this.damage(id, dmg, from, -1);
+    if (!s || !s.mine) return;
+    const i = Mobs.list.indexOf(from);
+    if (i >= 0) { s.hitBy = 'M' + i; s.hitT = 4; s.scanT = 0; } // 4 с отвечает в первую очередь ему
+    this.damage(id, dmg, from, -1);
   },
 
   // ============================================================

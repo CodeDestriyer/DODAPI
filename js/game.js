@@ -59,6 +59,7 @@ const Game = {
     // террористы «Зачистки» сильнее обычных боевиков — их числа накладываем поверх (config.js, HUNT)
     Object.assign(MOB, MOB_DEFAULT, this.mode === 'hunt' ? HUNT.mob : {});
     Object.assign(MOB_AK, MOB_AK_DEFAULT, this.mode === 'hunt' ? HUNT.ak : {});
+    Object.assign(SOLDIER, SOLDIER_DEFAULT, this.mode === 'hunt' ? HUNT.soldier : {});
     buildMap(App.world, this.mode); // карта режима нужна сразу: по ней расставляются торговцы, боевики, генераторы
     App.player.hand.setTeam(team);
     this.traders = [];
