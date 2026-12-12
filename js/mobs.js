@@ -250,7 +250,7 @@ const Mobs = {
     this.time = 0;
     this.alertT = -1e9; // до какого времени тревога (все начеку)
     this.ground = undefined; // уровень земли (считается в thinkSmart)
-    this.intel = null;  // v0.64: где тебя видели последний раз — знают все {p, t, key}
+    this.intel = null;  // v0.69: где тебя видели последний раз — знают все {p, t, key}
     this.track = new Map(); // скорость целей (для упреждения «где был только что»)
   },
 
@@ -259,7 +259,7 @@ const Mobs = {
 
   // ----- Мозги (только у хоста). targets — [{team, pos (ноги), eye (высота глаз над ногами), key, sid — номер рядового}] -----
   think(dt, targets) {
-    if (MOB.smart) return this.thinkSmart(dt, targets); // «Зачистка» (v0.64) — умные террористы, см. ниже
+    if (MOB.smart) return this.thinkSmart(dt, targets); // «Зачистка» (v0.69) — умные террористы, см. ниже
     const W = App.world;
     this.time += dt;
     for (const m of this.list) {
@@ -350,7 +350,7 @@ const Mobs = {
   },
 
   // ============================================================
-  // УМНЫЕ ТЕРРОРИСТЫ («Зачистка», v0.64). Только у хоста. Числа — HUNT.mob в config.js.
+  // УМНЫЕ ТЕРРОРИСТЫ («Зачистка», v0.69). Только у хоста. Числа — HUNT.mob в config.js.
   // Каждый живёт по простым состояниям (m.state):
   //  'post'  — ходит по посту, ничего не знает;
   //  'fight' — видит цель и бьёт очередями; отстрелял 1–2 очереди — 'hide';
