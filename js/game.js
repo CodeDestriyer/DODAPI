@@ -223,6 +223,7 @@ const Game = {
     const back = Math.exp(-9 * dt); // плавно и одинаково при любой частоте кадров
     this.xhairY *= back; this.xhairX *= back;
     UI.crosshair(isGun ? this.gunSpread(G) : 0, this.xhairX, this.xhairY);
+    if (!held || held.kind !== 'sledge' || !this.alive) { this.sledgeT = null; P.hand.strike = null; } // кувалду убрали — замах сорвался
     if (!this.canAct()) { this.breaking = null; P.aiming = false; return; }
 
     const eye = P.eyePos(), dir = P.lookDir();
@@ -254,8 +255,10 @@ const Game = {
     }
     P.aiming = false;
 
+    // ---------- кувалда (v0.55): ЛКМ — тяжёлый удар с замахом, а не «держать и ломать» ----------
+    if (held && held.kind === 'sledge') this.sledgeUpdate(dt, block, enemyDist, mob, dir);
     // ---------- ЛКМ: удар ----------
-    if (Input.mouseLeftPressed) {
+    else if (Input.mouseLeftPressed) {
       P.hand.swing();
       Net.send({ t: 'swing' });
       if (enemyDist !== null) { if (this.hitCd <= 0) this.attack(dir); }
@@ -265,7 +268,7 @@ const Game = {
 
     // ---------- зажатая ЛКМ: ломаем блок ----------
     this.breakCd -= dt;
-    if (Input.mouseLeft && block && this.canBreak(block.x, block.y, block.z, Input.mouseLeftPressed)) {
+    if (!(held && held.kind === 'sledge') && Input.mouseLeft && block && this.canBreak(block.x, block.y, block.z, Input.mouseLeftPressed)) {
       const b = this.breaking;
       if (!b || b.x !== block.x || b.y !== block.y || b.z !== block.z) this.breaking = { x: block.x, y: block.y, z: block.z, f: 0, tick: 0 };
       const type = W.get(block.x, block.y, block.z), def = BLOCKS[type];
@@ -273,7 +276,6 @@ const Game = {
         // время: в воздухе — в AIR_BREAK_SLOW раз медленнее
         let need = def.time;
         if (!P.onGround) need *= AIR_BREAK_SLOW;
-        if (held && held.kind === 'sledge') need /= SLEDGE.breakMul; // кувалда — быстрее
         this.breaking.f += dt / need;
         // каждые 0.2 с — стук, взмах и пара крошек
         if ((this.breaking.tick -= dt) <= 0) {
@@ -298,6 +300,42 @@ const Game = {
     // ---------- ПКМ: поставить блок к грани под прицелом ----------
     if (isBlock && block && Input.mouseRight && (Input.mouseRightPressed || this.placeCd <= 0))
       if (this.placeAt(block.x + block.nx, block.y + block.ny, block.z + block.nz)) this.placeCd = PLACE_REPEAT;
+  },
+
+  // ---------- Кувалда (v0.55, выбор владельца «тяжёлый удар») ----------
+  // ЛКМ (или зажатая ЛКМ — раз за разом) запускает удар: замах SLEDGE.windup секунд → удар → отход SLEDGE.recover.
+  // В момент удара бьём то, что под прицелом СЕЙЧАС: соперника/боевика (SLEDGE.dmg) или блок — блок получает
+  // SLEDGE.power «секунд ломания рукой» (дерево — с одного удара, крепкий камень — с трёх). Трещины копятся,
+  // пока бьёшь в тот же блок; перевёл прицел на другой — начинается заново.
+  sledgeUpdate(dt, block, enemyDist, mob, dir) {
+    const P = App.player, W = App.world;
+    const s = this.sledgeHit; // сколько уже набито в блок: {x, y, z, f}
+    const same = s && block && s.x === block.x && s.y === block.y && s.z === block.z;
+    if (same) this.showCrack(s.x, s.y, s.z, s.f); // трещины видно, пока смотришь на этот блок
+    if (this.sledgeT == null) {
+      if (!Input.mouseLeft) return;
+      this.sledgeT = 0; this.sledgeDone = false;
+      Net.send({ t: 'swing' });
+      Sound.play('swing');
+    }
+    this.sledgeT += dt;
+    P.hand.strike = this.sledgeT; // рука рисует замах по этому времени
+    if (!this.sledgeDone && this.sledgeT >= SLEDGE.windup) {
+      this.sledgeDone = true;
+      P.shake = Math.max(P.shake || 0, 0.012);
+      if (enemyDist !== null) this.attack(dir);
+      else if (mob) this.attackMob(mob.i, this.hitDamage().dmg);
+      else if (block && this.canBreak(block.x, block.y, block.z, true)) {
+        if (!same) this.sledgeHit = { x: block.x, y: block.y, z: block.z, f: 0 };
+        const h = this.sledgeHit, type = W.get(h.x, h.y, h.z);
+        h.f += SLEDGE.power / BLOCKS[type].time / (P.onGround ? 1 : AIR_BREAK_SLOW); // в воздухе — слабее, как и рукой
+        Sound.block('dig', type, block);
+        this.spawnDebris(h.x, h.y, h.z, type, 6, block);
+        if (h.f >= 1) { this.breakBlock(h.x, h.y, h.z); this.sledgeHit = null; this.crack.visible = false; }
+        else this.showCrack(h.x, h.y, h.z, h.f);
+      }
+    }
+    if (this.sledgeT >= SLEDGE.windup + SLEDGE.recover) { this.sledgeT = null; P.hand.strike = null; }
   },
 
   // ---------- Стволы (пистолет, автомат) ----------
