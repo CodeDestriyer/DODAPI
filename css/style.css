@@ -190,7 +190,7 @@ img.coin { width: 18px; height: 18px; image-rendering: pixelated; vertical-align
 .orow button[data-o="bed"] { background: #6a3a34; border-color: #1e0e0c; box-shadow: inset 0 -3px 0 #4a2622, inset 0 3px 0 #8a524a; }
 .orow button[data-o="bed"]:hover { background: #82463e; }
 
-/* ===== Камера FPV-дрона (v0.58): мыло, блёклые цвета, снег, надписи ===== */
+/* ===== Камера FPV-дрона (v0.59): мыло, блёклые цвета, снег, надписи ===== */
 #game.fpvCam { image-rendering: pixelated; filter: saturate(0.35) contrast(1.35) brightness(1.08) sepia(0.12); }
 #fpv { position: absolute; inset: 0; overflow: hidden; }
 #fpvNoise { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
