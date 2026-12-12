@@ -140,6 +140,7 @@ const Soldiers = {
   stand(x, y, z, ctx) {
     if (x < 0 || z < 0 || x >= WORLD.X || z >= WORLD.Z || y < 1 || y >= WORLD.Y - 2) return Infinity;
     if (ctx.ban.has(this.key(x, y, z))) return Infinity;
+    if (ctx.ok && !ctx.ok(x, y, z)) return Infinity; // свой запрет (террористы: не выходить из застройки)
     const W = App.world, t0 = W.get(x, y, z);
     if (this.low(t0)) return W.get(x, y + 1, z) === B.AIR && W.get(x, y + 2, z) === B.AIR ? 0 : Infinity; // стоим на кровати — голова выше
     if (!W.solid(x, y - 1, z)) return Infinity; // не на чем стоять
