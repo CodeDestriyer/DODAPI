@@ -14,14 +14,17 @@
 //    если кто-то поставил блок прямо в машину, она не застрянет навсегда, а сможет выехать.
 //  • Сеть: 'car' — где моя машина (часто, пока едет; раз в секунду, пока стоит). Соперник только рисует.
 //    В сообщении 'pos' поле car: 1 — «я за рулём» (соперник рисует тебя сидящим).
-//  • Пока НЕ умеет (следующие шаги): давить, ломаться, возить пассажира, мешать ходить пешком (сквозь неё проходят),
+//  • v0.86: твёрдая (сквозь не пройти, можно залезть), пассажирское место (своё — с правой стороны), прямое попадание РПГ/дрона — горит.
+//  • Пока НЕ умеет (следующие шаги): давить, возить другого игрока,
 //    ловить пули (пули пролетают). Все числа — CAR в config.js.
 // ============================================================
 
 const Car = {
   mine: null,          // моя машина: { m, pos, yaw, speed, steer, vy, sendT, engine }
   driving: false,      // я сижу за рулём
+  passenger: false,    // я сижу на пассажирском сиденье (v0.86): машина не едет, зато можно стрелять
   others: new Map(),   // машины соперника: команда → { m, pos, yaw, tp, tyaw, steer, speed, drv, seen, engine }
+  wrecks: [],          // сгоревшие остовы (v0.86): { m, pos, yaw, t, fireT, smokeT, crackT } — стоят до конца матча
   told: false,         // подсказку про управление показали
 
   // ---------- Модель: квадратный открытый внедорожник. Нос — к −z, начало координат — на земле посередине ----------
@@ -71,7 +74,7 @@ const Car = {
     box(W - 0.06, 0.045, 0.045, BLACK, 0, 1.95, wz);
     const glass = new THREE.Mesh(new THREE.BoxGeometry(W - 0.14, 0.72, 0.015),
       new THREE.MeshBasicMaterial({ color: 0xa8c8d8, transparent: true, opacity: 0.12, depthWrite: false }));
-    glass.position.set(0, 1.58, wz); g.add(glass);
+    glass.position.set(0, 1.58, wz); glass.userData.glass = true; g.add(glass);
     // сиденья: водитель слева (x < 0), пассажир справа, сзади лавка
     for (const s of [-1, 1]) {
       box(0.6, 0.15, 0.55, SEAT, s * 0.45, 0.67, 0.3);               // подушка (верх — 0.75)
@@ -81,11 +84,15 @@ const Car = {
     // руль перед водителем: колонка + обод из 4 перекладин
     const wheelG = new THREE.Group();
     wheelG.position.set(-0.45, 1.15, -0.12);
-    wheelG.rotation.x = -1.0;
+    wheelG.rotation.x = 1.0; // ось руля смотрит на водителя (вверх-назад), как продолжение колонки
     g.add(wheelG);
-    box(0.36, 0.04, 0.04, BLACK, 0, 0, 0.16, wheelG); box(0.36, 0.04, 0.04, BLACK, 0, 0, -0.16, wheelG);
-    box(0.04, 0.04, 0.36, BLACK, 0.16, 0, 0, wheelG); box(0.04, 0.04, 0.36, BLACK, -0.16, 0, 0, wheelG);
-    box(0.04, 0.04, 0.3, BLACK, 0, 0, 0, wheelG);                    // спица
+    const R = 0.18; // обод — восьмиугольник из 8 перекладин (квадратный при повороте выглядел как прямой)
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4 + Math.PI / 8;
+      box(2 * R * Math.sin(Math.PI / 8) + 0.04, 0.04, 0.045, BLACK, Math.cos(a) * R, 0, Math.sin(a) * R, wheelG).rotation.y = -(a + Math.PI / 2);
+    }
+    box(0.04, 0.035, R * 2, BLACK, 0, 0, 0, wheelG);                  // спица сверху вниз
+    box(0.08, 0.045, 0.05, 0xc8b070, 0, 0.002, -R, wheelG);           // светлая метка на ободе сверху — видно, куда повёрнут
     box(0.05, 0.05, 0.5, BLACK, -0.45, 1.06, -0.3).rotation.x = -0.6; // рулевая колонка к щитку
     g.userData.steering = wheelG;
     // запаска на заднем борту
@@ -100,8 +107,8 @@ const Car = {
       g.add(piv);
       const spin = new THREE.Group();
       piv.add(spin);
-      box(0.3, 0.84, 0.84, BLACK, 0, 0, 0, spin);
-      box(0.3, 0.84, 0.84, BLACK, 0, 0, 0, spin).rotation.x = Math.PI / 4;
+      box(0.3, 0.84, 0.84, BLACK, 0, 0, 0, spin).userData.tire = true;  // шина (сгорит)
+      const t2 = box(0.3, 0.84, 0.84, BLACK, 0, 0, 0, spin); t2.rotation.x = Math.PI / 4; t2.userData.tire = true;
       box(0.32, 0.36, 0.36, METAL, 0, 0, 0, spin);                   // диск
       box(0.33, 0.1, 0.1, 0x55554e, 0, 0, 0, spin);                  // ступица
       g.userData.wheels.push(spin);
@@ -110,7 +117,7 @@ const Car = {
     // тень под машиной
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.3, L + 0.3),
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
-    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; g.add(sh);
+    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; sh.userData.shadow = true; g.add(sh);
     return g;
   },
 
@@ -219,37 +226,51 @@ const Car = {
     return c && Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < CAR.enterDist + 1 && Math.abs(c.pos.y - p.y) < 2;
   },
 
-  // E: сидишь — выйти, рядом со своей — сесть
+  inCar() { return this.driving || this.passenger; },
+
+  // С какой стороны машины стоит игрок: слева — водительская дверь, справа — пассажирская
+  sideSeat(pos) {
+    const c = this.mine, dx = pos.x - c.pos.x, dz = pos.z - c.pos.z;
+    const lx = dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw); // в осях машины: < 0 — слева
+    return lx > 0 ? 'pass' : 'drive';
+  },
+
+  // E: сидишь — выйти, рядом со своей — сесть (на то место, с чьей стороны стоишь)
   toggle() {
-    if (this.driving) { this.exit(); return; }
+    if (this.inCar()) { this.exit(); return; }
     if (this.near()) this.enter();
   },
 
-  enter() {
+  enter(which) {
     const c = this.mine, P = App.player;
-    if (!c || this.driving || !Game.alive) return;
-    this.driving = true;
-    P.driving = true;
+    if (!c || this.inCar() || !Game.alive) return;
+    which = which || this.sideSeat(P.pos);
+    this.driving = which === 'drive';
+    this.passenger = !this.driving;
+    P.driving = true; // тело само не ходит (player.js) — на любом сиденье
     P.aiming = false; P.sneaking = false; P.sprinting = false;
     P.vel.set(0, 0, 0);
     Game.breaking = null;
     Game.stopHeal();
     if (!c.engine) c.engine = Sound.engine();
     Sound.play('door');
-    if (!this.told) { this.told = true; UI.feed('W/S — газ и тормоз, A/D — руль, Пробел — ручник, E — выйти'); }
-    this.seat();
+    if (this.driving && !this.told) { this.told = true; UI.feed('W/S — газ и тормоз, A/D — руль, Пробел — ручник, E — выйти'); }
+    if (this.passenger && !this.toldPass) { this.toldPass = true; UI.feed('Ты на пассажирском — отсюда можно стрелять. Сесть за руль — выйди и подойди слева. E — выйти'); }
+    this.seat(true);
   },
 
   // Выйти: встаём слева от машины (там водительская дверь), занято — справа, сзади, спереди, сверху
   exit(silent) {
-    if (!this.driving) return;
-    this.driving = false;
+    if (!this.inCar()) return;
+    const wasPass = this.passenger;
+    this.driving = this.passenger = false;
     const P = App.player, c = this.mine;
     P.driving = false;
     if (c && c.engine) c.engine.set(30, 0);
     if (silent || !c) return;
     const hw = CAR.width / 2 + 0.45, hl = CAR.length / 2 + 0.45;
-    for (const [lx, lz] of [[-hw, 0], [hw, 0], [0, hl], [0, -hl]]) {
+    // выходим в свою дверь: водитель — налево, пассажир — направо
+    for (const [lx, lz] of wasPass ? [[hw, 0], [-hw, 0], [0, hl], [0, -hl]] : [[-hw, 0], [hw, 0], [0, hl], [0, -hl]]) {
       const p = this.toWorld(c.pos.x, c.pos.z, c.yaw, lx, lz);
       for (const dy of [0, 1, -1]) {
         const y = c.pos.y + dy;
@@ -260,15 +281,18 @@ const Car = {
     P.vel.set(0, 0, 0);
   },
 
-  // Посадить тело на водительское место и поставить камеру в глаза (раньше, чем мир нарисуется — без дрожи)
-  seat() {
+  // Посадить тело на своё место и поставить камеру в глаза (раньше, чем мир нарисуется — без дрожи).
+  // full — ещё и поворот камеры заново (при посадке); иначе поворот уже поставил player.js (с отдачей и т.п.)
+  seat(full, dyaw = 0) {
     const c = this.mine, P = App.player;
-    const s = this.toWorld(c.pos.x, c.pos.z, c.yaw, -0.45, 0.35);
+    const s = this.toWorld(c.pos.x, c.pos.z, c.yaw, this.passenger ? 0.45 : -0.45, 0.35);
     P.pos.set(s.x, c.pos.y, s.z); // ноги «на земле»: бёдра как раз на подушке (0.75), глаза — на PLAYER.eye
     P.vel.set(0, 0, 0);
     P.onGround = true;
+    if (Drone.piloting()) return; // пассажир запустил дрон — камерой управляет дрон
     App.camera.position.set(P.pos.x, P.pos.y + PLAYER.eye, P.pos.z);
-    App.camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
+    if (full) App.camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
+    else App.camera.rotation.y += dyaw;
   },
 
   // Всё убрать (новый раунд)
@@ -277,6 +301,8 @@ const Car = {
     if (this.mine) { App.scene.remove(this.mine.m); if (this.mine.engine) this.mine.engine.stop(); }
     this.mine = null;
     for (const t of [...this.others.keys()]) this.remove(t);
+    for (const w of this.wrecks) App.scene.remove(w.m);
+    this.wrecks = [];
   },
 
   // ---------- Каждый кадр ----------
@@ -284,11 +310,12 @@ const Car = {
     const c = this.mine;
     if (c) this.drive(c, dt);
     this.updateOthers(dt);
+    this.updateWrecks(dt);
   },
 
   drive(c, dt) {
     const G = Game, P = App.player;
-    if (this.driving && (!G.alive || G.phase === 'end')) this.exit(true);
+    if (this.inCar() && (!G.alive || G.phase === 'end')) this.exit(true);
     const ctl = this.driving && Input.locked && G.fighting() && !G.panelOpen();
     // ----- педали и руль -----
     let gas = 0, turn = 0;
@@ -303,7 +330,7 @@ const Car = {
     else if (gas < 0) c.speed = c.speed > 0 ? toward(c.speed, 0, CAR.brake) : toward(c.speed, -CAR.maxBack, CAR.accel);
     else c.speed = toward(c.speed, 0, CAR.roll);
     if (ctl && Input.down('Space')) c.speed = toward(c.speed, 0, CAR.handbrake);
-    c.steer = toward(c.steer, turn * CAR.steer, CAR.steerRate);
+    c.steer = toward(c.steer, turn * CAR.steer, turn && Math.sign(turn) === Math.sign(c.steer || turn) ? CAR.steerRate : CAR.steerBack);
 
     // ----- двигаемся мелкими шагами -----
     const yaw0 = c.yaw;
@@ -347,9 +374,9 @@ const Car = {
     c.spin -= c.speed * dt / 0.42;
     this.place(c);
     if (c.engine) c.engine.set(32 + 7 * Math.abs(c.speed) + (gas ? 6 : 0), this.driving ? 0.09 + 0.05 * Math.abs(gas) : 0);
-    if (this.driving) {
+    if (this.inCar()) {
       P.yaw += c.yaw - yaw0; // взгляд поворачивается вместе с машиной
-      this.seat();
+      this.seat(false, c.yaw - yaw0);
     }
     if ((c.sendT -= dt) <= 0) this.send(Math.abs(c.speed) > 0.05);
   },
@@ -361,7 +388,7 @@ const Car = {
     const u = c.m.userData;
     u.wheels.forEach((w) => (w.rotation.x = c.spin || 0));
     u.front.forEach((p) => (p.rotation.y = c.steer || 0));
-    u.steering.rotation.z = -(c.steer || 0) * 3;
+    u.steering.rotation.y = (c.steer || 0) * 3; // руль крутится вокруг своей оси: налево (A) — против часовой
   },
 
   send(moving) {
@@ -420,6 +447,151 @@ const Car = {
       o.spin -= o.speed * dt / 0.42;
       this.place(o);
       if (o.engine) o.engine.set(32 + 7 * Math.abs(o.speed), o.drv ? 0.4 * Sound.far({ x: o.pos.x - 0.5, y: o.pos.y - 0.5, z: o.pos.z - 0.5 }, 40) : 0);
+    }
+  },
+
+  // ---------- Машина твёрдая (v0.86): сквозь неё не пройти, на неё можно залезть ----------
+  // Все машины на карте как препятствия: { pos, yaw, top } (top — высота кузова; у остова ниже — он на дисках)
+  solids() {
+    const list = [];
+    if (this.mine) list.push({ pos: this.mine.pos, yaw: this.mine.yaw, top: 1.25 });
+    for (const o of this.others.values()) list.push({ pos: o.pos, yaw: o.yaw, top: 1.25 });
+    for (const w of this.wrecks) list.push({ pos: w.pos, yaw: w.yaw, top: 1.0 });
+    return list;
+  },
+
+  // Тело игрока (ноги px,py,pz, полуширина hw, рост H) в машине? В осях машины — прямоугольник, раздутый на hw.
+  // Возвращает столкновение в формате LocalPlayer.collides (верх/низ; ближние грани так, что шаг откатывается) или null
+  bodyHit(px, py, pz, hw, H) {
+    let res = null;
+    for (const c of this.solids()) {
+      const bottom = c.pos.y + 0.1, top = c.pos.y + c.top;
+      if (py >= top || py + H <= bottom) continue;
+      const dx = px - c.pos.x, dz = pz - c.pos.z, co = Math.cos(c.yaw), si = Math.sin(c.yaw);
+      const lx = dx * co - dz * si, lz = dx * si + dz * co;
+      if (Math.abs(lx) >= CAR.width / 2 + hw || Math.abs(lz) >= CAR.length / 2 + hw) continue;
+      if (!res) res = { top, bottom, x0: px + hw, x1: px - hw, z0: pz + hw, z1: pz - hw };
+      else { res.top = Math.max(res.top, top); res.bottom = Math.min(res.bottom, bottom); }
+    }
+    return res;
+  },
+
+  // Машина наехала на тебя (или ты в ней застрял) — выталкиваем вбок по кратчайшему пути
+  pushOut(p, hw) {
+    for (const c of this.solids()) {
+      const top = c.pos.y + c.top;
+      if (p.y >= top - 0.35 || p.y + PLAYER.height <= c.pos.y + 0.1) continue; // стоишь на ней — не толкаем
+      const dx = p.x - c.pos.x, dz = p.z - c.pos.z, co = Math.cos(c.yaw), si = Math.sin(c.yaw);
+      let lx = dx * co - dz * si, lz = dx * si + dz * co;
+      const ex = CAR.width / 2 + hw - Math.abs(lx), ez = CAR.length / 2 + hw - Math.abs(lz);
+      if (ex <= 0 || ez <= 0) continue;
+      if (ex < ez) lx += Math.sign(lx || 1) * (ex + 0.01); else lz += Math.sign(lz || 1) * (ez + 0.01);
+      const w = this.toWorld(c.pos.x, c.pos.z, c.yaw, lx, lz);
+      p.x = w.x; p.z = w.z;
+    }
+  },
+
+  // ============================================================
+  // ПОДБИТЫЙ ВЕЗДЕХОД (v0.86, решение владельца): прямое попадание РПГ или FPV-дрона — экипаж погибает,
+  // машина загорается и остаётся стоять чёрным горящим остовом до конца матча. Взрыв рядом (не прямо) машину не трогает.
+  // Попадание считает тот, чья ракета/дрон (как всё у ракет): своя машина — сгорает сразу, чужая — шлём 'carHit' хозяину,
+  // он сжигает её у себя и шлёт 'carWreck' (где остов) — так остов стоит у обоих в одном месте.
+  // ============================================================
+
+  // Во что из машин попадает луч (ракета, дрон): моя, соперника, остовы (team −1 — просто препятствие).
+  // → { team, dist } ближайшей или null
+  rayHitAny(origin, dir, maxDist) {
+    let best = null;
+    const test = (c, team) => {
+      const d = this.rayHit(origin, dir, maxDist, c);
+      if (d !== null && (!best || d < best.dist)) best = { team, dist: d };
+    };
+    if (this.mine && !this.inCar()) test(this.mine, Game.myTeam); // из машины (пассажир) — своя не мешает своей ракете
+    for (const [team, o] of this.others) test(o, team);
+    for (const w of this.wrecks) test(w, -1);
+    return best;
+  },
+
+  // Ракета/дрон попали прямо в машину команды team (зовёт тот, чья ракета)
+  directHit(team) {
+    if (team < 0) return;                      // в остов — просто взрыв
+    if (team === Game.myTeam) { this.destroyMine(false); return; }
+    Net.send({ t: 'carHit', team });           // чужая — сожжёт хозяин
+    UI.feed('Вездеход соперника подбит!');
+  },
+
+  // Моя машина подбита: водитель (я) погибает, машина — в остов. byEnemy — подбил соперник
+  destroyMine(byEnemy) {
+    const c = this.mine;
+    if (!c) return;
+    const inside = this.inCar();
+    this.exit(true);
+    this.mine = null;
+    if (c.engine) c.engine.stop();
+    this.makeWreck(c.m, c.pos, c.yaw);
+    const r = (v) => Math.round(v * 100) / 100;
+    Net.send({ t: 'carWreck', p: [r(c.pos.x), r(c.pos.y), r(c.pos.z)], y: r(c.yaw) });
+    UI.feed(byEnemy ? 'Твой вездеход подбили — он горит!' : 'Вездеход сгорел');
+    if (inside && Game.alive && Game.fighting()) { Game.hp = 0; Game.die(byEnemy, 'сгорел в вездеходе'); }
+  },
+
+  // Соперник сообщил: его машина сгорела вот здесь
+  onWreck(m, team) {
+    let o = this.others.get(team);
+    if (o) { this.others.delete(team); if (o.engine) o.engine.stop(); }
+    else { o = { m: this.buildModel(team) }; App.scene.add(o.m); }
+    this.makeWreck(o.m, new THREE.Vector3(...m.p), m.y);
+  },
+
+  // Перекрасить модель в обгоревшую: всё чёрное с бурыми подпалинами, стекло лопнуло, шины сгорели (машина осела)
+  makeWreck(model, pos, yaw) {
+    const mats = new Map();
+    const SOOT = [0x141210, 0x1c1916, 0x24201c, 0x2c2723], RUST = [0x3e2416, 0x4a2c1a, 0x33261e];
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      if (o.userData.shadow) return;
+      if (o.userData.glass || o.userData.tire) { o.visible = false; return; }
+      const col = Math.random() < 0.22 ? RUST[(Math.random() * RUST.length) | 0] : SOOT[(Math.random() * SOOT.length) | 0];
+      if (!mats.has(col)) mats.set(col, new THREE.MeshLambertMaterial({ color: col }));
+      o.material = mats.get(col);
+    });
+    const lift = 0.24; // без шин — на дисках, ниже
+    model.position.set(pos.x, pos.y - lift, pos.z);
+    model.rotation.set((Math.random() - 0.5) * 0.06, yaw, (Math.random() - 0.5) * 0.08); // чуть перекосило
+    model.userData.steering.rotation.y = 0;
+    this.wrecks.push({ m: model, pos: pos.clone(), yaw, t: 0, fireT: 0, smokeT: 0, crackT: 0 });
+  },
+
+  // Огонь и дым над остовами. Первые CAR.burnTime секунд горит, потом тлеет (только дымит) — и так до конца матча
+  updateWrecks(dt) {
+    const cam = App.camera.position, rnd = () => Math.random() - 0.5;
+    for (const w of this.wrecks) {
+      w.t += dt;
+      if (cam.distanceTo(w.pos) > 90) continue; // далеко — не тратим силы на частицы
+      const burning = w.t < CAR.burnTime;
+      // где горит: под капотом, в салоне, сзади (в осях машины; y — над землёй)
+      const spot = (y) => {
+        const e = [[0, -1.2], [-0.45, 0.3], [0.45, 0.3], [0, 1.3]][(Math.random() * 4) | 0];
+        const p = this.toWorld(w.pos.x, w.pos.z, w.yaw, e[0] + rnd() * 0.6, e[1] + rnd() * 0.6);
+        return new THREE.Vector3(p.x, w.pos.y + y, p.z);
+      };
+      if (burning) {
+        const rate = w.t < 4 ? CAR.fireRate * 1.6 : CAR.fireRate; // сначала полыхает сильнее
+        w.fireT += dt * rate;
+        while (w.fireT >= 1) {
+          w.fireT -= 1;
+          const hot = Math.random();
+          Game.puff(spot(0.75 + Math.random() * 0.3), 0.3 + Math.random() * 0.35, hot < 0.3 ? 0xffe070 : hot < 0.7 ? 0xff9a28 : 0xe0501a,
+            0.35 + Math.random() * 0.35, -0.7, new THREE.Vector3(rnd() * 0.6, 1.6 + Math.random() * 1.4, rnd() * 0.6));
+        }
+        if ((w.crackT -= dt) <= 0) { w.crackT = 0.12 + Math.random() * 0.3; Sound.play('fire', { x: w.pos.x - 0.5, y: w.pos.y, z: w.pos.z - 0.5 }); }
+      }
+      w.smokeT += dt * (burning ? CAR.smokeRate : CAR.smokeRate * 0.35);
+      while (w.smokeT >= 1) {
+        w.smokeT -= 1;
+        Game.puff(spot(1.4 + Math.random() * 0.4), 0.5 + Math.random() * 0.4, burning ? 0x1e1c1a : 0x3a3836,
+          2.5 + Math.random() * 1.5, 2.2, new THREE.Vector3(rnd() * 0.5 + 0.3, 1.1 + Math.random() * 0.6, rnd() * 0.5));
+      }
     }
   },
 };

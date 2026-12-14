@@ -15,6 +15,11 @@
 //  • упёрся — прыгает; не помогло за 2 с — запоминает «тут не пройти» и ищет другой путь;
 //  • цель недостижима (ты на башне без лестницы) — идёт в самую близкую точку, куда можно дойти.
 // Числа — SOLDIER в config.js.
+//
+// МЕДИК (v0.80) — тот же рядовой (s.medic = true): стреляет, слушает приказы, но ещё и лечит.
+// Кого — pickPatient: ПЕРВЫМ командира (тебя), потом самого тяжёлого своего рядового/медика поблизости, потом себя.
+// Идёт к раненому (бегом), встаёт рядом и перевязывает (treat): +MEDIC.heal раз в MEDIC.every с. Пока перевязывает
+// другого — не стреляет; себя лечит, только когда тихо. Числа — MEDIC в config.js.
 // ============================================================
 
 const ORDER_NAMES = { follow: 'за мной', stay: 'стоит', bed: '⚔ кровать', clear: '⚔ зачистка' };
@@ -47,12 +52,13 @@ const Soldiers = {
   mine() { return this.list.filter((s) => s.mine && s.alive); },
 
   // Создать рядового (вид + мозги). mine — наш (управляем мы)
-  make(id, team, mine, x, y, z) {
-    const view = new MobView(this.scene, true, team);
+  make(id, team, mine, x, y, z, medic = false) {
+    const view = new MobView(this.scene, true, team, medic ? 'medic' : '');
     view.snap(x, y, z, 0);
     view.setHp(SOLDIER.hp);
     const s = {
-      id, team, mine, view, alive: true, hp: SOLDIER.hp, removeT: 0,
+      id, team, mine, medic, view, alive: true, hp: SOLDIER.hp, removeT: 0,
+      patient: null, patientKey: null, healT: 0, healing: false, // медик: кого лечит
       mode: 'follow', stay: null, hunt: -1, huntT: 0, digPath: false, skip: new Map(),
       body: {
         world: App.world, pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), onGround: false, sneaking: false,
@@ -65,7 +71,7 @@ const Soldiers = {
     };
     if (mine) { // над своими — табличка с приказом
       s.tag = this.makeTag();
-      this.setTag(s.tag, ORDER_NAMES.follow);
+      this.setTag(s.tag, this.tagText(s));
       view.root.add(s.tag);
     }
     this.list.push(s);
@@ -85,6 +91,7 @@ const Soldiers = {
     return sp;
   },
   setTag(sp, text) {
+    sp.userData.text = text;
     const c = sp.userData.canvas, ctx = c.getContext('2d');
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.font = 'bold 36px sans-serif';
@@ -98,11 +105,11 @@ const Soldiers = {
   },
 
   // ---------- Покупка: рядовой появляется рядом с тобой ----------
-  buy() {
+  buy(medic = false) {
     const P = App.player, spot = this.freeSpot(P.pos);
-    const s = this.make(Game.myTeam * 100000 + (++this.seq), Game.myTeam, true, spot.x, spot.y, spot.z);
+    const s = this.make(Game.myTeam * 100000 + (++this.seq), Game.myTeam, true, spot.x, spot.y, spot.z, medic);
     s.yaw = P.yaw; s.view.snap(spot.x, spot.y, spot.z, P.yaw);
-    UI.feed('Рядовой прибыл! ПКМ по нему — приказы');
+    UI.feed(medic ? 'Медик прибыл! Лечит тебя первым. ПКМ по нему — приказы' : 'Рядовой прибыл! ПКМ по нему — приказы');
     this.sendT = 0;
   },
 
@@ -270,10 +277,11 @@ const Soldiers = {
   // Пересчитать путь к цели по приказу
   plan(s, goalPos) {
     const from = this.cellOf(s.body.pos);
-    const far = s.mode === 'bed' || s.mode === 'clear';
-    const ctx = { ban: s.ban, dig: s.mode === 'bed', team: s.team, limit: far ? 9000 : 5000, avoid: far ? this.avoidMap(s) : null };
+    const mode = this.goingToHeal(s) ? 'heal' : s.mode; // медик идёт к раненому — как «за мной», только вплотную
+    const far = mode === 'bed' || mode === 'clear';
+    const ctx = { ban: s.ban, dig: mode === 'bed', team: s.team, limit: far ? 9000 : 5000, avoid: far ? this.avoidMap(s) : null };
     let goal, h;
-    if (s.mode === 'clear') {
+    if (mode === 'clear') {
       // зачистка: дойти до места в 5 клетках от террориста, на его этаже (±1), ОТКУДА ЕГО ВИДНО — и там стрелять
       const m = Mobs.list[s.hunt];
       const gx = Math.floor(m.x), gy = Math.floor(m.y + 0.1), gz = Math.floor(m.z);
@@ -289,14 +297,14 @@ const Soldiers = {
         return seen.get(k);
       };
       h = (x, y, z) => Math.hypot(x - gx, z - gz) + Math.abs(y - gy) * 2;
-    } else if (s.mode === 'bed') {
+    } else if (mode === 'bed') {
       const cells = MAP.beds[1 - s.team];
       goal = (x, y, z) => cells.some(([bx, by, bz]) => Math.max(Math.abs(x - bx), Math.abs(z - bz)) <= 1 && y >= by - 1 && y <= by + 1);
       const [bx, by, bz] = cells[0];
       h = (x, y, z) => Math.hypot(x - bx, z - bz) + Math.abs(y - by) * 0.7;
     } else {
       const gx = Math.floor(goalPos.x), gy = Math.floor(goalPos.y + 0.1), gz = Math.floor(goalPos.z);
-      const r = s.mode === 'stay' ? 0 : 2;
+      const r = mode === 'stay' ? 0 : mode === 'heal' ? 1 : 2;
       goal = (x, y, z) => Math.max(Math.abs(x - gx), Math.abs(z - gz)) <= r && y === gy; // рядом и на твоём уровне
       h = (x, y, z) => Math.hypot(x - gx, z - gz) + Math.abs(y - gy) * 0.7;
     }
@@ -304,7 +312,7 @@ const Soldiers = {
     for (const [k, until] of s.ban) if (until < Game.time) s.ban.delete(k);
     let res = this.findPath(from, goal, h, ctx);
     s.digPath = ctx.dig;
-    if (s.mode === 'clear' && !res.found) { // пройти нельзя (заложили вход) — тогда с поломкой стен
+    if (mode === 'clear' && !res.found) { // пройти нельзя (заложили вход) — тогда с поломкой стен
       const res2 = this.findPath(from, goal, h, { ...ctx, dig: true, avoid: null }); // без штрафов: иначе прорубал бы «свою» дорожку сквозь стены
       if (res2.found) { res = res2; s.digPath = true; }
       else { // и так не добраться (крыша домика без лестницы) — этого пока пропускаем, берём следующего
@@ -328,6 +336,9 @@ const Soldiers = {
   think(dt) {
     if (!this.list.some((s) => s.mine && s.alive)) { this.broadcast(dt); return; }
     const targets = this.targets();
+    // где ты стоишь (пока ты в прыжке — берём, где стоял: иначе цель скакала бы вверх-вниз)
+    const P = App.player;
+    if (Game.alive && (P.onGround || !this.ownerAt)) this.ownerAt = P.pos.clone();
     let budget = 2; // путей за кадр (на всех) — чтобы не тормозило, если рядовых много
     for (const s of this.list) {
       if (!s.mine || !s.alive) continue;
@@ -362,9 +373,7 @@ const Soldiers = {
       UI.feed('Рядовой: «Вражеской кровати нет — возвращаюсь к вам!»');
     }
     if (s.mode === 'follow') {
-      if (Game.alive) {
-        // где ты стоишь (пока ты в прыжке — берём, где стоял: иначе цель скакала бы вверх-вниз)
-        if (P.onGround || !this.ownerAt) this.ownerAt = P.pos.clone();
+      if (Game.alive && this.ownerAt) {
         goal = this.ownerAt;
         const d = Math.hypot(goal.x - pos.x, goal.z - pos.z), dy = Math.abs(this.cellOf(goal).y - this.cellOf(pos).y);
         // догоняем, когда отстал или ты на другом уровне; останавливаемся рядом
@@ -388,6 +397,20 @@ const Soldiers = {
         const [bx, by, bz] = cells[0];
         s.dig = { x: bx, y: by, z: bz, f: 0, tick: 0 };
         want = false;
+      }
+    }
+    // ----- медик: раненый важнее приказа (первым — командир) -----
+    if (s.medic) {
+      const p = this.pickPatient(s), key = p ? p.key : null;
+      if (key !== s.patientKey) { // сменился раненый — путь заново
+        s.patientKey = key; s.healT = 0; s.path = []; s.pathT = 0;
+        if (p && p.kind === 'me' && !p.near && Game.time - (this.medFeedT || -99) > 6) { this.medFeedT = Game.time; UI.feed('Медик: «Командир ранен — иду!»'); }
+      }
+      s.patient = p;
+      if (this.goingToHeal(s)) {
+        s.dig = null; // бросает долбить стену/кровать
+        goal = p.pos;
+        want = !p.near;
       }
     }
     s.moving = want;
@@ -430,15 +453,20 @@ const Soldiers = {
       }
     }
 
-    // ----- бой -----
-    this.fight(s, dt, targets);
+    // ----- бой (медик, перевязывая другого, не стреляет) -----
+    const bandage = this.goingToHeal(s) && s.patient.near;
+    if (bandage) { s.cur = null; s.tgt = null; s.burstLeft = 0; s.droneAt = null; }
+    else this.fight(s, dt, targets);
+    if (s.medic) this.treat(s, dt);
+    if (s.tag) { const tx = this.tagText(s); if (tx !== s.tag.userData.text) this.setTag(s.tag, tx); }
 
     // ----- движение (та же физика, что у игрока) -----
     let speed = SOLDIER.walk;
     if (s.mode === 'follow' && goal && pos.distanceTo(goal) > 8) speed = SOLDIER.run; // сильно отстал — бегом
+    if (this.goingToHeal(s) && goal && pos.distanceTo(goal) > 4) speed = SOLDIER.run;  // медик к раненому — бегом
     if (s.burstLeft > 0) speed *= 0.6;                                               // стреляя, идёт медленнее
     const attack = s.mode === 'clear' || s.mode === 'bed';
-    if (attack && dir) { // боевая группа: дистанция в колонне и не отрываться от своих
+    if (attack && dir && !this.goingToHeal(s)) { // боевая группа: дистанция в колонне и не отрываться от своих
       const team = this.squad(s);
       const ahead = team.some((o) => {
         const p = o.view.root.position, ox = p.x - pos.x, oz = p.z - pos.z, od = Math.hypot(ox, oz);
@@ -463,7 +491,10 @@ const Soldiers = {
     this.physics(s, dt, wx, wz);
 
     // ----- куда смотрит -----
-    if (s.droneAt) { // стреляет по дрону
+    if (bandage) { // перевязывает: лицом к раненому, автомат опущен
+      s.yaw = Math.atan2(-(s.patient.pos.x - pos.x), -(s.patient.pos.z - pos.z));
+      s.pitch = -0.7;
+    } else if (s.droneAt) { // стреляет по дрону
       const d = s.droneAt;
       s.yaw = Math.atan2(-(d.x - pos.x), -(d.z - pos.z));
       s.pitch = Math.atan2(d.y - (pos.y + 1.5), Math.hypot(d.x - pos.x, d.z - pos.z));
@@ -480,6 +511,87 @@ const Soldiers = {
     s.view.setTarget(pos.x, pos.y, pos.z, s.yaw);
     s.view.aimPitch = s.pitch;
     return planned;
+  },
+
+  // ============================================================
+  // МЕДИК (v0.80)
+  // ============================================================
+  // Идёт ли медик лечить кого-то другого (не себя)
+  goingToHeal(s) { return !!(s.medic && s.patient && s.patient.kind !== 'self'); },
+
+  // Кого лечить: { kind: 'me' | 'S' | 'self', key, pos, near, s? } или null.
+  // Первым — командир (ты), потом свой раненый рядовой/медик (самый тяжёлый поближе), потом сам.
+  // По приказу «стоять» с места не уходит — только те, кто уже рядом.
+  pickPatient(s) {
+    const pos = s.body.pos, P = App.player, stay = s.mode === 'stay';
+    const near = (p) => Math.hypot(p.x - pos.x, p.z - pos.z) <= MEDIC.reach && Math.abs(p.y - pos.y) < 1.5;
+    const ok = (p) => (stay ? near(p) : pos.distanceTo(p) <= MEDIC.seek);
+    if (Game.alive && Game.fighting() && Game.hp < PLAYER.maxHp) {
+      const at = this.ownerAt || P.pos; // ты в прыжке — идём туда, где стоял
+      if (ok(P.pos)) return { kind: 'me', key: 'me', pos: at, near: near(P.pos) };
+    }
+    let best = null, bestS = Infinity;
+    for (const o of this.list) {
+      if (o === s || !o.mine || !o.alive || o.hp >= SOLDIER.hp) continue;
+      const p = o.body.pos;
+      if (!ok(p)) continue;
+      const sc = pos.distanceTo(p) + 12 * o.hp / SOLDIER.hp; // тяжёлый раненый важнее близкого
+      if (sc < bestS) { bestS = sc; best = o; }
+    }
+    if (best) return { kind: 'S', key: 'S' + best.id, s: best, pos: best.body.pos, near: near(best.body.pos) };
+    if (s.hp < SOLDIER.hp) return { kind: 'self', key: 'self', s, pos, near: true };
+    return null;
+  },
+
+  // Перевязка: раз в MEDIC.every с — +MEDIC.heal раненому. Себя — только когда тихо (никого не видит, по нему не стреляли)
+  treat(s, dt) {
+    const p = s.patient, was = s.healing;
+    s.healing = !!p && p.near && (p.kind !== 'self' || (!s.cur && !s.droneAt && s.hitT <= 0 && !s.moving));
+    if (!s.healing) { s.healT = 0; return; }
+    const pos = s.body.pos;
+    if (!was && p.kind === 'me') Sound.play('medkit');
+    if ((s.healT += dt) < MEDIC.every) return;
+    s.healT = 0;
+    if (p.kind === 'me') {
+      Game.hp = Math.min(PLAYER.maxHp, Game.hp + MEDIC.heal);
+      UI.hud();
+      this.healFx(App.player.pos);
+      if (Game.hp >= PLAYER.maxHp) { Sound.play('healed'); UI.feed('Медик: «Готово, командир! Как новенький»'); }
+    } else {
+      const o = p.s;
+      o.hp = Math.min(SOLDIER.hp, o.hp + MEDIC.heal);
+      o.view.setHp(o.hp);
+      this.sendT = 0;
+      this.healFx(o.body.pos);
+      if (o.hp >= SOLDIER.hp) Sound.play('healed', { x: pos.x - 0.5, y: pos.y + 0.5, z: pos.z - 0.5 });
+    }
+  },
+
+  // Зелёные крестики над тем, кого лечат (видно только хозяину)
+  healFx(at) {
+    if (!this.crossTex) {
+      const c = document.createElement('canvas'); c.width = c.height = 16;
+      const g = c.getContext('2d');
+      g.fillStyle = '#1c4a1c'; g.fillRect(5, 1, 6, 14); g.fillRect(1, 5, 14, 6);
+      g.fillStyle = '#6ae05a'; g.fillRect(6, 2, 4, 12); g.fillRect(2, 6, 12, 4);
+      this.crossTex = new THREE.CanvasTexture(c);
+      this.crossTex.magFilter = THREE.NearestFilter;
+      this.crossTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    this.fx = this.fx || [];
+    for (let i = 0; i < 3; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.crossTex, transparent: true, depthWrite: false }));
+      sp.scale.set(0.22, 0.22, 1);
+      sp.position.set(at.x + (Math.random() - 0.5) * 0.8, at.y + 0.9 + Math.random() * 0.6, at.z + (Math.random() - 0.5) * 0.8);
+      this.scene.add(sp);
+      this.fx.push({ sp, t: 0, life: 0.9 + Math.random() * 0.3 });
+    }
+  },
+
+  // Табличка над своим: приказ, у медика — с крестиком, а когда лечит — «лечит»
+  tagText(s) {
+    if (!s.medic) return ORDER_NAMES[s.mode];
+    return s.healing ? '✚ лечит' : '✚ ' + ORDER_NAMES[s.mode];
   },
 
   // Зачистка: какого террориста идём брать (s.hunt — номер в Mobs.list). Ближайшего, и сначала — на нижних этажах
@@ -776,7 +888,7 @@ const Soldiers = {
     if (s.tag) s.tag.visible = false;
     const coin = byTeam === 1 - s.team ? SOLDIER.reward : 0;
     Net.send({ t: 'sdead', id: s.id, by: byTeam, coin });
-    UI.feed(`Твой рядовой погиб (${how})`);
+    UI.feed(`Твой ${s.medic ? 'медик' : 'рядовой'} погиб (${how})`);
     if (this.ordering === s) this.closeOrders();
   },
 
@@ -784,8 +896,9 @@ const Soldiers = {
   remoteDead(m) {
     const s = this.byId(m.id);
     if (s) { s.alive = false; s.removeT = 3; s.view.setAlive(false); }
-    if (m.by === Game.myTeam && m.coin) { Game.give('coin', m.coin); Sound.play('coin'); UI.feed(Game.free ? 'Рядовой соперника убит' : `Рядовой соперника убит +${m.coin} 🪙`); UI.hud(); }
-    else UI.feed('Рядовой соперника погиб');
+    const who = s && s.medic ? 'Медик' : 'Рядовой';
+    if (m.by === Game.myTeam && m.coin) { Game.give('coin', m.coin); Sound.play('coin'); UI.feed(Game.free ? `${who} соперника убит` : `${who} соперника убит +${m.coin} 🪙`); UI.hud(); }
+    else UI.feed(s && s.medic ? 'Медик соперника погиб' : 'Рядовой соперника погиб');
   },
 
   // Боевик подстрелил рядового (хост решил, попал ли)
@@ -800,7 +913,7 @@ const Soldiers = {
   // ============================================================
   // СЕТЬ
   // ============================================================
-  // Хозяин рассылает своих: [id, x, y, z, yaw, наклон, здоровье]
+  // Хозяин рассылает своих: [id, x, y, z, yaw, наклон, здоровье, медик ли (1/0)]
   broadcast(dt) {
     if (!Net.peers.size || (this.sendT -= dt) > 0) return;
     this.sendT = 1 / MOB_SEND_RATE;
@@ -808,16 +921,16 @@ const Soldiers = {
     if (!mine.length && !this.sentAny) return;
     this.sentAny = mine.length > 0;
     const r = (v) => Math.round(v * 100) / 100;
-    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp]) });
+    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp, s.medic ? 1 : 0]) });
   },
 
   // Пришёл список рядовых соперника
   applyState(arr) {
     const team = Game.enemyTeam(), seen = new Set();
-    for (const [id, x, y, z, yaw, pitch, hp] of arr) {
+    for (const [id, x, y, z, yaw, pitch, hp, medic] of arr) {
       seen.add(id);
       let s = this.byId(id);
-      if (!s) s = this.make(id, team, false, x, y, z);
+      if (!s) s = this.make(id, team, false, x, y, z, !!medic);
       if (!s.alive) continue;
       s.view.setTarget(x, y, z, yaw);
       s.view.aimPitch = pitch;
@@ -842,6 +955,15 @@ const Soldiers = {
   // ============================================================
   update(dt) {
     for (const s of this.list) s.view.update(dt);
+    if (this.fx && this.fx.length) { // крестики лечения: всплывают и тают
+      for (const f of this.fx) {
+        f.t += dt;
+        f.sp.position.y += dt * 0.8;
+        f.sp.material.opacity = Math.max(0, 1 - f.t / f.life);
+      }
+      for (const f of this.fx) if (f.t >= f.life) { this.scene.remove(f.sp); f.sp.material.dispose(); }
+      this.fx = this.fx.filter((f) => f.t < f.life);
+    }
     // погибших убираем, когда доиграла анимация падения
     const gone = this.list.filter((s) => !s.alive && (s.removeT -= dt) <= 0);
     if (gone.length) {
@@ -868,7 +990,7 @@ const Soldiers = {
   setMode(s, mode) {
     s.mode = mode; s.path = []; s.pathT = 0; s.dig = null; s.digPath = mode === 'bed'; s.hunt = -1; s.huntT = 0; s.skip.clear();
     if (mode === 'stay') s.stay = s.body.pos.clone();
-    if (s.tag) this.setTag(s.tag, ORDER_NAMES[mode]);
+    if (s.tag) this.setTag(s.tag, this.tagText(s));
   },
 
   openOrders(s) {
@@ -915,7 +1037,7 @@ const Soldiers = {
     }
     for (const s of list) this.setMode(s, mode);
     if (list.length) {
-      const who = list.length > 1 ? `Рядовые (${list.length})` : 'Рядовой';
+      const who = list.length > 1 ? `Бойцы (${list.length})` : list[0].medic ? 'Медик' : 'Рядовой';
       UI.feed(`${who}: «${{ follow: 'Есть, за вами!', stay: 'Есть стоять здесь!', bed: 'Есть, в атаку на кровать!', clear: 'Есть, зачищаем этажи!' }[mode]}»`);
     }
     this.closeOrders();

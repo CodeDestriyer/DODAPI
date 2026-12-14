@@ -89,6 +89,8 @@ const Forest = {
         // сколько от ствола до поля: нижние ветки не должны нависать там, где голова игрока (иначе камера в листве)
         const room = Math.max(X0 - cx, cx - X1, Z0 - cz, cz - Z1) - 0.05;
         const crown = d < 5 ? G + F.edgeCrown : 0; // у опушки кроны повыше — видно стволы и сумрак за ними
+        // v0.85: за ангарами у торцов карты (x 13..35) кроны не нависают над полем совсем — иначе листва торчит сквозь крышу ангара
+        this.low = (cz < Z0 || cz > Z1) && Math.abs(cx - WORLD.X / 2) < 17 ? Infinity : F.lowBranch;
         if (dead) this.bare(s, cx, G, cz, big, k, rnd, room);
         else if (rnd() < F.spruceShare) this.spruce(s, cx, G, cz, big, k, rnd, room, crown);
         else this.oak(s, cx, G, cz, big, k, rnd, room, crown);
@@ -124,7 +126,7 @@ const Forest = {
     for (let i = 0; i < tiers; i++) {
       let w = (big ? 3.6 : 2.6) * (1 - i / (tiers + 0.5)) + 0.5;
       const y0 = base + i * step;
-      if (y0 < G + F.lowBranch) w = Math.min(w, room);
+      if (y0 < G + this.low) w = Math.min(w, room);
       this.box(s.leaves, x - w, y0, z - w, x + w, y0 + step * 0.92, z + w, k * (0.85 + rnd() * 0.1), F.tint.spruce, true);
     }
   },
@@ -139,7 +141,7 @@ const Forest = {
     if (crown) h = Math.max(h, crown - G + 0.6 + ch * 0.6 + rnd() * 2);
     const y0 = G + h - ch * 0.6;
     let w = big ? 4 + rnd() * 1.5 : 2.4 + rnd() * 1.2;
-    if (y0 - 0.6 < G + F.lowBranch) w = Math.min(w, room);
+    if (y0 - 0.6 < G + this.low) w = Math.min(w, room);
     const tint = F.tint.oak.map((c) => c * (0.85 + rnd() * 0.25));
     this.box(s.leaves, x - w, y0, z - w * 0.8, x + w, y0 + ch, z + w * 0.8, k * (0.9 + rnd() * 0.1), tint, true);
     this.box(s.leaves, x - w * 0.7, y0 - 0.6, z - w, x + w * 0.7, y0 + ch + 1.2, z + w, k * (0.88 + rnd() * 0.1), tint, true);
@@ -158,7 +160,7 @@ const Forest = {
       const y = G + h * (0.4 + rnd() * 0.55), t = big ? 0.22 : 0.15;
       let len = (big ? 2 : 1.2) + rnd() * (big ? 2.5 : 1.6);
       const dir = Math.floor(rnd() * 4), sx = [1, -1, 0, 0][dir], sz = [0, 0, 1, -1][dir];
-      if (y < G + F.lowBranch) len = Math.min(len, room);
+      if (y < G + this.low) len = Math.min(len, room);
       if (len < 0.4) continue;
       const x1 = x + sx * len, z1 = z + sz * len;
       this.box(s.bark, Math.min(x, x1) - t, y, Math.min(z, z1) - t, Math.max(x, x1) + t, y + t * 2, Math.max(z, z1) + t, k * 0.75, null, true);

@@ -88,6 +88,12 @@ class LocalPlayer {
             }
           }
         }
+    // вездеходы тоже твёрдые (v0.86, car.js): сквозь них не пройти, на них можно стоять
+    const car = Car.bodyHit(px, py, pz, hw, H);
+    if (car) {
+      if (!res) res = car;
+      else { res.top = Math.max(res.top, car.top); res.bottom = Math.min(res.bottom, car.bottom); res.x0 = Math.min(res.x0, car.x0); res.x1 = Math.max(res.x1, car.x1); res.z0 = Math.min(res.z0, car.z0); res.z1 = Math.max(res.z1, car.z1); }
+    }
     return res;
   }
 
@@ -147,6 +153,7 @@ class LocalPlayer {
 
     // driving — сидим в вездеходе (car.js): тело ставит машина, мышь смотрит по сторонам
     if (!this.frozen && !this.driving) {
+      Car.pushOut(this.pos, PLAYER.width / 2); // машина наехала — вытолкнуло вбок
       // ----- куда хотим идти -----
       let fx = 0, fz = 0;
       if (ctl) {

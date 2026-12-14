@@ -458,8 +458,9 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
-  } else if (kind === 'soldier') {
-    // рядовой по пояс: каска с полосой команды (tier — номер команды), лицо, камуфляж, автомат поперёк груди
+  } else if (kind === 'soldier' || kind === 'medic') {
+    // рядовой по пояс: каска с полосой команды (tier — номер команды), лицо, камуфляж, автомат поперёк груди.
+    // Медик (v0.80) — то же, но на каске белый круг с красным крестом и белые повязки на рукавах
     const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
     const team = '#' + TEAMS[tier].color.toString(16).padStart(6, '0');
     const look = CAMO[tier], camo = '#' + look.base.toString(16).padStart(6, '0');
@@ -477,6 +478,12 @@ function itemIconURL(kind, tier) {
     fill(3, 12, 13, 13, '#2a2c30');                                // автомат поперёк груди
     fill(2, 12, 4, 13, '#9a5428');                                 // приклад
     fill(9, 14, 10, 15, '#7a3518');                                // магазин
+    if (kind === 'medic') {
+      fill(6, 1, 9, 4, '#f2f2ee');                                 // белый круг на каске…
+      fill(7, 1, 8, 4, '#d02020'); fill(6, 2, 9, 3, '#d02020');    // …и красный крест
+      fill(1, 10, 2, 12, '#f2f2ee'); fill(13, 10, 14, 12, '#f2f2ee'); // белые повязки
+      px(1, 11, '#d02020'); px(14, 11, '#d02020');
+    }
     const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
     const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
     const outline = [];

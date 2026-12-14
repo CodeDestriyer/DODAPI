@@ -225,8 +225,14 @@ const Drone = {
       if (mob && mob.dist < hd) { hd = mob.dist; hitWall = null; direct = mob.i; }
       const sol = Soldiers.rayHit(d.pos, dir, Math.min(hd, reach));
       if (sol && sol.dist < hd) { hd = sol.dist; hitWall = null; direct = 'S' + sol.s.id; }
+      // вездеход (v0.86): врезался прямо в машину — экипаж погибает, машина горит (Car.directHit)
+      let carHit = null;
+      const car = Car.rayHitAny(d.pos, dir, Math.min(hd + 0.3, reach));
+      if (car && car.dist <= hd + 0.3) { carHit = car; if (car.dist < hd) { hd = car.dist; hitWall = null; direct = null; } }
+      if (direct === 'remote' && G.remote.sit && Car.others.has(G.enemyTeam())) carHit = { team: G.enemyTeam() };
       if (hd <= reach) {
         this.explode(d, d.pos.clone().addScaledVector(dir, Math.max(0, hd - R * 0.5)), hitWall, dir, direct);
+        if (carHit) Car.directHit(carHit.team);
         return;
       }
     }
