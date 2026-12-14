@@ -35,15 +35,22 @@ h1 { font-size: 34px; color: #ffd84a; }
 .teamPick button.blue { background: #3450a8; }
 .teamPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
 .skinLine { margin-top: 10px; font-size: 13px; color: #aaa; }
-#menu label { display: block; margin-bottom: 12px; }
-.modes { display: flex; gap: 16px; font-size: 14px; flex-wrap: wrap; }
-.modes label { margin: 0 0 12px !important; cursor: pointer; }
+/* главный экран меню: две большие кнопки «Онлайн» / «Офлайн» */
+.modeBtns { display: flex; flex-direction: column; gap: 12px; }
+button.mode { width: 100%; padding: 18px 20px; text-align: left; }
+button.mode b { display: block; font-size: 26px; }
+button.mode span { display: block; font-size: 14px; color: #e4e4e4; margin-top: 4px; }
+#goOnline { background: #3e6a46; box-shadow: inset -3px -3px 0 #2a4a30, inset 3px 3px 0 #5a8e62; }
+#goOnline:hover { background: #4a7e54; }
+#solo { background: #6a4a2e; box-shadow: inset -3px -3px 0 #4a321e, inset 3px 3px 0 #8e6a46; }
+#solo:hover { background: #7e5a38; }
+button.back { margin-top: 14px; padding: 6px 12px; font-size: 14px; }
 .or { text-align: center; color: #999; margin: 10px 0; }
-.soloDesc { font-size: 13px; color: #bbb; margin-top: 6px; max-width: 340px; }
 .row { display: flex; gap: 8px; }
 .row input { width: 110px; text-transform: uppercase; letter-spacing: 3px; font-weight: bold; }
 .row button { flex: 1; }
 #status { min-height: 22px; margin-top: 10px; color: #ffcf6a; }
+#status:empty { display: none; }
 details { margin-top: 12px; font-size: 14px; color: #ddd; }
 details summary { cursor: pointer; color: #fff; }
 details p { margin: 6px 0; }

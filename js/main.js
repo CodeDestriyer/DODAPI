@@ -61,16 +61,20 @@ function setupMenu() {
   document.title = GAME_TITLE;
   $('name').value = localStorage.getItem('nk_name') || 'Игрок' + ((Math.random() * 900 + 100) | 0);
   const params = new URLSearchParams(location.search);
-  if (params.get('join')) $('code').value = params.get('join').toUpperCase();
-  if (params.has('test') || params.has('local')) $('modeTest').checked = true;
 
-  // Тестовый режим: связь через вкладки этого браузера (BroadcastChannel, интернет не нужен),
-  // можно играть одному; всё в лавке бесплатно, монеток нет (Game.free).
-  const test = () => $('modeTest').checked;
+  // Тестового режима в меню больше нет (v0.64, решение владельца). Скрытая ссылка ?test — только для проверки
+  // разработчиком: связь через вкладки этого браузера (BroadcastChannel), всё в лавке бесплатно (Game.free).
+  const isTest = params.has('test') || params.has('local');
+  const test = () => isTest;
   const mode = () => (test() ? 'local' : 'online');
   const name = () => { const n = $('name').value.trim().slice(0, 14) || 'Игрок'; localStorage.setItem('nk_name', n); return n; };
   let joining = null; // ник гостя, пока ждём 'start' от хоста
-  const busy = (text) => { $('status').textContent = text; $('create').disabled = $('join').disabled = !!text; };
+  // два экрана меню: главный (Онлайн / Офлайн) и онлайн (создать / войти)
+  const showOnline = (on) => { $('menuMain').hidden = on; $('menuOnline').hidden = !on; $('status').textContent = ''; };
+  $('goOnline').onclick = () => showOnline(true);
+  $('back').onclick = () => showOnline(false);
+  if (params.get('join')) { $('code').value = params.get('join').toUpperCase(); showOnline(true); } // пришёл по ссылке друга
+  const busy = (text) => { $('status').textContent = text; $('create').disabled = $('join').disabled = $('back').disabled = !!text; };
 
   Net.on('error', (text) => {
     if (App.started) UI.fatal(text);
@@ -113,7 +117,7 @@ function setupMenu() {
     Net.join(mode(), code);
   };
 
-  // Одиночная «Зачистка»: без комнаты и без сети — сам себе хост (генераторы и террористы работают)
+  // «Офлайн» = одиночная «Зачистка»: без комнаты и без сети — сам себе хост (генераторы и террористы работают)
   $('solo').onclick = () => {
     Net.isHost = true;
     startGame(name(), 0, test(), 'hunt'); // в «Зачистке» ты всегда на красной базе — застройка террористов на синей стороне

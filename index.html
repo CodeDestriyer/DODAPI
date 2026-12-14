@@ -15,20 +15,26 @@
   <div class="panel">
     <h1>DODAPI <span id="version"></span></h1>
 
-    <div class="modes">
-      <label><input type="radio" name="mode" id="modeOnline" checked> Онлайн с другом</label>
-      <label><input type="radio" name="mode" id="modeTest"> Тестовый режим (всё бесплатно)</label>
+    <!-- Главный экран меню: два режима -->
+    <div id="menuMain" class="modeBtns">
+      <button id="goOnline" class="mode">
+        <b>Онлайн</b><span>Кровати 1 на 1 с другом — по коду комнаты</span>
+      </button>
+      <button id="solo" class="mode">
+        <b>Офлайн</b><span>«Зачистка»: ты один против террористов в многоэтажке</span>
+      </button>
     </div>
 
-    <button id="create" class="big">Создать комнату</button>
-    <div class="or">или</div>
-    <div class="row">
-      <input id="code" placeholder="КОД" maxlength="5">
-      <button id="join">Войти по коду</button>
+    <!-- Онлайн: создать комнату или войти по коду -->
+    <div id="menuOnline" hidden>
+      <button id="create" class="big">Создать комнату</button>
+      <div class="or">или</div>
+      <div class="row">
+        <input id="code" placeholder="КОД" maxlength="5">
+        <button id="join">Войти по коду</button>
+      </div>
+      <button id="back" class="back">← Назад</button>
     </div>
-    <div class="or">или одному</div>
-    <button id="solo" class="big">Зачистка (одиночная)</button>
-    <div class="soloDesc">Ты один против террористов в многоэтажке. Убей всех — они не возвращаются.</div>
     <div id="status"></div>
   </div>
 
