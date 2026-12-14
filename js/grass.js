@@ -73,9 +73,10 @@ const Grass = {
     for (let y = 1; y < WORLD.Y - 1; y++)
       for (let z = 0; z < WORLD.Z; z++)
         for (let x = 0; x < WORLD.X; x++) {
-          if (world.get(x, y, z) !== B.GRASS || world.get(x, y + 1, z) !== B.AIR) continue;
+          const b = world.get(x, y, z);
+          if ((b !== B.GRASS && b !== B.DEAD_GRASS) || world.get(x, y + 1, z) !== B.AIR) continue;
           if (rnd() > GRASS.chance) continue;
-          this.tufts.push({
+          this.tufts.push({ block: b,
             x: x + 0.25 + rnd() * 0.5, y: y + 1, z: z + 0.25 + rnd() * 0.5, cx: x, cy: y, cz: z,
             s: 0.8 + rnd() * 0.5, rot: rnd() * Math.PI * 2, tint: 0.85 + rnd() * 0.25,
             bx: 0, bz: 0, vx: 0, vz: 0, shown: true,
@@ -93,7 +94,9 @@ const Grass = {
     const c = new THREE.Color();
     this.tufts.forEach((t, i) => {
       this.place(i, true);
-      this.mesh.setColorAt(i, c.setScalar(t.tint));
+      // сухая трава («Окопы», v0.64) — тот же пучок, перекрашенный в солому: зелёный × (2.6, 0.9, 0.45)
+      if (t.block === B.DEAD_GRASS) c.setRGB(2.6 * t.tint, 0.9 * t.tint, 0.45 * t.tint); else c.setScalar(t.tint);
+      this.mesh.setColorAt(i, c);
     });
     world.scene.add(this.mesh);
   },
@@ -125,7 +128,7 @@ const Grass = {
     for (let i = 0; i < this.tufts.length; i++) {
       const t = this.tufts[i];
       // на пучок поставили блок — прячем; блок убрали — трава снова видна
-      const free = W.get(t.cx, t.cy + 1, t.cz) === B.AIR && W.get(t.cx, t.cy, t.cz) === B.GRASS;
+      const free = W.get(t.cx, t.cy + 1, t.cz) === B.AIR && W.get(t.cx, t.cy, t.cz) === t.block;
       if (free !== t.shown) this.place(i, free);
       if (!free) continue;
       // куда ноги отгибают траву: прочь от игрока, сильнее — чем ближе

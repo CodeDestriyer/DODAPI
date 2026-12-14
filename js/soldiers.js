@@ -130,6 +130,7 @@ const Soldiers = {
   // Цена «пройти сквозь» блок: 0 — воздух, Infinity — нельзя, иначе — сломать его (только в атаке на кровать)
   blockCost(t, ctx) {
     if (t === B.AIR) return 0;
+    if (t === B.WIRE) return WIRE.pathCost; // сквозь проволоку пройти можно, но больно и долго — лучше обойти
     if (!ctx.dig) return Infinity;
     const def = BLOCKS[t];
     if (!def || !def.time || t === B.CHEST || t === B.GOLD_PAD) return Infinity; // сундук и генератор не трогаем
@@ -142,7 +143,7 @@ const Soldiers = {
     if (ctx.ban.has(this.key(x, y, z))) return Infinity;
     const W = App.world, t0 = W.get(x, y, z);
     if (this.low(t0)) return W.get(x, y + 1, z) === B.AIR && W.get(x, y + 2, z) === B.AIR ? 0 : Infinity; // стоим на кровати — голова выше
-    if (!W.solid(x, y - 1, z)) return Infinity; // не на чем стоять
+    if (!W.block(x, y - 1, z)) return Infinity; // не на чем стоять (на проволоке не стоят)
     return this.blockCost(t0, ctx) + this.blockCost(W.get(x, y + 1, z), ctx);
   },
   // Свободно ли тело в клетке (ноги и голова), без поломки
@@ -216,7 +217,7 @@ const Soldiers = {
         if (this.pass(nx, y, nz)) {
           for (let d = 1; d <= 5; d++) {
             if (this.stand(nx, y - d, nz, ctx) === 0) { visit(k0, g0, nx, y - d, nz, 1 + d * 0.4); break; }
-            if (W.solid(nx, y - d, nz)) break;
+            if (W.block(nx, y - d, nz)) break;
           }
         }
       }
@@ -397,6 +398,13 @@ const Soldiers = {
   // Физика тела — как у игрока (те же столкновения и перешагивание ступенек)
   physics(s, dt, wx, wz) {
     const b = s.body, v = b.vel;
+    // колючая проволока (v0.64): вязнет и раз в WIRE.every теряет здоровье
+    if (App.world.touches(b.pos.x, b.pos.y, b.pos.z, PLAYER.width / 2, PLAYER.height, B.WIRE)) {
+      wx *= WIRE.slow; wz *= WIRE.slow;
+      if (s.jump) { s.jump = false; if (b.onGround) { v.y = PLAYER.jump * WIRE.jump; b.onGround = false; } }
+      s.wireT = (s.wireT || 0) + dt;
+      if (s.wireT >= WIRE.every) { s.wireT = 0; this.damage(s.id, WIRE.dmg, null, -1); if (!s.alive) return; }
+    } else s.wireT = 0;
     const k = Math.min(1, (b.onGround ? 14 : 6) * dt);
     v.x += (wx - v.x) * k;
     v.z += (wz - v.z) * k;

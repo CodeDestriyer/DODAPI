@@ -73,6 +73,14 @@ const TILE_PAINTERS = {
   barrel:     (p) => p.drum([84, 98, 58]),
   barrel_top: (p) => p.lid([84, 98, 58]),
   floor:      (p) => p.tilesFloor([150, 140, 122]),
+  // «Окопы» (v0.64): сухая бурая трава, грязь с лужицами, мёртвое серое дерево, колючая проволока
+  dead_grass_top:  (p) => { p.noise([118, 104, 66], 0.2); p.blobs([92, 78, 50], 7); p.blobs([140, 126, 84], 4); },
+  dead_grass_side: (p) => { p.noise([104, 80, 58], 0.2); p.noiseRect(0, 0, 16, 3, [118, 104, 66], 0.2); p.drips([118, 104, 66], 3); },
+  mud:             (p) => { p.noise([84, 66, 48], 0.16); p.blobs([60, 46, 34], 9); p.blobs([70, 74, 76], 3); },
+  deadlog_top:     (p) => p.rings([132, 124, 110], [86, 80, 72]),
+  deadlog_side:    (p) => { p.bark([96, 90, 82]); p.cracks([52, 48, 44], 2); },
+  // проволока: фон прозрачный (атлас пустой, рисуем только саму проволоку) — блок рисуется крестом
+  wire:            (p) => p.wire([72, 68, 64], [120, 70, 44]),
 };
 const TILE_NAMES = Object.keys(TILE_PAINTERS);
 const TILE_INDEX = {};
@@ -108,6 +116,18 @@ function buildAtlas() {
       weave() { // лёгкий узор «ткани»
         for (let y = 0; y < 16; y += 4) for (let x = 0; x < 16; x++)
           if ((x + y / 4) % 3 === 0) { ctx.fillStyle = 'rgba(0,0,0,0.08)'; ctx.fillRect(ox + x, y, 1, 1); }
+      },
+      wire(steel, rust) { // спираль колючей проволоки: витки-петли, две нитки и колючки; между ними — пусто (прозрачно)
+        const c = (k) => (rnd() < 0.35 ? shade(rust, 0.8 + rnd() * 0.4) : shade(steel, k * (0.85 + rnd() * 0.3)));
+        for (const cx of [3, 8, 13]) for (let a = 0; a < 28; a++) { // витки
+          const t = a / 28 * Math.PI * 2, x = Math.round(cx + Math.cos(t) * 3.2), y = Math.round(8 + Math.sin(t) * 5.5);
+          if (x >= 0 && x < 16 && y >= 0 && y < 16) px(x, y, c(1));
+        }
+        for (const y0 of [4, 12]) for (let x = 0; x < 16; x++) { // нитки вдоль
+          const y = y0 + (x % 5 === 0 ? 1 : 0);
+          px(x, y, c(0.8));
+          if (x % 4 === 1) { px(x, y - 1, c(1.2)); px(x, y + 1, c(1.2)); } // колючки
+        }
       },
       bricks(rgb, mortar) { // каменные кирпичики: 4 ряда по 4 пикселя, ряды сдвинуты на полкирпича, между ними шов
         p.noise(rgb, 0.1);

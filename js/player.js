@@ -159,7 +159,10 @@ class LocalPlayer {
       fx /= len; fz /= len;
       const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
       if (this.aiming) this.sprinting = false;
-      const speed = this.sneaking ? PLAYER.sneak : this.sprinting ? PLAYER.sprint : this.aiming ? PLAYER.walk * 0.6 : PLAYER.walk;
+      // колючая проволока (v0.64): в ней еле идёшь и почти не прыгаешь (ранит — Game.wireUpdate)
+      this.inWire = this.world.touches(this.pos.x, this.pos.y, this.pos.z, PLAYER.width / 2, PLAYER.height, B.WIRE);
+      if (this.inWire) this.sprinting = false;
+      const speed = (this.sneaking ? PLAYER.sneak : this.sprinting ? PLAYER.sprint : this.aiming ? PLAYER.walk * 0.6 : PLAYER.walk) * (this.inWire ? WIRE.slow : 1);
       const wx = (fx * cos + fz * sin) * speed;
       const wz = (-fx * sin + fz * cos) * speed;
       // на земле слушаемся сразу, в воздухе — слабо (поэтому отбрасывание после удара работает)
@@ -167,7 +170,7 @@ class LocalPlayer {
       this.vel.x += (wx - this.vel.x) * k;
       this.vel.z += (wz - this.vel.z) * k;
 
-      if (ctl && Input.down('Space') && this.onGround) { this.vel.y = PLAYER.jump; this.onGround = false; }
+      if (ctl && Input.down('Space') && this.onGround) { this.vel.y = PLAYER.jump * (this.inWire ? WIRE.jump : 1); this.onGround = false; }
       this.vel.y -= PLAYER.gravity * dt;
       this.vel.y = Math.max(this.vel.y, -50);
 

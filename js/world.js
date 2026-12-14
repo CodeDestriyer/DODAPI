@@ -26,7 +26,7 @@ function blockBoxes(t) {
   if (BOX_CACHE[t]) return BOX_CACHE[t];
   const def = BLOCKS[t];
   let boxes;
-  if (!def) boxes = [];
+  if (!def || def.pass) boxes = []; // проходимый блок (колючая проволока): в нём нечему мешать и не во что попасть пулей
   else if (def.stair) {
     const [sx, sz] = def.stair;
     const up = [sx > 0 ? 0.5 : 0, 0.5, sz > 0 ? 0.5 : 0, sx < 0 ? 0.5 : 1, 1, sz < 0 ? 0.5 : 1];
@@ -35,7 +35,9 @@ function blockBoxes(t) {
   return (BOX_CACHE[t] = boxes);
 }
 // Обычный ли это кубик/плитка (одна коробка на всю клетку снизу)? Ступенька — нет
-function simpleBlock(t) { return !BLOCKS[t] || !BLOCKS[t].stair; }
+function simpleBlock(t) { return !BLOCKS[t] || (!BLOCKS[t].stair && !BLOCKS[t].pass); }
+// Проходимый ли блок (сквозь проволоку идут, пуля и взгляд пролетают)
+function passBlock(t) { return !!(BLOCKS[t] && BLOCKS[t].pass); }
 
 // Пересечение луча с коробкой: {dist, n:[нормаль грани]} или null
 function rayBox(o, d, x0, y0, z0, x1, y1, z1) {
@@ -59,7 +61,8 @@ class World {
     this.scene = scene;
     this.atlas = atlas;
     this.data = new Uint8Array(WORLD.X * WORLD.Y * WORLD.Z);
-    this.material = new THREE.MeshBasicMaterial({ map: atlas.texture, vertexColors: true });
+    // alphaTest: у проволоки фон картинки прозрачный — эти пиксели не рисуем (остальные плитки непрозрачные)
+    this.material = new THREE.MeshBasicMaterial({ map: atlas.texture, vertexColors: true, alphaTest: 0.5 });
     this.meshes = {};           // ключ "cx,cy,cz" → THREE.Mesh
     this.dirty = new Set();     // какие куски надо перерисовать
     this.group = new THREE.Group();
@@ -70,6 +73,15 @@ class World {
   idx(x, y, z) { return x + WORLD.X * (z + WORLD.Z * y); }
   get(x, y, z) { return this.inside(x, y, z) ? this.data[this.idx(x, y, z)] : B.AIR; }
   solid(x, y, z) { return this.get(x, y, z) !== B.AIR; }
+  // Мешает ли блок ходить (стоять на нём, упереться)? Проволока — нет
+  block(x, y, z) { const t = this.get(x, y, z); return t !== B.AIR && !passBlock(t); }
+  // Касается ли коробка тела (ноги px,py,pz, полуширина hw, рост h) блока типа type? (стоит ли в проволоке)
+  touches(px, py, pz, hw, h, type) {
+    for (let y = Math.floor(py); y <= Math.floor(py + h - 0.001); y++)
+      for (let z = Math.floor(pz - hw); z <= Math.floor(pz + hw - 0.001); z++)
+        for (let x = Math.floor(px - hw); x <= Math.floor(px + hw - 0.001); x++) if (this.get(x, y, z) === type) return true;
+    return false;
+  }
   // Полный ли это кубик? (кровать и лавка ниже — они не закрывают соседей и не дают тени)
   full(x, y, z) { const t = this.get(x, y, z); return t !== B.AIR && blockHeight(t) === 1 && simpleBlock(t); }
 
@@ -122,6 +134,7 @@ class World {
           const t = this.data[this.idx(x, y, z)];
           if (t === B.AIR) continue;
           const def = BLOCKS[t];
+          if (def.cross) { this.meshCross(x, y, z, t, pos, uv, col, ind); continue; }
           if (!simpleBlock(t)) { this.meshBoxes(x, y, z, t, pos, uv, col, ind); continue; }
           const h = blockHeight(t);
           for (const f of FACES) {
@@ -206,9 +219,27 @@ class World {
     }
   }
 
+  // Блок-крест (колючая проволока): две картинки накрест по диагоналям клетки, каждая с двух сторон
+  meshCross(x, y, z, t, pos, uv, col, ind) {
+    const tile = TILE_INDEX[BLOCKS[t].tiles[1]], atlasW = TILE_NAMES.length, eps = 0.001;
+    const u0 = (tile + eps) / atlasW, u1 = (tile + 1 - eps) / atlasW;
+    const quads = [[[0.05, 0.05], [0.95, 0.95]], [[0.05, 0.95], [0.95, 0.05]]];
+    for (const [[ax, az], [bx, bz]] of quads) for (const flip of [false, true]) {
+      const base = pos.length / 3;
+      const pts = flip ? [[bx, 0, bz], [ax, 0, az], [ax, 1, az], [bx, 1, bz]] : [[ax, 0, az], [bx, 0, bz], [bx, 1, bz], [ax, 1, az]];
+      pts.forEach((pt, k) => {
+        pos.push(x + pt[0], y + pt[1], z + pt[2]);
+        uv.push(k === 1 || k === 2 ? u1 : u0, k >= 2 ? 1 - eps : eps);
+        col.push(0.85, 0.85, 0.85);
+      });
+      ind.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+
   // Луч из глаз: на какой блок смотрим? (алгоритм «шагания по клеткам»)
   // Возвращает {x,y,z, nx,ny,nz, dist} или null. n — сторона, в которую попали.
-  raycast(origin, dir, maxDist) {
+  // Проходимые блоки (проволоку) луч пролетает насквозь; pass = true — останавливается и на них (чтобы ломать рукой)
+  raycast(origin, dir, maxDist, pass = false) {
     let x = Math.floor(origin.x), y = Math.floor(origin.y), z = Math.floor(origin.z);
     const stepX = Math.sign(dir.x), stepY = Math.sign(dir.y), stepZ = Math.sign(dir.z);
     const tDeltaX = stepX ? Math.abs(1 / dir.x) : Infinity;
@@ -221,7 +252,7 @@ class World {
     while (t <= maxDist) {
       if (this.solid(x, y, z)) {
         const bt = this.get(x, y, z);
-        if (this.full(x, y, z)) return { x, y, z, nx, ny, nz, dist: t };
+        if (this.full(x, y, z) || (pass && passBlock(bt))) return { x, y, z, nx, ny, nz, dist: t };
         // невысокий блок или ступенька: луч мог пройти над ним — проверяем каждую коробку, берём ближнюю
         let hit = null;
         for (const b of blockBoxes(bt)) {

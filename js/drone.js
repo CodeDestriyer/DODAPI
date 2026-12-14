@@ -232,7 +232,7 @@ const Drone = {
     }
     d.pos.addScaledVector(d.vel, dt);
     // застрял в блоке (на всякий случай), улетел за мир или летит слишком долго — взрыв / пропал
-    if (W.solid(Math.floor(d.pos.x), Math.floor(d.pos.y), Math.floor(d.pos.z)) || d.life > FPV.battery + 20) {
+    if (W.block(Math.floor(d.pos.x), Math.floor(d.pos.y), Math.floor(d.pos.z)) || d.life > FPV.battery + 20) { // проволоку пролетает
       this.explode(d, d.pos.clone(), null, d.vel.clone().normalize(), null);
       return;
     }
