@@ -161,7 +161,7 @@ class Avatar {
     this.targetYaw = st.yaw;
     this.head.rotation.x = st.pitch * 0.8;
     this.sneak = st.sneak;
-    this.sit = !!st.car; // v0.80: за рулём вездехода — сидит
+    this.sit = !!st.car; // v0.81: за рулём вездехода — сидит
     this.setHeld(st.held || '');
     if (this.lastPos.lengthSq() === 0) { this.root.position.copy(this.target); this.lastPos.copy(this.target); }
   }

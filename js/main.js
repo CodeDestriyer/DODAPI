@@ -36,9 +36,9 @@ function setupScene() {
   const rnd = mulberry32(7);
   const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, fog: false });
   App.cloudMat = cloudMat;
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 32; i++) { // облака и над тылом «Окопов» (карта до z 192)
     const c = new THREE.Mesh(new THREE.BoxGeometry(6 + rnd() * 12, 1.5, 4 + rnd() * 10), cloudMat);
-    c.position.set(-40 + rnd() * 130, 46 + rnd() * 6, -30 + rnd() * 160);
+    c.position.set(-40 + rnd() * 130, 46 + rnd() * 6, -30 + rnd() * 260);
     scene.add(c);
   }
 
@@ -255,7 +255,7 @@ function setupKeys() {
     }
     if (e.code === 'KeyM') { UI.feed(Sound.toggleMute() ? 'Звук выключен (M — включить)' : 'Звук включён'); return; }
     if (Drone.piloting()) return; // летим на дроне — клавиши управляют им (drone.js), а не игроком
-    if (e.code === 'KeyE' && Input.locked && Game.alive && Game.fighting()) { Car.toggle(); return; } // вездеход (v0.80): сесть/выйти
+    if (e.code === 'KeyE' && Input.locked && Game.alive && Game.fighting()) { Car.toggle(); return; } // вездеход (v0.81): сесть/выйти
     if (Car.driving) return;      // за рулём W/A/S/D и Пробел — у машины (car.js), лавку и ячейки не трогаем
     if (digit >= 1 && digit <= INV_HOTBAR) { Game.slot = digit - 1; UI.hud(); }
     if (e.code === 'KeyB' && Input.locked) UI.openShop();

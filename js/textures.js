@@ -475,7 +475,7 @@ function itemIconURL(kind, tier) {
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'car') {
-    // квадратный внедорожник без крыши (v0.80) сбоку: капот слева, рама стекла, запаска сзади, два колеса
+    // квадратный внедорожник без крыши (v0.81) сбоку: капот слева, рама стекла, запаска сзади, два колеса
     const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
     fill(1, 7, 14, 11, '#56602f');   // кузов
     fill(1, 7, 5, 7, '#6a763a');     // капот светлее

@@ -110,7 +110,7 @@ const Game = {
     this.breaking = null;
     this.clearRockets();
     Drone.clear(); // FPV-дроны — тоже
-    Car.clear();   // вездеходы — тоже (v0.80)
+    Car.clear();   // вездеходы — тоже (v0.81)
     Mobs.reset();
     Soldiers.clear(); // рядовые — только на один матч
     App.player.spawnAt(MAP.spawns[this.myTeam]);
@@ -221,7 +221,7 @@ const Game = {
     this.updateParticles(dt);
     this.updateRockets(dt);
     Drone.update(dt); // FPV-дрон: полёт, камера, помехи; дроны соперника
-    Car.update(dt);   // вездеход (v0.80): езда, свой и соперника
+    Car.update(dt);   // вездеход (v0.81): езда, свой и соперника
 
     // сеть: шлём свою позицию
     this.sendT -= dt;
@@ -296,7 +296,7 @@ const Game = {
       const d = tr.rayHit(eye, dir, PLAYER.reach);
       if (d !== null && (!hit || d < hit.dist)) trader = i;
     });
-    // ПКМ по своему вездеходу (v0.80) — сесть за руль; по чужому — нельзя
+    // ПКМ по своему вездеходу (v0.81) — сесть за руль; по чужому — нельзя
     if (Input.mouseRightPressed && !fight && trader < 0) {
       const cd = Car.rayHit(eye, dir, PLAYER.reach);
       if (cd !== null && (!hit || cd < hit.dist)) { Car.enter(); return; }
@@ -1316,7 +1316,7 @@ const Game = {
       const price = this.free ? 0 : item.cost.coin, coins = this.coins();
       return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { soldier: true };
     }
-    if (item.car) { // вездеход тоже не в инвентарь — приезжает на базу (v0.80). Один на игрока
+    if (item.car) { // вездеход тоже не в инвентарь — приезжает на базу (v0.81). Один на игрока
       if (Car.mine) return { why: 'owned', msg: CAR.name + ' у тебя уже есть', line: 'have' };
       const price = this.free ? 0 : item.cost.coin, coins = this.coins();
       return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { car: true };
@@ -1430,7 +1430,7 @@ const Game = {
       case 'pos':
         if (this.remote) this.remote.setState(m);
         break;
-      case 'car': // где вездеход соперника (v0.80)
+      case 'car': // где вездеход соперника (v0.81)
         Car.onNet(m, this.enemyTeam());
         break;
       case 'gun': // соперник выстрелил: трассер из его ствола и звук (w — какой ствол, у старых версий нет — пистолет)
