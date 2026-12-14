@@ -72,11 +72,18 @@ function setupMenu() {
   const mode = () => (isLocal ? 'local' : 'online');
   const name = () => { const n = $('name').value.trim().slice(0, 14) || 'Игрок'; localStorage.setItem('nk_name', n); return n; };
   let joining = null; // ник гостя, пока ждём 'start' от хоста
-  // два экрана меню: главный (Онлайн / Офлайн) и онлайн (создать / войти)
-  const showOnline = (on) => { $('menuMain').hidden = on; $('menuOnline').hidden = !on; $('status').textContent = ''; };
-  $('goOnline').onclick = () => showOnline(true);
-  $('back').onclick = () => showOnline(false);
-  if (params.get('join')) { $('code').value = params.get('join').toUpperCase(); showOnline(true); } // пришёл по ссылке друга
+  // экраны меню: главный (Онлайн / Офлайн) → второй экран выбранного режима (там же галочка «Тестовый режим»)
+  const showScreen = (which) => { // 'online' | 'offline' | null — главный
+    $('menuMain').hidden = !!which;
+    $('menuSub').hidden = !which;
+    $('menuOnline').hidden = which !== 'online';
+    $('menuOffline').hidden = which !== 'offline';
+    $('status').textContent = '';
+  };
+  $('goOnline').onclick = () => showScreen('online');
+  $('goOffline').onclick = () => showScreen('offline');
+  $('back').onclick = () => showScreen(null);
+  if (params.get('join')) { $('code').value = params.get('join').toUpperCase(); showScreen('online'); } // пришёл по ссылке друга
   const busy = (text) => { $('status').textContent = text; $('create').disabled = $('join').disabled = $('back').disabled = !!text; };
 
   Net.on('error', (text) => {

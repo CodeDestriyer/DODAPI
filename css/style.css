@@ -40,10 +40,10 @@ h1 { font-size: 34px; color: #ffd84a; }
 button.mode { width: 100%; padding: 18px 20px; text-align: left; }
 button.mode b { display: block; font-size: 26px; }
 button.mode span { display: block; font-size: 14px; color: #e4e4e4; margin-top: 4px; }
-#goOnline { background: #3e6a46; box-shadow: inset -3px -3px 0 #2a4a30, inset 3px 3px 0 #5a8e62; }
-#goOnline:hover { background: #4a7e54; }
-#solo { background: #6a4a2e; box-shadow: inset -3px -3px 0 #4a321e, inset 3px 3px 0 #8e6a46; }
-#solo:hover { background: #7e5a38; }
+#goOnline, #create { background: #3e6a46; box-shadow: inset -3px -3px 0 #2a4a30, inset 3px 3px 0 #5a8e62; }
+#goOnline:hover, #create:hover { background: #4a7e54; }
+#goOffline, #solo { background: #6a4a2e; box-shadow: inset -3px -3px 0 #4a321e, inset 3px 3px 0 #8e6a46; }
+#goOffline:hover, #solo:hover { background: #7e5a38; }
 #menu label.freeMode { display: block; margin: 14px 0 0; font-size: 14px; color: #ccc; cursor: pointer; }
 button.back { margin-top: 14px; padding: 6px 12px; font-size: 14px; }
 .or { text-align: center; color: #999; margin: 10px 0; }

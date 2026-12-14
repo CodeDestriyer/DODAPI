@@ -20,23 +20,30 @@
       <button id="goOnline" class="mode">
         <b>Онлайн</b><span>Кровати 1 на 1 с другом — по коду комнаты</span>
       </button>
-      <button id="solo" class="mode">
+      <button id="goOffline" class="mode">
         <b>Офлайн</b><span>«Зачистка»: ты один против террористов в многоэтажке</span>
       </button>
     </div>
 
-    <!-- Онлайн: создать комнату или войти по коду -->
-    <div id="menuOnline" hidden>
-      <button id="create" class="big">Создать комнату</button>
-      <div class="or">или</div>
-      <div class="row">
-        <input id="code" placeholder="КОД" maxlength="5">
-        <button id="join">Войти по коду</button>
+    <!-- Второй экран: после выбора режима (галочка «Тестовый режим» видна только здесь) -->
+    <div id="menuSub" hidden>
+      <!-- Онлайн: создать комнату или войти по коду -->
+      <div id="menuOnline" hidden>
+        <button id="create" class="big">Создать комнату</button>
+        <div class="or">или</div>
+        <div class="row">
+          <input id="code" placeholder="КОД" maxlength="5">
+          <button id="join">Войти по коду</button>
+        </div>
       </div>
+      <!-- Офлайн: одиночная «Зачистка» -->
+      <div id="menuOffline" hidden>
+        <button id="solo" class="big">Начать «Зачистку»</button>
+      </div>
+      <!-- Тестовый режим: онлайн его включает тот, кто создаёт комнату, — у друга тоже станет бесплатно -->
+      <label class="freeMode" title="Онлайн включает тот, кто создаёт комнату, — у друга тоже станет бесплатно"><input type="checkbox" id="modeFree"> Тестовый режим (всё бесплатно)</label>
       <button id="back" class="back">← Назад</button>
     </div>
-    <!-- Тестовый режим: включает тот, кто создаёт комнату (или играет офлайн) — у друга тоже станет бесплатно -->
-    <label class="freeMode" title="Включает тот, кто создаёт комнату, — у друга тоже станет бесплатно"><input type="checkbox" id="modeFree"> Тестовый режим (всё бесплатно)</label>
     <div id="status"></div>
   </div>
 
