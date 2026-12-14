@@ -286,8 +286,9 @@ function loop(now) {
     // облёт карты за меню
     menuAngle += dt * 0.08;
     // камера выше ограды (стена до y=40), иначе в меню видно только стену
-    App.camera.position.set(24 + Math.sin(menuAngle) * 40, 62, 48 + Math.cos(menuAngle) * 55);
-    App.camera.lookAt(24, 20, 48);
+    const cz = WORLD.Z / 2;               // середина карты (у «Кроватей» с v0.83 она длиннее)
+    App.camera.position.set(24 + Math.sin(menuAngle) * 40, 62, cz + Math.cos(menuAngle) * cz * 1.15);
+    App.camera.lookAt(24, 20, cz);
   }
   App.world.update();
   Grass.update(dt);
