@@ -808,6 +808,7 @@ const Game = {
 
   blockOf(item) {
     if (item === 'bed') return this.myTeam ? B.BED_B_HEAD : B.BED_R_HEAD;
+    if (item === 'jammer') return this.myTeam ? B.JAMMER_B : B.JAMMER_R;
     return item === 'wood' ? B.PLANKS : item === 'chest' ? B.CHEST : B.HARD;
   },
 
@@ -1015,6 +1016,7 @@ const Game = {
     App.player.hand.swing();
     Sound.block('place', type, { x, y, z });
     if (type === B.CHEST) { this.chestPlaced(this.myTeam, x, y, z); UI.feed('Сундук поставлен — открывай ПКМ'); }
+    if (jammerTeam(type) >= 0) UI.feed(`РЭБ включена: чужие дроны ближе ${JAMMER.kill} блоков теряют связь`);
     Net.send({ t: 'block', x, y, z, b: type });
     UI.hud();
     return true;
@@ -1257,6 +1259,9 @@ const Game = {
     if (item.gun && Inv.count(this.inv, item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
     if (item.give && item.give.chest && (MAP.chests[this.myTeam] || Inv.count(this.inv, 'chest')))
       return { why: 'owned', msg: 'Сундук у тебя уже есть', line: 'have' };
+    if (item.give && item.give.jammer && (Inv.count(this.inv, 'jammer') || Inv.count(this.chest, 'jammer') ||
+        [...App.world.jammers.values()].some((j) => j.team === this.myTeam)))
+      return { why: 'owned', msg: 'РЭБ у тебя уже есть', line: 'have' };
     if (item.give && item.give.sledge && Inv.count(this.inv, 'sledge')) return { why: 'owned', msg: 'Кувалда у тебя уже есть', line: 'have' };
     const price = this.free ? 0 : item.cost.coin, coins = this.coins();
     // Сначала проверяем место, потом деньги: если покупке негде лечь, честно пишем «нет места»,

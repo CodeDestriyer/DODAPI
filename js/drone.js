@@ -163,8 +163,16 @@ const Drone = {
     const eye = P.eyePos(), to = d.pos.clone().sub(eye), dist = to.length();
     let sig = 1 - Math.max(0, dist - FPV.noiseFrom) / (FPV.range - FPV.noiseFrom);
     if (dist > 1.5 && W.raycast(eye, to.normalize(), dist - 1)) sig -= FPV.wallLoss;
+    // РЭБ соперника (v0.75): ближе JAMMER.radius — помехи, на JAMMER.kill и ближе — сигнала нет совсем
+    d.jam = 0;
+    for (const j of W.jammers.values()) {
+      if (j.team === Game.myTeam) continue; // своя РЭБ свои дроны не глушит
+      const dj = Math.hypot(d.pos.x - j.x - 0.5, d.pos.y - j.y - 0.5, d.pos.z - j.z - 0.5);
+      d.jam = Math.max(d.jam, (JAMMER.radius - dj) / (JAMMER.radius - JAMMER.kill)); // 0 на краю, 1 — на kill
+    }
+    if (d.jam > 0) sig -= d.jam;
     d.signal += (Math.max(0, sig) - d.signal) * Math.min(1, dt * 4);
-    if (d.ctl && sig <= 0) { d.ctl = false; UI.feed('Связь с дроном потеряна — он падает'); }
+    if (d.ctl && sig <= 0) { d.ctl = false; UI.feed(d.jam >= 1 ? 'Дрон заглушила вражеская РЭБ — он падает' : 'Связь с дроном потеряна — он падает'); }
     if (d.ctl && d.bat <= 0) { d.ctl = false; UI.feed('Батарея дрона села — он падает'); }
     const linked = d.ctl;
     const inp = linked && this.view && Input.locked;
@@ -306,7 +314,7 @@ const Drone = {
     $('fpvAlt').textContent = 'ВЫС ' + Math.max(0, alt).toFixed(1) + ' м';
     $('fpvSpd').textContent = Math.round(d.vel.length() * 3.6) + ' км/ч';
     $('fpvThr').firstElementChild.style.width = Math.round((d.thrNow || 0) * 100) + '%';
-    $('fpvMsg').textContent = !d.ctl ? 'НЕТ СИГНАЛА' : d.bat < FPV.lowBattery ? 'БАТАРЕЯ!' : d.signal < 0.3 ? 'СЛАБЫЙ СИГНАЛ' : '';
+    $('fpvMsg').textContent = !d.ctl ? 'НЕТ СИГНАЛА' : d.jam > 0 ? 'ПОМЕХИ — РЭБ!' : d.bat < FPV.lowBattery ? 'БАТАРЕЯ!' : d.signal < 0.3 ? 'СЛАБЫЙ СИГНАЛ' : '';
   },
 
   // «Снег» поверх картинки: чем хуже сигнал, тем гуще; иногда кадр пропадает целиком, полосы, картинку дёргает
@@ -342,13 +350,19 @@ const Drone = {
     let o = this.others.get(m.id);
     if (!o) {
       o = { m: this.buildModel(Game.enemyTeam()), pos: new THREE.Vector3(...m.p), q: new THREE.Quaternion(...m.q),
-            tp: new THREE.Vector3(), tq: new THREE.Quaternion(), thr: 0, seen: 0, buzz: Sound.buzz() };
+            tp: new THREE.Vector3(...m.p), tq: new THREE.Quaternion(), vel: new THREE.Vector3(), thr: 0, seen: 0, buzz: Sound.buzz() };
       App.scene.add(o.m);
       this.others.set(m.id, o);
       UI.feed('Слышишь жужжание? Вражеский дрон в воздухе!');
     }
+    // скорость — по двум последним сообщениям (боты целятся с упреждением назад, см. aiShoot)
+    const now = performance.now(), dts = (now - o.seen) / 1000;
+    if (o.seen && dts > 0.02 && dts < 0.5) {
+      o.vel.set(m.p[0] - o.tp.x, m.p[1] - o.tp.y, m.p[2] - o.tp.z).divideScalar(dts);
+      if (o.vel.length() > 40) o.vel.set(0, 0, 0);
+    }
     o.tp.set(...m.p); o.tq.set(...m.q).normalize(); o.thr = m.th || 0;
-    o.seen = performance.now();
+    o.seen = now;
   },
 
   remove(id) {
@@ -369,6 +383,64 @@ const Drone = {
       o.m.userData.props.forEach((p, i) => (p.rotation.y += (i % 3 ? 1 : -1) * dt * (8 + 70 * o.thr)));
       if (o.buzz) o.buzz.set(130 + 230 * o.thr, o.thr > 0 ? 0.55 * Sound.far({ x: o.pos.x - 0.5, y: o.pos.y - 0.5, z: o.pos.z - 0.5 }, 45) : 0);
     }
+  },
+
+  // ============================================================
+  // БОТЫ СТРЕЛЯЮТ ПО ДРОНАМ (v0.75): боевики/террористы (mobs.js) и рядовые (soldiers.js). Числа — FPV.ai*.
+  // ============================================================
+  // Все дроны в воздухе, что есть у меня: мой и соперника. team — чей
+  airborne() {
+    const list = [], d = this.mine;
+    if (d) list.push({ id: d.id, team: Game.myTeam, pos: d.pos, vel: d.vel, mine: true });
+    for (const [id, o] of this.others) if (!o.downed) list.push({ id, team: Game.enemyTeam(), pos: o.pos, vel: o.vel, mine: false });
+    return list;
+  },
+
+  // Какой дрон виден отсюда: ближайший в FPV.aiRange, кроме дронов команды team (-1 — все чужие: так у боевиков).
+  // lean — боевик высовывается из окна: стена в первых 0.8 блока не мешает (как в Mobs.visible)
+  aiSpot(eye, team, lean) {
+    let best = null, bd = FPV.aiRange;
+    for (const t of this.airborne()) {
+      if (t.team === team) continue;
+      const d = eye.distanceTo(t.pos);
+      if (d >= bd) continue;
+      const dir = t.pos.clone().sub(eye).normalize(), l = lean ? Math.min(0.8, d - 0.5) : 0;
+      const wall = App.world.raycast(eye.clone().addScaledVector(dir, l), dir, d - l);
+      if (wall && wall.dist < d - l - 0.3) continue;
+      best = t; bd = d;
+    }
+    return best;
+  },
+
+  // Выстрел бота по дрону t из точки eye. aimT — сколько секунд он уже ведёт этот дрон (чем дольше — тем точнее).
+  // Пуля летит туда, где дрон был FPV.aiLag назад, с разбросом; попала — дрон взрывается.
+  // Возвращает { end — куда долетела пуля (для трассера), wall — в какой блок попала (для крошек) }
+  aiShoot(eye, t, aimT, lean) {
+    const aim = t.pos.clone().addScaledVector(t.vel, -FPV.aiLag);
+    const dir = aim.sub(eye).normalize();
+    const sp = FPV.aiSpread * (1 - (1 - FPV.aiSteady) * Math.min(1, aimT / FPV.aiSteadyTime));
+    const ang = Math.random() * Math.PI * 2, r = sp * Math.sqrt(Math.random());
+    const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+    const up = new THREE.Vector3().crossVectors(right, dir).normalize();
+    dir.addScaledVector(right, Math.cos(ang) * r).addScaledVector(up, Math.sin(ang) * r).normalize();
+    const start = eye.clone().addScaledVector(dir, lean ? Math.min(0.8, eye.distanceTo(t.pos) - 0.5) : 0.45);
+    const maxD = FPV.aiRange + 8;
+    const wall = App.world.raycast(start, dir, maxD);
+    let dist = wall ? wall.dist : maxD, hit = false;
+    // шар радиусом aiHitR вокруг дрона (там, где он сейчас)
+    const v = t.pos.clone().sub(start), tt = v.dot(dir), d2 = v.lengthSq() - tt * tt, R = FPV.aiHitR;
+    if (tt > 0 && d2 < R * R && tt - Math.sqrt(R * R - d2) < dist) { dist = Math.max(0, tt - Math.sqrt(R * R - d2)); hit = true; }
+    if (hit) this.aiDowned(t);
+    return { end: start.addScaledVector(dir, dist), wall: hit ? null : wall };
+  },
+
+  // Бот сбил дрон: мой — взрываю сам, соперника — сообщаю ему (взорвёт он, как от пули игрока)
+  aiDowned(t) {
+    if (t.mine) { this.shotDown(t.id); return; }
+    const o = this.others.get(t.id);
+    if (o) o.downed = true; // больше по нему не стреляем — ждём его 'boom'
+    Net.send({ t: 'fpvHit', id: t.id });
+    UI.feed('Вражеский дрон сбит!');
   },
 
   // Пуля в чужой дрон? (шар радиусом 0.35 вокруг него) → { id, dist } ближайшего или null

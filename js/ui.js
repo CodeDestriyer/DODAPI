@@ -33,6 +33,7 @@ const UI = {
     if (it.sword !== undefined) return itemIconURL('sword', it.sword);
     if (it.tool) return itemIconURL(it.tool, 0);
     if (id === 'chest') return blockIconURL('chest_top', 'chest_side');
+    if (id === 'jammer') return blockIconURL('jammer_top', Game.myTeam ? 'jammer_b' : 'jammer_r');
     if (id === 'bed') return Game.myTeam ? blockIconURL('bed_b_head', 'bed_b_side') : blockIconURL('bed_r_head', 'bed_r_side');
     const tile = id === 'wood' ? 'planks' : id;
     return blockIconURL(tile, tile);
@@ -166,6 +167,7 @@ const UI = {
     if (it.icon === 'sword') return itemIconURL('sword', it.tier);
     if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'sledge' || it.icon === 'fpv') return itemIconURL(it.icon, 0);
     if (it.icon === 'chest') return blockIconURL('chest_top', 'chest_side');
+    if (it.icon === 'jammer') return blockIconURL('jammer_top', Game.myTeam ? 'jammer_b' : 'jammer_r');
     if (it.icon === 'soldier') return itemIconURL('soldier', Game.myTeam); // каска с полосой своей команды
     const tile = it.icon;
     return blockIconURL(tile, tile);

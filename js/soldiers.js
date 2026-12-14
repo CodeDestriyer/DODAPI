@@ -462,7 +462,11 @@ const Soldiers = {
     this.physics(s, dt, wx, wz);
 
     // ----- куда смотрит -----
-    if (s.cur) {
+    if (s.droneAt) { // стреляет по дрону
+      const d = s.droneAt;
+      s.yaw = Math.atan2(-(d.x - pos.x), -(d.z - pos.z));
+      s.pitch = Math.atan2(d.y - (pos.y + 1.5), Math.hypot(d.x - pos.x, d.z - pos.z));
+    } else if (s.cur) {
       const c = s.cur;
       s.yaw = Math.atan2(-(c.pos.x - pos.x), -(c.pos.z - pos.z));
       s.pitch = Math.atan2(c.pos.y + 1.1 - (pos.y + 1.5), Math.hypot(c.pos.x - pos.x, c.pos.z - pos.z));
@@ -605,6 +609,7 @@ const Soldiers = {
 
   fight(s, dt, targets) {
     s.hitT -= dt;
+    if (this.antiDrone(s, dt)) return; // чужой дрон в воздухе — сначала его
     if ((s.scanT -= dt) <= 0) { s.scanT = 0.15; s.cur = this.pickTarget(s, targets); }
     else if (s.cur) s.cur = targets.find((t) => t.key === s.cur.key) || null; // свежая позиция той же цели
     const c = s.cur;
@@ -624,6 +629,30 @@ const Soldiers = {
       s.burstLeft = SOLDIER.burst - 1; s.burstT = SOLDIER.burstDelay;
       this.fire(s, c, targets);
     }
+  },
+
+  // Чужой дрон рядом (v0.75): бросает всё и стреляет по нему одиночными (числа — FPV.ai* в config.js).
+  // true — этот кадр занят дроном. Попал — дрон взрывается (Drone.aiShoot → хозяину дрона 'fpvHit')
+  antiDrone(s, dt) {
+    const pos = s.body.pos, eye = new THREE.Vector3(pos.x, pos.y + 1.5, pos.z);
+    const t = Drone.aiSpot(eye, s.team, false);
+    s.droneAt = t ? t.pos : null;
+    if (!t) { s.drone = null; return false; }
+    if (s.drone !== t.id) { s.drone = t.id; s.droneReact = FPV.aiReaction; s.droneAim = 0; s.droneFireT = 0; }
+    s.cur = null; s.tgt = null; s.burstLeft = 0;
+    s.droneAim += dt;
+    if ((s.droneReact -= dt) > 0) return true;
+    if ((s.droneFireT -= dt) <= 0) {
+      // свой на линии огня — придержит
+      if (this.friendInWay(s, { pos: new THREE.Vector3(t.pos.x, t.pos.y - 1.1, t.pos.z) })) { s.droneFireT = 0.2; return true; }
+      s.droneFireT = FPV.aiFireEvery * (0.8 + Math.random() * 0.4);
+      const r = Drone.aiShoot(eye, t, s.droneAim, false);
+      const e = [r.end.x, r.end.y, r.end.z].map((v) => Math.round(v * 100) / 100);
+      this.shotFx(s, e);
+      if (r.wall) Game.spawnDebris(r.wall.x, r.wall.y, r.wall.z, App.world.get(r.wall.x, r.wall.y, r.wall.z), 2, r.wall);
+      Net.send({ t: 'sshot', id: s.id, e, dmg: 0 }); // без tg — соперник только рисует выстрел
+    }
+    return true;
   },
 
   // Стоит ли хозяин или свой рядовой между рядовым и целью (ближе 0.7 блока к линии огня)?
