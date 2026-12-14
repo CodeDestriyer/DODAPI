@@ -325,6 +325,7 @@ const Mobs = {
       } else m.vy = 0;
       // кого видно: ближайший в пределах дальности, если луч от глаз до глаз не упирается в блок
       const eye = new THREE.Vector3(m.x, m.y + 1.55, m.z);
+      if (this.antiDrone(m, dt, eye)) { m.view.setTarget(m.x, m.y, m.z, m.yaw); m.view.aimPitch = m.pitch; continue; } // дрон — важнее всего
       let best = null, bestD = m.ak ? MOB_AK.range : MOB.range;
       for (const t of targets) {
         const te = new THREE.Vector3(t.pos.x, t.pos.y + t.eye, t.pos.z);
@@ -422,6 +423,7 @@ const Mobs = {
       } else m.vy = 0;
 
       const eye = new THREE.Vector3(m.x, m.y + 1.55, m.z);
+      if (this.antiDrone(m, dt, eye)) { m.view.setTarget(m.x, m.y, m.z, m.yaw); m.view.aimPitch = m.pitch; continue; } // дрон — важнее всего
       // что он знает о тебе: своё (видел сам) свежее общего
       const own = m.seenAt && this.time - m.seenT < MOB.memory ? m.seenAt : null;
       const threat = own || (intel ? intel.p : null);
@@ -497,6 +499,28 @@ const Mobs = {
       m.view.aimPitch = m.pitch;
     }
     this.broadcast(dt);
+  },
+
+  // Дрон в воздухе (v0.78): кто его видит — бросает всё и стреляет по нему одиночными (числа — FPV.ai* в config.js).
+  // true — этот кадр занят дроном. Пули — Drone.aiShoot; гостю уходит обычный 'shot' без попадания (только трассер и звук)
+  antiDrone(m, dt, eye) {
+    const t = Drone.aiSpot(eye, -1, true);
+    if (!t) { m.drone = null; return false; }
+    if (m.drone !== t.id) { m.drone = t.id; m.droneReact = FPV.aiReaction; m.droneAim = 0; m.droneFireT = 0; }
+    m.tgt = null; m.burstLeft = 0;
+    this.aim(m, eye, new THREE.Vector3(t.pos.x, t.pos.y + 0.4, t.pos.z)); // aim целится на 0.4 ниже точки
+    this.alarm();
+    m.droneAim += dt;
+    if ((m.droneReact -= dt) > 0) return true;
+    if ((m.droneFireT -= dt) <= 0) {
+      m.droneFireT = FPV.aiFireEvery * (0.8 + Math.random() * 0.4);
+      const i = this.list.indexOf(m), r = Drone.aiShoot(eye, t, m.droneAim, true);
+      const e = [r.end.x, r.end.y, r.end.z].map((v) => Math.round(v * 100) / 100);
+      this.shotFx(i, e);
+      if (r.wall) Game.spawnDebris(r.wall.x, r.wall.y, r.wall.z, App.world.get(r.wall.x, r.wall.y, r.wall.z), 2, r.wall);
+      Net.send({ t: 'shot', i, e, tgt: -1, hit: false, dmg: 0 });
+    }
+    return true;
   },
 
   randInt([a, b]) { return a + Math.floor(Math.random() * (b - a + 1)); },

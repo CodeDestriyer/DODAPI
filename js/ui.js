@@ -179,7 +179,7 @@ const UI = {
     SHOP.forEach((it, i) => {
       const b = document.createElement('button');
       b.className = 'tile';
-      b.innerHTML = `<span class="num">${SHOP_KEYS[i] || ''}</span><img class="tico" src="${this.shopIcon(it)}">` +
+      b.innerHTML = (SHOP_KEYS[i] ? `<span class="num">${SHOP_KEYS[i]}</span>` : '') + `<img class="tico" src="${this.shopIcon(it)}">` + // нет клавиши — нет и значка
         (it.count ? `<span class="tcnt">${it.count}</span>` : '') +
         `<span class="tname">${it.name}</span><span class="tprice"></span>`;
       // покупаем сразу при нажатии (не ждём, пока кнопку отпустят) — так быстрее
