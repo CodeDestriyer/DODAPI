@@ -36,9 +36,9 @@ function setupScene() {
   const rnd = mulberry32(7);
   const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, fog: false });
   App.cloudMat = cloudMat;
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 32; i++) { // облака и над тылом «Окопов» (карта до z 192)
     const c = new THREE.Mesh(new THREE.BoxGeometry(6 + rnd() * 12, 1.5, 4 + rnd() * 10), cloudMat);
-    c.position.set(-40 + rnd() * 130, 46 + rnd() * 6, -30 + rnd() * 160);
+    c.position.set(-40 + rnd() * 130, 46 + rnd() * 6, -30 + rnd() * 260);
     scene.add(c);
   }
 
