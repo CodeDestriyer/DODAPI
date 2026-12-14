@@ -230,7 +230,7 @@ const Game = {
     if (this.sendT <= 0 && Net.peers.size) {
       this.sendT = 1 / NET_SEND_RATE;
       const r = (v) => Math.round(v * 100) / 100;
-      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, held: Car.driving ? '' : itemCode(this.heldItem()), car: Car.driving ? 1 : Car.passenger ? 2 : 0 }); // 1 — за рулём, 2 — пассажир
+      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, held: Car.driving ? '' : itemCode(this.heldItem()), car: Car.driving ? 1 : Car.passenger ? 2 : 0 }); // 1 — за рулём, 2 — сзади
     }
     if (Net.isHost && this.gensChanged && (this.gensSendT -= dt) <= 0) {
       this.gensSendT = 0.25; this.gensChanged = false;
@@ -299,15 +299,8 @@ const Game = {
       const d = tr.rayHit(eye, dir, PLAYER.reach);
       if (d !== null && (!hit || d < hit.dist)) trader = i;
     });
-    // ПКМ по своему вездеходу (v0.81) — сесть за руль; по чужому — нельзя
-    if (Input.mouseRightPressed && !fight && trader < 0 && !Car.inCar()) {
-      const cd = Car.rayHit(eye, dir, PLAYER.reach);
-      if (cd !== null && (!hit || cd < hit.dist)) { Car.enter(); return; }
-      for (const o of Car.others.values()) {
-        const od = Car.rayHit(eye, dir, PLAYER.reach, o);
-        if (od !== null && (!hit || od < hit.dist)) { UI.feed('Это чужая машина'); Sound.play('deny'); return; }
-      }
-    }
+    // ПКМ по своему вездеходу (v0.81) — сесть; по сундуку в нём (v0.89) — открыть (и с заднего сиденья); по чужому — нельзя
+    if (Input.mouseRightPressed && !fight && trader < 0 && !Car.driving && Car.click(eye, dir, hit ? hit.dist : Infinity)) return;
     const block = hit && !fight && trader < 0 ? hit : null; // блок под прицелом (ничто его не загораживает)
     if (block) { this.highlight.visible = true; this.highlight.position.set(block.x + 0.5, block.y + 0.5, block.z + 0.5); }
 
