@@ -255,6 +255,8 @@ function setupKeys() {
     }
     if (e.code === 'KeyM') { UI.feed(Sound.toggleMute() ? 'Звук выключен (M — включить)' : 'Звук включён'); return; }
     if (Drone.piloting()) return; // летим на дроне — клавиши управляют им (drone.js), а не игроком
+    if (e.code === 'KeyE' && Input.locked && Game.alive && Game.fighting()) { Car.toggle(); return; } // вездеход (v0.80): сесть/выйти
+    if (Car.driving) return;      // за рулём W/A/S/D и Пробел — у машины (car.js), лавку и ячейки не трогаем
     if (digit >= 1 && digit <= INV_HOTBAR) { Game.slot = digit - 1; UI.hud(); }
     if (e.code === 'KeyB' && Input.locked) UI.openShop();
     if (e.code === 'KeyR' && Input.locked && Game.heldItem() && Game.heldItem().kind === 'gun') Game.reload();
@@ -309,4 +311,4 @@ requestAnimationFrame(loop);
 console.log(`${GAME_TITLE} ${VERSION} загружена`);
 
 // для отладки из консоли браузера (F12): DBG.Game, DBG.App …
-window.DBG = { App, Game, Net, Input, Soldiers, Drone };
+window.DBG = { App, Game, Net, Input, Soldiers, Drone, Car };

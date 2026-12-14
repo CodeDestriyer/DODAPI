@@ -143,7 +143,8 @@ class LocalPlayer {
       this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch));
     }
 
-    if (!this.frozen) {
+    // driving — сидим в вездеходе (car.js): тело ставит машина, мышь смотрит по сторонам
+    if (!this.frozen && !this.driving) {
       // ----- куда хотим идти -----
       let fx = 0, fz = 0;
       if (ctl) {

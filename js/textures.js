@@ -474,6 +474,26 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
+  } else if (kind === 'car') {
+    // квадратный внедорожник без крыши (v0.80) сбоку: капот слева, рама стекла, запаска сзади, два колеса
+    const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
+    fill(1, 7, 14, 11, '#56602f');   // кузов
+    fill(1, 7, 5, 7, '#6a763a');     // капот светлее
+    fill(6, 3, 6, 6, '#2a2c26');     // рама лобового стекла
+    fill(7, 3, 7, 3, '#2a2c26');
+    fill(7, 4, 7, 6, '#9ab8c8');     // стекло
+    fill(9, 5, 10, 6, '#3a3024');    // спинка сиденья
+    fill(15, 7, 15, 10, '#1a1a1a');  // запаска на задней двери
+    fill(1, 9, 1, 9, '#f0e0a0');     // фара
+    fill(7, 8, 7, 10, '#3e4622');    // щель двери
+    fill(1, 11, 14, 11, '#3a4020');  // низ кузова темнее
+    for (const cx of [4, 12]) { fill(cx - 2, 11, cx + 1, 14, '#1a1a1a'); fill(cx - 1, 12, cx, 13, '#7a7a72'); } // колёса с дисками
+    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
+    const outline = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
+      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'coin') {
     // золотая монетка с ободком и бликом
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {

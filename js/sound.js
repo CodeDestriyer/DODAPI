@@ -322,6 +322,44 @@ const Sound = {
 
   // Жужжание FPV-дрона (v0.59): непрерывный звук, пока он летит. Два моторных тона (пила + меандр) через фильтр.
   // Возвращает { set(freq, vol), stop() } — частота растёт с газом, громкость — от расстояния.
+  // Мотор вездехода (v0.80): низкое «тарахтение» — пила + квадрат через низкочастотный фильтр, с «пульсом» цилиндров.
+  // set(обороты в Гц, громкость), stop(). Как у buzz — громкость сам считаешь (Sound.far).
+  engine() {
+    if (!this.ensure()) return null;
+    const c = this.ctx;
+    const g = c.createGain(); g.gain.value = 0;
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 300; f.Q.value = 2;
+    const o1 = c.createOscillator(), o2 = c.createOscillator();
+    o1.type = 'sawtooth'; o2.type = 'square';
+    o1.frequency.value = 35; o2.frequency.value = 17.5;
+    const g2 = c.createGain(); g2.gain.value = 0.5;
+    // «пульс»: громкость дрожит с частотой оборотов/2 — похоже на стук цилиндров
+    const lfo = c.createOscillator(), lg = c.createGain(), pulse = c.createGain();
+    lfo.frequency.value = 17; lg.gain.value = 0.4; pulse.gain.value = 0.7;
+    lfo.connect(lg); lg.connect(pulse.gain);
+    o1.connect(f); o2.connect(g2); g2.connect(f); f.connect(pulse); pulse.connect(g); g.connect(this.master);
+    o1.start(); o2.start(); lfo.start();
+    let dead = false;
+    return {
+      set(freq, vol) {
+        if (dead) return;
+        const t = c.currentTime;
+        o1.frequency.setTargetAtTime(freq, t, 0.08);
+        o2.frequency.setTargetAtTime(freq / 2, t, 0.08);
+        lfo.frequency.setTargetAtTime(freq / 2, t, 0.08);
+        f.frequency.setTargetAtTime(180 + freq * 5, t, 0.08);
+        g.gain.setTargetAtTime(Math.max(0, vol), t, 0.1);
+      },
+      stop() {
+        if (dead) return;
+        dead = true;
+        const t = c.currentTime;
+        g.gain.setTargetAtTime(0, t, 0.05);
+        o1.stop(t + 0.4); o2.stop(t + 0.4); lfo.stop(t + 0.4);
+      },
+    };
+  },
+
   buzz() {
     if (!this.ensure()) return null;
     const c = this.ctx;
@@ -441,6 +479,16 @@ const Sound = {
       case 'healed': // вылечился: мягкий восходящий «динь-динь»
         this.tone(660, 0.12, 0.18, 'triangle');
         this.tone(990, 0.2, 0.16, 'triangle', 0, 0.09);
+        break;
+      case 'door':  // дверь вездехода (v0.80): щелчок замка и глухой хлопок
+        this.noise(0.03, 'highpass', 3000, 2, 0.4);
+        this.noise(0.14, 'lowpass', 400, 1, 0.8, 0.04);
+        this.tone(110, 0.12, 0.4, 'sine', 70, 0.04);
+        break;
+      case 'crash': // вездеход врезался (v0.80): удар железа и скрежет
+        this.noise(0.25, 'lowpass', 700, 1, 1.1);
+        this.tone(80, 0.3, 0.7, 'sine', 40);
+        this.noise(0.35, 'bandpass', 1800, 2, 0.25, 0.05, 900);
         break;
       case 'deny':  // не хватает / нельзя
         this.tone(180, 0.15, 0.3, 'square', 140);
