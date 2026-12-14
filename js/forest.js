@@ -89,7 +89,7 @@ const Forest = {
         // сколько от ствола до поля: нижние ветки не должны нависать там, где голова игрока (иначе камера в листве)
         const room = Math.max(X0 - cx, cx - X1, Z0 - cz, cz - Z1) - 0.05;
         const crown = d < 5 ? G + F.edgeCrown : 0; // у опушки кроны повыше — видно стволы и сумрак за ними
-        // v0.83: за ангарами у торцов карты (x 13..35) кроны не нависают над полем совсем — иначе листва торчит сквозь крышу ангара
+        // v0.85: за ангарами у торцов карты (x 13..35) кроны не нависают над полем совсем — иначе листва торчит сквозь крышу ангара
         this.low = (cz < Z0 || cz > Z1) && Math.abs(cx - WORLD.X / 2) < 17 ? Infinity : F.lowBranch;
         if (dead) this.bare(s, cx, G, cz, big, k, rnd, room);
         else if (rnd() < F.spruceShare) this.spruce(s, cx, G, cz, big, k, rnd, room, crown);

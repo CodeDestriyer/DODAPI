@@ -405,6 +405,13 @@ const Sound = {
       case 'shot':   // выстрел боевика
         this.gun(name, !pos);
         break;
+      case 'whistle': // свисток (v0.84) — враг пошёл в атаку (две трели, слышно издалека — зовётся без pos)
+        for (const d of [0, 0.42]) {
+          this.tone(2600, 0.32, 0.22, 'square', 2500, d, 0.01);
+          this.tone(2750, 0.32, 0.12, 'sine', 2650, d + 0.01, 0.01);
+        }
+        this.tone(2600, 0.6, 0.2, 'square', 2450, 0.85, 0.01);
+        break;
       case 'rocket': // выстрел РПГ: глухой хлопок пуска и нарастающее шипение двигателя
         this.noise(0.08, 'lowpass', 500, 0.7, 1.0);
         this.tone(90, 0.18, 0.7, 'sine', 40);

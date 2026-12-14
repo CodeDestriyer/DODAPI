@@ -164,7 +164,7 @@ const UI = {
   // картинка товара: блоки — кубиком, мечи/яблоко — пиксельной иконкой
   shopIcon(it) {
     if (it.icon === 'sword') return itemIconURL('sword', it.tier);
-    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'sledge' || it.icon === 'fpv' || it.icon === 'medkit' || it.icon === 'car') return itemIconURL(it.icon, 0);
+    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'fpv' || it.icon === 'medkit' || it.icon === 'car') return itemIconURL(it.icon, 0);
     if (it.icon === 'chest') return blockIconURL('chest_top', 'chest_side');
     if (it.icon === 'soldier') return itemIconURL('soldier', Game.myTeam); // каска с полосой своей команды
     const tile = it.icon;
@@ -194,7 +194,7 @@ const UI = {
       const b = document.createElement('button');
       b.className = 'tile';
       b.dataset.i = i;
-      b.innerHTML = (SHOP_KEYS[i] ? `<span class="num">${SHOP_KEYS[i]}</span>` : '') + `<img class="tico" src="${this.shopIcon(it)}">` + // нет клавиши — нет и значка
+      b.innerHTML = (it.key ? `<span class="num">${it.key}</span>` : '') + `<img class="tico" src="${this.shopIcon(it)}">` + // нет клавиши — нет и значка
         (it.count ? `<span class="tcnt">${it.count}</span>` : '') +
         `<span class="tname">${it.name}</span><span class="tprice"></span>`;
       // покупаем сразу при нажатии (не ждём, пока кнопку отпустят) — так быстрее
@@ -388,7 +388,8 @@ const UI = {
       const sec = Game.phase === 'play' || Game.phase === 'end' ? Math.floor(Game.time - Game.huntStart) : 0;
       const bed = MAP.beds[Game.myTeam] ? '🛏️ стоит' : '✋ не стоит!';
       const who = Game.mode === 'trench' ? 'Врагов в окопах' : 'Террористов';
-      h = `<span>🎯 ${who}: ${Game.mobsLeft()}/${Mobs.list.length}</span><span>⏱ ${clockText(sec)}</span><span>Кровать: ${bed}</span>`;
+      const att = Game.mode === 'trench' ? Mobs.attackersLeft() : 0; // «Окопы» v0.84: сколько врагов сейчас бежит в атаку
+      h = `<span>🎯 ${who}: ${Mobs.defendersLeft()}/${Mobs.defenders()}</span>${att ? `<span style="color:#ff8a6a">⚔ Атакуют: ${att}</span>` : ''}<span>⏱ ${clockText(sec)}</span><span>Кровать: ${bed}</span>`;
     } else {
       const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${!Game.beds[t] ? '❌ сломана' : MAP.beds[t] ? '🛏️ стоит' : '✋ не стоит!'}</span>`;
       h = bed(0) + bed(1);
@@ -404,11 +405,11 @@ const UI = {
     $('endTitle').style.color = won ? '#ffd84a' : '#ff6a6a';
     $('endText').textContent = `Победили «${TEAMS[winner].name}».`;
     if (Game.single()) {
-      const sec = Math.floor(Game.time - Game.huntStart), n = Mobs.list.length, tr = Game.mode === 'trench';
+      const sec = Math.floor(Game.time - Game.huntStart), n = Mobs.defenders(), tr = Game.mode === 'trench';
       $('endTitle').textContent = won ? (tr ? '🏆 ТРАНШЕИ ВЗЯТЫ!' : '🏆 ЗАЧИСТКА ЗАВЕРШЕНА!') : 'Поражение';
       $('endText').textContent = won
         ? `Все ${n} ${tr ? 'вражеских солдат' : 'террористов'} уничтожены за ${clockText(sec)}. Смертей: ${Game.deaths}.`
-        : `Ты погиб, а кровать не стояла. ${tr ? 'Врагов' : 'Террористов'} убито: ${n - Game.mobsLeft()} из ${n}.`;
+        : `Ты погиб, а кровать не стояла. ${tr ? 'Врагов' : 'Террористов'} убито: ${n - Mobs.defendersLeft()} из ${n}.`;
       $('again').textContent = 'Ещё раз';
     }
     $('again').hidden = !Net.isHost;

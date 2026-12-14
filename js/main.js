@@ -249,7 +249,10 @@ function setupKeys() {
       return;
     }
     if (Game.shopOpen) {
-      if (e.code.startsWith('Digit') || e.code === 'Minus' || e.code === 'Equal') { const i = SHOP_KEYS.indexOf(e.code === 'Minus' ? '-' : e.code === 'Equal' ? '=' : String(digit)); if (i >= 0 && i < SHOP.length) Game.buy(i); } // 1…9, 0, минус, «=» — по SHOP_KEYS
+      if (e.code.startsWith('Digit') || e.code === 'Minus' || e.code === 'Equal') { // клавиша товара — поле key в SHOP (1…9, 0, минус, «=»)
+        const k = e.code === 'Minus' ? '-' : e.code === 'Equal' ? '=' : String(digit), i = SHOP.findIndex((it) => it.key === k);
+        if (i >= 0) Game.buy(i);
+      }
       if (e.code === 'KeyQ') UI.setShopTab(0, -1); // Q / E — вкладка левее / правее (v0.82)
       if (e.code === 'KeyE') UI.setShopTab(0, 1);
       if (e.code === 'KeyB' || e.code === 'Escape') UI.closeShop();
@@ -286,7 +289,7 @@ function loop(now) {
     // облёт карты за меню
     menuAngle += dt * 0.08;
     // камера выше ограды (стена до y=40), иначе в меню видно только стену
-    const cz = WORLD.Z / 2;               // середина карты (у «Кроватей» с v0.83 она длиннее)
+    const cz = WORLD.Z / 2;               // середина карты (у «Кроватей» с v0.85 она длиннее)
     App.camera.position.set(24 + Math.sin(menuAngle) * 40, 62, cz + Math.cos(menuAngle) * cz * 1.15);
     App.camera.lookAt(24, 20, cz);
   }
