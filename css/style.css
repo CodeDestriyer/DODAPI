@@ -127,7 +127,13 @@ details p { margin: 6px 0; }
 #shopCoins { display: flex; align-items: center; gap: 8px; font-size: 26px; font-weight: bold; color: #ffd84a;
   background: #14161e; border: 2px solid #000; padding: 4px 14px; text-shadow: 2px 2px 0 #000; }
 #shopCoins img { width: 28px; height: 28px; image-rendering: pixelated; }
-#shopList { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; margin: 12px 0 10px; }
+/* вкладки-разделы лавки (v0.80) */
+#shopTabs { display: flex; gap: 6px; margin-top: 12px; border-bottom: 3px solid #0e1a10; }
+.stab { flex: 1; padding: 8px 10px; font-size: 17px; font-weight: bold; color: #c9cbd2; background: #2a2d38; border: 3px solid #0e1a10;
+  border-bottom: none; text-shadow: 2px 2px 0 #000; cursor: pointer; }
+.stab:hover { background: #343846; color: #fff; }
+.stab.on { background: #3b5a3e; color: #fff; box-shadow: inset 0 3px 0 #557d59; }
+#shopList { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin: 12px 0 10px; }
 .tile { position: relative; display: flex; flex-direction: column; align-items: center; padding: 8px 6px 0; height: 168px;
   background: #3b5a3e; border: 3px solid #0e1a10; box-shadow: inset 0 -3px 0 #2a432d, inset 0 3px 0 #557d59;
   transition: transform 0.06s, filter 0.1s; overflow: hidden; }
@@ -137,7 +143,7 @@ details p { margin: 6px 0; }
   font-size: 15px; font-weight: bold; color: #fff; }
 .tile .tico { width: 72px; height: 72px; image-rendering: pixelated; margin-top: 6px; filter: drop-shadow(3px 3px 0 rgba(0,0,0,0.45)); }
 .tile .tcnt { position: absolute; top: 72px; right: 22px; font-size: 20px; font-weight: bold; text-shadow: 2px 2px 0 #000; }
-.tile .tname { font-weight: bold; font-size: 14px; margin-top: 6px; text-shadow: 2px 2px 0 #000; white-space: nowrap; letter-spacing: -0.3px; } /* 7 в ряд (v0.81, 13 товаров) — чуть мельче, чтобы «Крепкий камень» влезал */
+.tile .tname { font-weight: bold; font-size: 14px; margin-top: 6px; text-shadow: 2px 2px 0 #000; white-space: nowrap; letter-spacing: -0.3px; } /* чуть мельче, чтобы «Крепкий камень» влезал */
 .tile .tprice { position: absolute; left: 0; right: 0; bottom: 0; height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px;
   background: #1b1d26; font-size: 20px; font-weight: bold; color: #ffe27a; text-shadow: 1px 1px 0 #000; }
 .tile .tprice img { width: 22px; height: 22px; image-rendering: pixelated; }

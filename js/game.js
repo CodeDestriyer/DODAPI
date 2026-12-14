@@ -268,9 +268,8 @@ const Game = {
     const G = isGun ? GUNS[held.gun] : null; // числа ствола в руке (пистолет / автомат)
     this.updateGun(dt, isGun ? held.gun : null);
     // прицел-крестик (v0.65, решение владельца): со стволом в руке его НЕТ — целишься мушкой (ПКМ) или на глаз с бедра.
-    // С ножом, кувалдой, блоком и пустой рукой — есть (ставить/ломать/бить без него неудобно).
+    // С ножом, блоком и пустой рукой — есть (ставить/ломать/бить без него неудобно).
     UI.crosshair(!isGun);
-    if (!held || held.kind !== 'sledge' || !this.alive) { this.sledgeT = null; P.hand.strike = null; } // кувалду убрали — замах сорвался
     if (!held || held.kind !== 'medkit' || !this.alive || !this.canAct()) this.stopHeal();       // аптечку убрали — лечение сорвалось
     if (!this.canAct()) { this.breaking = null; P.aiming = false; return; }
 
@@ -335,10 +334,8 @@ const Game = {
       return;
     }
 
-    // ---------- кувалда (v0.55): ЛКМ — тяжёлый удар с замахом, а не «держать и ломать» ----------
-    if (held && held.kind === 'sledge') this.sledgeUpdate(dt, block, enemyDist, mob, dir);
     // ---------- ЛКМ: удар ----------
-    else if (Input.mouseLeftPressed) {
+    if (Input.mouseLeftPressed) {
       P.hand.swing();
       Net.send({ t: 'swing' });
       if (enemyDist !== null) { if (this.hitCd <= 0) this.attack(dir); }
@@ -349,7 +346,7 @@ const Game = {
 
     // ---------- зажатая ЛКМ: ломаем блок ----------
     this.breakCd -= dt;
-    if (!(held && held.kind === 'sledge') && Input.mouseLeft && block && this.canBreak(block.x, block.y, block.z, Input.mouseLeftPressed)) {
+    if (Input.mouseLeft && block && this.canBreak(block.x, block.y, block.z, Input.mouseLeftPressed)) {
       const b = this.breaking;
       if (!b || b.x !== block.x || b.y !== block.y || b.z !== block.z) this.breaking = { x: block.x, y: block.y, z: block.z, f: 0, tick: 0 };
       const type = W.get(block.x, block.y, block.z), def = BLOCKS[type];
@@ -381,42 +378,6 @@ const Game = {
     // ---------- ПКМ: поставить блок к грани под прицелом ----------
     if (isBlock && block && Input.mouseRight && (Input.mouseRightPressed || this.placeCd <= 0))
       if (this.placeAt(block.x + block.nx, block.y + block.ny, block.z + block.nz)) this.placeCd = PLACE_REPEAT;
-  },
-
-  // ---------- Кувалда (v0.55, выбор владельца «тяжёлый удар») ----------
-  // ЛКМ (или зажатая ЛКМ — раз за разом) запускает удар: замах SLEDGE.windup секунд → удар → отход SLEDGE.recover.
-  // В момент удара бьём то, что под прицелом СЕЙЧАС: соперника/боевика (SLEDGE.dmg) или блок — блок получает
-  // SLEDGE.power «секунд ломания рукой» (дерево — с одного удара, крепкий камень — с трёх). Трещины копятся,
-  // пока бьёшь в тот же блок; перевёл прицел на другой — начинается заново.
-  sledgeUpdate(dt, block, enemyDist, mob, dir) {
-    const P = App.player, W = App.world;
-    const s = this.sledgeHit; // сколько уже набито в блок: {x, y, z, f}
-    const same = s && block && s.x === block.x && s.y === block.y && s.z === block.z;
-    if (same) this.showCrack(s.x, s.y, s.z, s.f); // трещины видно, пока смотришь на этот блок
-    if (this.sledgeT == null) {
-      if (!Input.mouseLeft) return;
-      this.sledgeT = 0; this.sledgeDone = false;
-      Net.send({ t: 'swing' });
-      Sound.play('swing');
-    }
-    this.sledgeT += dt;
-    P.hand.strike = this.sledgeT; // рука рисует замах по этому времени
-    if (!this.sledgeDone && this.sledgeT >= SLEDGE.windup) {
-      this.sledgeDone = true;
-      P.shake = Math.max(P.shake || 0, 0.012);
-      if (enemyDist !== null) this.attack(dir);
-      else if (mob) this.attackMob(mob.i, this.hitDamage().dmg);
-      else if (block && this.canBreak(block.x, block.y, block.z, true)) {
-        if (!same) this.sledgeHit = { x: block.x, y: block.y, z: block.z, f: 0 };
-        const h = this.sledgeHit, type = W.get(h.x, h.y, h.z);
-        h.f += SLEDGE.power / BLOCKS[type].time / (P.onGround ? 1 : AIR_BREAK_SLOW); // в воздухе — слабее, как и рукой
-        Sound.block('dig', type, block);
-        this.spawnDebris(h.x, h.y, h.z, type, 6, block);
-        if (h.f >= 1) { this.breakBlock(h.x, h.y, h.z); this.sledgeHit = null; this.crack.visible = false; }
-        else this.showCrack(h.x, h.y, h.z, h.f);
-      }
-    }
-    if (this.sledgeT >= SLEDGE.windup + SLEDGE.recover) { this.sledgeT = null; P.hand.strike = null; }
   },
 
   // ---------- Стволы (пистолет, автомат) ----------
@@ -629,7 +590,7 @@ const Game = {
         if (mob && mob.dist < dist) { dist = mob.dist; hitWall = null; direct = mob.i; }
         const sol = Soldiers.rayHit(r.pos, r.dir, Math.min(dist, step));
         if (sol && sol.dist < dist) { dist = sol.dist; hitWall = null; direct = 'S' + sol.s.id; }
-        // вездеход (v0.82): прямое попадание — экипаж погибает, машина горит. Водитель торчит из машины —
+        // вездеход (v0.84): прямое попадание — экипаж погибает, машина горит. Водитель торчит из машины —
         // попали в него, а не в кузов, — тоже считается попаданием в машину
         let carHit = null;
         const car = Car.rayHitAny(r.pos, r.dir, Math.min(dist + 0.3, step));
@@ -824,7 +785,7 @@ const Game = {
     const s = this.inv[this.slot], it = s && ITEMS[s.id];
     if (!it) return null;
     if (it.sword !== undefined) return { kind: 'sword', tier: it.sword };
-    if (it.tool) return { kind: it.tool }; // кувалда: { kind: 'sledge' }
+    if (it.tool) return { kind: it.tool }; // дрон, аптечка: { kind: 'fpv' | 'medkit' }
     if (it.gun) return { kind: 'gun', gun: it.gun };
     if (it.block) return { kind: 'block', type: this.blockOf(s.id) };
     return null;
@@ -1078,7 +1039,7 @@ const Game = {
   // Сила нашего удара: меч в руке или кулак (как в Майнкрафте — важно, что держишь), в падении — критический (×1.5)
   hitDamage() {
     const P = App.player, held = this.heldItem();
-    const dmg = held && held.kind === 'sword' ? SWORDS[held.tier].dmg : held && held.kind === 'sledge' ? SLEDGE.dmg : PLAYER.fistDmg;
+    const dmg = held && held.kind === 'sword' ? SWORDS[held.tier].dmg : PLAYER.fistDmg;
     const crit = !P.onGround && P.vel.y < -1;
     return { dmg: crit ? Math.round(dmg * 1.5) : dmg, crit };
   },
@@ -1332,7 +1293,6 @@ const Game = {
     if (item.gun && Inv.count(this.inv, item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
     if (item.give && item.give.chest && (MAP.chests[this.myTeam] || Inv.count(this.inv, 'chest')))
       return { why: 'owned', msg: 'Сундук у тебя уже есть', line: 'have' };
-    if (item.give && item.give.sledge && Inv.count(this.inv, 'sledge')) return { why: 'owned', msg: 'Кувалда у тебя уже есть', line: 'have' };
     const price = this.free ? 0 : item.cost.coin, coins = this.coins();
     // Сначала проверяем место, потом деньги: если покупке негде лечь, честно пишем «нет места»,
     // даже когда и монеток мало (иначе игрок накопит, а купить всё равно не сможет).
@@ -1387,7 +1347,7 @@ const Game = {
     // РПГ одноразовая, её заряд один и перезарядки нет — она приходит заряженной.
     if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
     // новый меч/пистолет попал в хотбар — сразу берём в руку
-    if (item.sword !== undefined || item.gun || id === 'sledge' || id === 'fpv') { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
+    if (item.sword !== undefined || item.gun || id === 'fpv') { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
     UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
     // про стволы и РПГ у торговца отдельные напутствия
     tr.react(id === 'ammo' ? (Math.random() < 0.5 ? 'ammo' : 'buy') : id === 'rpg' ? 'rpg' : item.gun && Math.random() < 0.6 ? 'gun' : 'buy');
@@ -1440,10 +1400,10 @@ const Game = {
       case 'car': // где вездеход соперника (v0.81)
         Car.onNet(m, this.enemyTeam());
         break;
-      case 'carHit': // соперник попал ракетой/дроном прямо в мою машину (v0.82) — сгорает, я в ней — тоже
+      case 'carHit': // соперник попал ракетой/дроном прямо в мою машину (v0.84) — сгорает, я в ней — тоже
         if (m.team === this.myTeam) Car.destroyMine(true);
         break;
-      case 'carWreck': // машина соперника сгорела — остов вот здесь (v0.82)
+      case 'carWreck': // машина соперника сгорела — остов вот здесь (v0.84)
         Car.onWreck(m, this.enemyTeam());
         break;
       case 'gun': // соперник выстрелил: трассер из его ствола и звук (w — какой ствол, у старых версий нет — пистолет)

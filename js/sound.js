@@ -485,7 +485,7 @@ const Sound = {
         this.noise(0.14, 'lowpass', 400, 1, 0.8, 0.04);
         this.tone(110, 0.12, 0.4, 'sine', 70, 0.04);
         break;
-      case 'fire':  // горящий остов (v0.82): треск и хлопки в огне
+      case 'fire':  // горящий остов (v0.84): треск и хлопки в огне
         this.noise(0.03 + Math.random() * 0.05, 'bandpass', 1200 + Math.random() * 2500, 1.5, 0.12 + Math.random() * 0.12);
         if (Math.random() < 0.3) this.noise(0.25, 'lowpass', 350, 0.7, 0.18);   // гул пламени
         break;

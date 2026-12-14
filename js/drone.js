@@ -225,7 +225,7 @@ const Drone = {
       if (mob && mob.dist < hd) { hd = mob.dist; hitWall = null; direct = mob.i; }
       const sol = Soldiers.rayHit(d.pos, dir, Math.min(hd, reach));
       if (sol && sol.dist < hd) { hd = sol.dist; hitWall = null; direct = 'S' + sol.s.id; }
-      // вездеход (v0.82): врезался прямо в машину — экипаж погибает, машина горит (Car.directHit)
+      // вездеход (v0.84): врезался прямо в машину — экипаж погибает, машина горит (Car.directHit)
       let carHit = null;
       const car = Car.rayHitAny(d.pos, dir, Math.min(hd + 0.3, reach));
       if (car && car.dist <= hd + 0.3) { carHit = car; if (car.dist < hd) { hd = car.dist; hitWall = null; direct = null; } }

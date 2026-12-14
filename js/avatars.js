@@ -162,7 +162,7 @@ class Avatar {
     this.head.rotation.x = st.pitch * 0.8;
     this.sneak = st.sneak;
     this.sit = !!st.car;          // v0.81: в вездеходе — сидит
-    this.sitDrive = st.car === 1; // v0.82: 1 — за рулём (руки на руле), 2 — пассажир (руки свободны, может стрелять)
+    this.sitDrive = st.car === 1; // v0.84: 1 — за рулём (руки на руле), 2 — пассажир (руки свободны, может стрелять)
     this.setHeld(st.held || '');
     if (this.lastPos.lengthSq() === 0) { this.root.position.copy(this.target); this.lastPos.copy(this.target); }
   }
@@ -177,7 +177,6 @@ class Avatar {
     if (what && what.kind === 'gun') { // рука поднята — ствол вперёд (автомат длиннее — его не увеличиваем так сильно)
       m.rotation.x = -Math.PI / 2; m.position.set(0, 0.05, 0); m.scale.setScalar(what.gun === 'ak' || what.gun === 'rpg' ? 0.95 : 1.3);
     }
-    if (what && what.kind === 'sledge') { m.rotation.x = -0.6; m.position.z = -0.1; } // кувалда: рукоять из кулака вверх-вперёд
     this.hasGun = !!(what && what.kind === 'gun');
     this.gunMesh = this.hasGun ? m : null;
     this.heldSlot.add(m);
