@@ -61,7 +61,6 @@ class World {
     this.scene = scene;
     this.atlas = atlas;
     this.data = new Uint8Array(WORLD.X * WORLD.Y * WORLD.Z);
-    this.jammers = new Map();   // v0.78: где стоят РЭБ (глушилки дронов): номер клетки → { x, y, z, team }
     // alphaTest: у проволоки фон картинки прозрачный — эти пиксели не рисуем (остальные плитки непрозрачные)
     this.material = new THREE.MeshBasicMaterial({ map: atlas.texture, vertexColors: true, alphaTest: 0.5 });
     this.meshes = {};           // ключ "cx,cy,cz" → THREE.Mesh
@@ -89,13 +88,7 @@ class World {
   // Поставить блок
   set(x, y, z, type) {
     if (!this.inside(x, y, z)) return;
-    const i = this.idx(x, y, z), old = this.data[i];
-    this.data[i] = type;
-    // РЭБ поставили/сломали/снесло взрывом — помним, где они (drone.js глушит чужие дроны рядом)
-    if (jammerTeam(old) >= 0 || jammerTeam(type) >= 0) {
-      if (jammerTeam(type) >= 0) this.jammers.set(i, { x, y, z, team: jammerTeam(type) });
-      else this.jammers.delete(i);
-    }
+    this.data[this.idx(x, y, z)] = type;
     this.markDirty(x, y, z);
   }
 
@@ -115,7 +108,6 @@ class World {
   // Очистить весь мир
   clear() {
     this.data.fill(0);
-    this.jammers.clear();
     for (let cy = 0; cy < Math.ceil(WORLD.Y / CHUNK); cy++)
       for (let cz = 0; cz < Math.ceil(WORLD.Z / CHUNK); cz++)
         for (let cx = 0; cx < Math.ceil(WORLD.X / CHUNK); cx++) this.dirty.add(`${cx},${cy},${cz}`);

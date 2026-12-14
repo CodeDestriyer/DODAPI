@@ -163,16 +163,8 @@ const Drone = {
     const eye = P.eyePos(), to = d.pos.clone().sub(eye), dist = to.length();
     let sig = 1 - Math.max(0, dist - FPV.noiseFrom) / (FPV.range - FPV.noiseFrom);
     if (dist > 1.5 && W.raycast(eye, to.normalize(), dist - 1)) sig -= FPV.wallLoss;
-    // РЭБ соперника (v0.78): ближе JAMMER.radius — помехи, на JAMMER.kill и ближе — сигнала нет совсем
-    d.jam = 0;
-    for (const j of W.jammers.values()) {
-      if (j.team === Game.myTeam) continue; // своя РЭБ свои дроны не глушит
-      const dj = Math.hypot(d.pos.x - j.x - 0.5, d.pos.y - j.y - 0.5, d.pos.z - j.z - 0.5);
-      d.jam = Math.max(d.jam, (JAMMER.radius - dj) / (JAMMER.radius - JAMMER.kill)); // 0 на краю, 1 — на kill
-    }
-    if (d.jam > 0) sig -= d.jam;
     d.signal += (Math.max(0, sig) - d.signal) * Math.min(1, dt * 4);
-    if (d.ctl && sig <= 0) { d.ctl = false; UI.feed(d.jam >= 1 ? 'Дрон заглушила вражеская РЭБ — он падает' : 'Связь с дроном потеряна — он падает'); }
+    if (d.ctl && sig <= 0) { d.ctl = false; UI.feed('Связь с дроном потеряна — он падает'); }
     if (d.ctl && d.bat <= 0) { d.ctl = false; UI.feed('Батарея дрона села — он падает'); }
     const linked = d.ctl;
     const inp = linked && this.view && Input.locked;
@@ -314,7 +306,7 @@ const Drone = {
     $('fpvAlt').textContent = 'ВЫС ' + Math.max(0, alt).toFixed(1) + ' м';
     $('fpvSpd').textContent = Math.round(d.vel.length() * 3.6) + ' км/ч';
     $('fpvThr').firstElementChild.style.width = Math.round((d.thrNow || 0) * 100) + '%';
-    $('fpvMsg').textContent = !d.ctl ? 'НЕТ СИГНАЛА' : d.jam > 0 ? 'ПОМЕХИ — РЭБ!' : d.bat < FPV.lowBattery ? 'БАТАРЕЯ!' : d.signal < 0.3 ? 'СЛАБЫЙ СИГНАЛ' : '';
+    $('fpvMsg').textContent = !d.ctl ? 'НЕТ СИГНАЛА' : d.bat < FPV.lowBattery ? 'БАТАРЕЯ!' : d.signal < 0.3 ? 'СЛАБЫЙ СИГНАЛ' : '';
   },
 
   // «Снег» поверх картинки: чем хуже сигнал, тем гуще; иногда кадр пропадает целиком, полосы, картинку дёргает
