@@ -276,6 +276,7 @@ const UI = {
   //   цифра 1–4 над ячейкой — поменять её с ячейкой игрока. E или Esc — закрыть.
   cursor: null,  // стопка, которую держим мышкой
   hover: null,   // над какой ячейкой мышка: { box: 'inv' | 'chest', i }
+  chestCells: null, // ячейки открытого сундука: армейский (Game.chest) или в вездеходе (v0.89)
 
   initInvWindow() {
     const grid = (id, box, from, to) => {
@@ -306,8 +307,11 @@ const UI = {
     win.onmousedown = (e) => { if (e.target === win) this.closeChest(); };
   },
 
-  openChest() {
+  // cells — чьи ячейки показать (по умолчанию армейский сундук), title — заголовок окна
+  openChest(cells, title) {
     if (!Game.alive || Game.panelOpen()) return;
+    this.chestCells = cells || Game.chest;
+    document.querySelector('#chestPart h3').textContent = title || 'Армейский сундук';
     Game.chestOpen = true;
     this.cursor = null;
     $('chest').hidden = false;
@@ -331,10 +335,10 @@ const UI = {
     this.cursor = null;
     if (!c) return;
     const left = Inv.add(Game.inv, c.id, c.n);
-    if (left) Inv.add(Game.chest, c.id, left);
+    if (left) Inv.add(this.chestCells || Game.chest, c.id, left);
   },
 
-  boxOf(box) { return box === 'chest' ? Game.chest : Game.inv; },
+  boxOf(box) { return box === 'chest' ? this.chestCells || Game.chest : Game.inv; },
 
   slotClick(box, i, e) {
     const arr = this.boxOf(box), s = arr[i], c = this.cursor;
@@ -362,7 +366,7 @@ const UI = {
   // Shift + клик: стопку — в другую часть окна
   quickMove(box, i) {
     const arr = this.boxOf(box), s = arr[i];
-    const left = Inv.add(box === 'chest' ? Game.inv : Game.chest, s.id, s.n);
+    const left = Inv.add(box === 'chest' ? Game.inv : this.boxOf('chest'), s.id, s.n);
     if (left) s.n = left; else arr[i] = null;
   },
 
