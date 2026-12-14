@@ -233,6 +233,31 @@ class MobView {
   hurt() { this.hurtT = 0.25; }
   flash() { this.flashT = 0.06; }
 
+  // Медик перевязывает (v0.89): автомат за спиной (прячем), в правой руке — рулон бинта, в левой — размотанный конец,
+  // руки опущены вперёд и «наматывают» (анимация в update)
+  setBandage(on) {
+    on = !!on;
+    if (on === !!this.bandaging) return;
+    this.bandaging = on;
+    if (on && !this.roll) {
+      const white = new THREE.MeshLambertMaterial({ color: 0xf4f2ea }), grey = new THREE.MeshLambertMaterial({ color: 0xd8d4c8 });
+      this.roll = new THREE.Group();
+      const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.13), white);            // рулон
+      const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.09, 0.09), grey); r2.rotation.x = Math.PI / 4; // скруглим углы
+      const r3 = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.05, 0.05), new THREE.MeshLambertMaterial({ color: 0xb8b2a2 })); // дырка посередине
+      this.roll.add(r1, r2, r3);
+      this.roll.position.set(0, -0.64, -0.03);
+      this.armR.add(this.roll);
+      this.strip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.26, 0.015), white);         // размотанный конец в левой руке
+      this.strip.position.set(0.02, -0.68, -0.08);
+      this.armL.add(this.strip);
+      this.armBase = [this.armR.rotation.clone(), this.armL.rotation.clone()];
+    }
+    if (this.roll) { this.roll.visible = on; this.strip.visible = on; }
+    this.gun.visible = !on;
+    if (!on && this.armBase) { this.armR.rotation.copy(this.armBase[0]); this.armL.rotation.copy(this.armBase[1]); }
+  }
+
   // Откуда вылетает пуля (в координатах мира)
   muzzlePos() { this.root.updateMatrixWorld(true); return this.muzzle.getWorldPosition(new THREE.Vector3()); }
 
@@ -252,6 +277,11 @@ class MobView {
     this.yaw += dy * Math.min(1, dt * 8);
     this.root.rotation.y = this.yaw;
     this.gun.rotation.x = this.aimPitch;
+    if (this.bandaging) { // руки вперёд-вниз, по кругу — бинтует
+      this.bandT = (this.bandT || 0) + dt * 5;
+      this.armR.rotation.set(0.75 + Math.sin(this.bandT) * 0.18, 0.28 + Math.cos(this.bandT) * 0.12, 0);
+      this.armL.rotation.set(0.7 - Math.sin(this.bandT) * 0.12, -0.3, 0);
+    }
 
     const moved = Math.hypot(p.x - this.lastPos.x, p.z - this.lastPos.z) / Math.max(dt, 0.001);
     this.lastPos.copy(p);

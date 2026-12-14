@@ -18,8 +18,8 @@
 //
 // МЕДИК (v0.80) — тот же рядовой (s.medic = true): стреляет, слушает приказы, но ещё и лечит.
 // Кого — pickPatient: ПЕРВЫМ командира (тебя), потом самого тяжёлого своего рядового/медика поблизости, потом себя.
-// Идёт к раненому (бегом), встаёт рядом и перевязывает (treat): +MEDIC.heal раз в MEDIC.every с. Пока перевязывает
-// другого — не стреляет; себя лечит, только когда тихо. Числа — MEDIC в config.js.
+// Идёт к раненому (бегом), встаёт рядом и перевязывает (treat): +MEDIC.heal раз в MEDIC.every с. Перевязывает с бинтом в руках —
+// АК убран за спину (v0.89): MEDIC.swap с убрать/достать, всё это время не стреляет. Себя лечит, только когда тихо. Числа — MEDIC в config.js.
 // ============================================================
 
 const ORDER_NAMES = { follow: 'за мной', stay: 'стоит', bed: '⚔ кровать', clear: '⚔ зачистка' };
@@ -58,7 +58,7 @@ const Soldiers = {
     view.setHp(SOLDIER.hp);
     const s = {
       id, team, mine, medic, view, alive: true, hp: SOLDIER.hp, removeT: 0,
-      patient: null, patientKey: null, healT: 0, healing: false, // медик: кого лечит
+      patient: null, patientKey: null, healT: 0, healing: false, drawT: 0, // медик: кого лечит, сколько ещё брать АК
       mode: 'follow', stay: null, hunt: -1, huntT: 0, digPath: false, skip: new Map(),
       body: {
         world: App.world, pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), onGround: false, sneaking: false,
@@ -547,7 +547,13 @@ const Soldiers = {
   treat(s, dt) {
     const p = s.patient, was = s.healing;
     s.healing = !!p && p.near && (p.kind !== 'self' || (!s.cur && !s.droneAt && s.hitT <= 0 && !s.moving));
-    if (!s.healing) { s.healT = 0; return; }
+    if (s.healing !== was) { // убрал АК и достал бинт / убрал бинт и берёт АК
+      s.view.setBandage(s.healing);
+      this.sendT = 0;
+      if (s.healing) s.healT = -MEDIC.swap; // первая перевязка — после того, как достал бинт
+      else s.drawT = MEDIC.swap;
+    }
+    if (!s.healing) return;
     const pos = s.body.pos;
     if (!was && p.kind === 'me') Sound.play('medkit');
     if ((s.healT += dt) < MEDIC.every) return;
@@ -730,6 +736,7 @@ const Soldiers = {
 
   fight(s, dt, targets) {
     s.hitT -= dt;
+    if (s.medic && (s.healing || (s.drawT -= dt) > 0)) { s.burstLeft = 0; s.droneAt = null; return; } // медик: в руках бинт / ещё берёт АК
     if (this.antiDrone(s, dt)) return; // чужой дрон в воздухе — сначала его
     if ((s.scanT -= dt) <= 0) { s.scanT = 0.15; s.cur = this.pickTarget(s, targets); }
     else if (s.cur) s.cur = targets.find((t) => t.key === s.cur.key) || null; // свежая позиция той же цели
@@ -913,7 +920,7 @@ const Soldiers = {
   // ============================================================
   // СЕТЬ
   // ============================================================
-  // Хозяин рассылает своих: [id, x, y, z, yaw, наклон, здоровье, медик ли (1/0)]
+  // Хозяин рассылает своих: [id, x, y, z, yaw, наклон, здоровье, медик: 0 — нет, 1 — с АК, 2 — бинтует]
   broadcast(dt) {
     if (!Net.peers.size || (this.sendT -= dt) > 0) return;
     this.sendT = 1 / MOB_SEND_RATE;
@@ -921,7 +928,7 @@ const Soldiers = {
     if (!mine.length && !this.sentAny) return;
     this.sentAny = mine.length > 0;
     const r = (v) => Math.round(v * 100) / 100;
-    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp, s.medic ? 1 : 0]) });
+    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp, s.medic ? (s.healing ? 2 : 1) : 0]) });
   },
 
   // Пришёл список рядовых соперника
@@ -935,6 +942,7 @@ const Soldiers = {
       s.view.setTarget(x, y, z, yaw);
       s.view.aimPitch = pitch;
       s.hp = hp; s.view.setHp(hp);
+      if (s.medic) s.view.setBandage(medic === 2);
     }
     // кого нет в списке — убрали (новый матч)
     for (const s of this.list) if (!s.mine && s.alive && !seen.has(s.id)) { s.alive = false; s.removeT = 0; s.view.setAlive(false); }
