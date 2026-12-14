@@ -112,19 +112,35 @@ const Ash = {
 // ---------- Меню ----------
 function setupMenu() {
   $('version').textContent = VERSION;
+  // метка файлов в index.html (BUILD) должна совпадать с VERSION — иначе после обновления у игроков останется старый кэш
+  if (typeof BUILD !== 'undefined' && BUILD !== VERSION) console.error(`BUILD в index.html (${BUILD}) не равен VERSION (${VERSION}) — подними BUILD`);
   document.title = GAME_TITLE;
   $('name').value = localStorage.getItem('nk_name') || 'Игрок' + ((Math.random() * 900 + 100) | 0);
   const params = new URLSearchParams(location.search);
-  if (params.get('join')) $('code').value = params.get('join').toUpperCase();
-  if (params.has('test') || params.has('local')) $('modeTest').checked = true;
 
-  // Тестовый режим: связь через вкладки этого браузера (BroadcastChannel, интернет не нужен),
-  // можно играть одному; всё в лавке бесплатно, монеток нет (Game.free).
-  const test = () => $('modeTest').checked;
-  const mode = () => (test() ? 'local' : 'online');
+  // «Две вкладки (без интернета)» из меню убраны (v0.73, решение владельца). Скрытая ссылка ?local (и старая ?test) —
+  // только для проверки разработчиком: связь через вкладки этого браузера (BroadcastChannel), можно одному.
+  // Тестовый режим (галочка) — отдельно: всё в лавке бесплатно, монеток нет (Game.free).
+  // Работает и онлайн: его включает ХОСТ, гость получает его в сообщении 'start' (поле free).
+  const isLocal = params.has('local') || params.has('test');
+  if (params.has('test') || params.has('free')) $('modeFree').checked = true;
+  const test = () => $('modeFree').checked;
+  const mode = () => (isLocal ? 'local' : 'online');
   const name = () => { const n = $('name').value.trim().slice(0, 14) || 'Игрок'; localStorage.setItem('nk_name', n); return n; };
   let joining = null; // ник гостя, пока ждём 'start' от хоста
-  const busy = (text) => { $('status').textContent = text; $('create').disabled = $('join').disabled = !!text; };
+  // экраны меню: главный (Онлайн / Офлайн) → второй экран выбранного режима (там же галочка «Тестовый режим»)
+  const showScreen = (which) => { // 'online' | 'offline' | null — главный
+    $('menuMain').hidden = !!which;
+    $('menuSub').hidden = !which;
+    $('menuOnline').hidden = which !== 'online';
+    $('menuOffline').hidden = which !== 'offline';
+    $('status').textContent = '';
+  };
+  $('goOnline').onclick = () => showScreen('online');
+  $('goOffline').onclick = () => showScreen('offline');
+  $('back').onclick = () => showScreen(null);
+  if (params.get('join')) { $('code').value = params.get('join').toUpperCase(); showScreen('online'); } // пришёл по ссылке друга
+  const busy = (text) => { $('status').textContent = text; $('create').disabled = $('join').disabled = $('back').disabled = !!text; };
 
   Net.on('error', (text) => {
     if (App.started) UI.fatal(text);
@@ -146,7 +162,7 @@ function setupMenu() {
     const n = name();
     Net.on('ready', (code) => {
       startGame(n, Hero.team, test()); // хост играет за ту команду, которую выбрал
-      const link = location.origin + location.pathname + '?join=' + code + (test() ? '&test' : '');
+      const link = location.origin + location.pathname + '?join=' + code + (mode() === 'local' ? '&local' : '');
       UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
       $('copyLink').onclick = () => { navigator.clipboard.writeText(link); UI.feed('Ссылка скопирована — отправь её другу'); };
     });
@@ -167,7 +183,7 @@ function setupMenu() {
     Net.join(mode(), code);
   };
 
-  // Одиночная «Зачистка»: без комнаты и без сети — сам себе хост (генераторы и террористы работают)
+  // «Офлайн» = одиночная «Зачистка»: без комнаты и без сети — сам себе хост (генераторы и террористы работают)
   $('solo').onclick = () => {
     Net.isHost = true;
     startGame(name(), 0, test(), 'hunt'); // в «Зачистке» ты всегда на красной базе — застройка террористов на синей стороне
@@ -186,7 +202,8 @@ function setupMenu() {
     const team = 1 - (m.hostTeam === 1 ? 1 : 0); // старые версии не шлют hostTeam — хост красный
     const wanted = Hero.team, n = joining;
     joining = null;
-    startGame(n, team, test());
+    startGame(n, team, !!m.free); // тестовый режим решает хост
+    if (!!m.free !== test()) UI.feed(m.free ? 'Хост включил тестовый режим — всё бесплатно' : 'Хост играет без тестового режима — всё за монетки');
     const za = ['красных', 'синих'];
     if (team !== wanted) UI.feed(`За ${za[wanted]} уже играет соперник — ты за ${za[team]}`);
   }
@@ -196,7 +213,7 @@ function setupMenu() {
   Hero.init();
   Hero.setName(name());
 
-  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName, hostTeam: Game.myTeam }); Game.startMatch(); App.lock(); };
+  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName, hostTeam: Game.myTeam, free: Game.free }); Game.startMatch(); App.lock(); };
   $('fatalBtn').onclick = () => location.href = location.pathname;
   $('pause').onclick = () => App.lock();
   $('shopClose').onclick = () => UI.closeShop();
@@ -226,7 +243,7 @@ function setupKeys() {
       return;
     }
     if (Game.ordersOpen) { // окно приказов рядовому: 1–3 — этому, 4–6 — всем
-      const o = ['follow', 'stay', 'bed'];
+      const o = ['follow', 'stay', thirdOrder()];
       if (digit >= 1 && digit <= 6) Soldiers.order(o[(digit - 1) % 3], digit > 3);
       if (e.code === 'Escape') Soldiers.closeOrders();
       return;

@@ -50,12 +50,14 @@ function buildMap(world, mode = 'beds') {
         world.set(x, TOP - k, z, k === 0 ? B.GRASS : k < 3 ? B.DIRT : B.STONE);
   }
 
-  // Ограда по краю карты и дно: коренная порода — не ломается (ломать можно всё остальное),
-  // поэтому из карты не выбраться ни сквозь стену, ни подкопом вниз. Ставится последней — поверх всего.
+  // Край карты (v0.68 — вместо чёрной стены лес, мы на опушке): крайний ряд клеток — под землёй коренная порода,
+  // сверху дёрн B.TURF (не ломается — не подкопаться), выше — невидимая «чаща» B.THICKET до верха мира (не пройти, не перелезть). Сам лес — forest.js.
+  // Дно — коренная порода. Ставится последней — поверх всего.
   function fence() {
     for (let y = TOP - GROUND_DEPTH; y < WORLD.Y; y++) {
-      for (let x = 0; x < WORLD.X; x++) { world.set(x, y, 0, B.BEDROCK); world.set(x, y, WORLD.Z - 1, B.BEDROCK); }
-      for (let z = 0; z < WORLD.Z; z++) { world.set(0, y, z, B.BEDROCK); world.set(WORLD.X - 1, y, z, B.BEDROCK); }
+      const t = y < TOP ? B.BEDROCK : y === TOP ? B.TURF : B.THICKET;
+      for (let x = 0; x < WORLD.X; x++) { world.set(x, y, 0, t); world.set(x, y, WORLD.Z - 1, t); }
+      for (let z = 0; z < WORLD.Z; z++) { world.set(0, y, z, t); world.set(WORLD.X - 1, y, z, t); }
     }
     for (let x = 0; x < WORLD.X; x++) for (let z = 0; z < WORLD.Z; z++) world.set(x, TOP - GROUND_DEPTH, z, B.BEDROCK);
   }
@@ -99,7 +101,7 @@ function buildMap(world, mode = 'beds') {
       for (let k = 0; k < 3 + edge; k++) if (world.get(x, TOP - k, z) === B.AIR) setBoth(x, TOP - k, z, k < 2 ? B.DIRT : B.STONE);
       if (world.get(x, TOP, z) !== B.BASE) setBoth(x, TOP, z, x >= MX - 5 && x <= MX + 5 && z >= Z0 && z <= Z1 ? B.BASE : B.GRASS);
     }
-    setBoth(MX, TOP, 4, B.GOLD_PAD);           // генератор монеток
+    setBoth(MX, TOP, 4, single ? B.BASE : B.GOLD_PAD); // генератор монеток (в «Зачистке» его нет — v0.64)
     setBoth(MX + 3, TOP + 1, 3, B.BED_R_HEAD); // кровать напротив торговца (он на x = MX − 3); подушка — к дальнему краю
     setBoth(MX + 3, TOP + 1, 4, B.BED_R);
   }
@@ -287,7 +289,7 @@ function buildMap(world, mode = 'beds') {
     // ----- Нейтральная полоса -----
     // воронки от снарядов: чаша глубиной 1–2, дно — грязь, вокруг выброшенная земля
     for (let i = 0; i < 26; i++) {
-      const cx = 3 + rnd() * 42, cz = 29 + rnd() * 34, r = 1.5 + rnd() * 1.8;
+      const cx = 3 + rnd() * 42, cz = 31 + rnd() * 32, r = 1.5 + rnd() * 1.8; // cz ≥ 31: вал не закрывает твои бойницы
       for (let x = Math.floor(cx - r - 1); x <= Math.ceil(cx + r + 1); x++) for (let z = Math.floor(cz - r - 1); z <= Math.ceil(cz + r + 1); z++) {
         if (x < 1 || x > WORLD.X - 2) continue;
         const d = Math.hypot(x + 0.5 - cx, z + 0.5 - cz);
@@ -572,12 +574,13 @@ function buildMap(world, mode = 'beds') {
   if (trench) deadGround();
   fence(); // последней: коренная порода поверх всего, что могло залезть в стену или дно
   MAP.mobs = mobs;
-  MAP.gens = single ? [{ type: 'base_coin', team: 0, x: MX, y: TOP + 1, z: 4 }] : [
+  MAP.gens = single ? [] : [ // в одиночных миссиях фарма нет (v0.64) — бюджет на весь штурм (HUNT/TRENCH.budget)
     { type: 'base_coin', team: 0, x: MX, y: TOP + 1, z: 4 },
     { type: 'base_coin', team: 1, x: MX, y: TOP + 1, z: mirrorZ(4) },
     { type: 'center_coin', team: -1, x: MX, y: TOP + 17, z: 48 }, // на крыше многоэтажки (крыша — TOP + 16)
   ];
 
-  // живая трава на травяных блоках (grass.js)
+  // живая трава на травяных блоках (grass.js) и лес вокруг (forest.js)
   Grass.build(world);
+  Forest.build(world.scene, TOP, trench); // в «Окопах» — мёртвый лес
 }

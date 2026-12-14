@@ -83,7 +83,7 @@ class World {
     return false;
   }
   // Полный ли это кубик? (кровать и лавка ниже — они не закрывают соседей и не дают тени)
-  full(x, y, z) { const t = this.get(x, y, z); return t !== B.AIR && blockHeight(t) === 1 && simpleBlock(t); }
+  full(x, y, z) { const t = this.get(x, y, z); return t !== B.AIR && !BLOCKS[t].hidden && blockHeight(t) === 1 && simpleBlock(t); }
 
   // Поставить блок
   set(x, y, z, type) {
@@ -134,6 +134,7 @@ class World {
           const t = this.data[this.idx(x, y, z)];
           if (t === B.AIR) continue;
           const def = BLOCKS[t];
+          if (def.hidden) continue; // чаща по краю — невидимая (вместо неё виден лес, forest.js)
           if (def.cross) { this.meshCross(x, y, z, t, pos, uv, col, ind); continue; }
           if (!simpleBlock(t)) { this.meshBoxes(x, y, z, t, pos, uv, col, ind); continue; }
           const h = blockHeight(t);
@@ -250,8 +251,8 @@ class World {
     let tMaxZ = stepZ > 0 ? (z + 1 - origin.z) * tDeltaZ : stepZ < 0 ? (origin.z - z) * tDeltaZ : Infinity;
     let nx = 0, ny = 0, nz = 0, t = 0;
     while (t <= maxDist) {
-      if (this.solid(x, y, z)) {
-        const bt = this.get(x, y, z);
+      const bt = this.get(x, y, z);
+      if (bt !== B.AIR && !BLOCKS[bt].hidden) { // сквозь чащу луч проходит: пули улетают в лес, к ней нельзя пристроить блок
         if (this.full(x, y, z) || (pass && passBlock(bt))) return { x, y, z, nx, ny, nz, dist: t };
         // невысокий блок или ступенька: луч мог пройти над ним — проверяем каждую коробку, берём ближнюю
         let hit = null;

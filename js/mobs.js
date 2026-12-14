@@ -283,13 +283,17 @@ const Mobs = {
       const p = m.post;
       Object.assign(m, { x: p.x, y: p.y, z: p.z, vy: 0, yaw: p.yaw, s: 0, dirSign: 1, hp: MOB.hp, alive: true,
         respawnT: 0, tgt: null, react: 0, fireT: MOB.fireEvery, pitch: 0, burstLeft: 0, burstT: 0,
-        seenAt: null, seenT: -1e9, seenKey: null }); // где и когда последний раз видел цель (память)
+        seenAt: null, seenT: -1e9, seenKey: null, // где и когда последний раз видел цель (память)
+        state: 'post', path: null, waitT: 0, searchT: 0, spot: null, spotN: 0, burnt: [], aimAt: null, peeked: false, bursts: 0, burstN: 0 });
       m.view.setAlive(true);
       m.view.snap(m.x, m.y, m.z, m.yaw);
       m.view.setHp(m.hp);
     }
     this.time = 0;
     this.alertT = -1e9; // до какого времени тревога (все начеку)
+    this.ground = undefined; // уровень земли (считается в thinkSmart)
+    this.intel = null;  // v0.69: где тебя видели последний раз — знают все {p, t, key}
+    this.track = new Map(); // скорость целей (для упреждения «где был только что»)
   },
 
   // Тревога: все боевики реагируют быстрее (в онлайне MOB.alertTime = 0 — тревоги нет)
@@ -297,6 +301,7 @@ const Mobs = {
 
   // ----- Мозги (только у хоста). targets — [{team, pos (ноги), eye (высота глаз над ногами), key, sid — номер рядового}] -----
   think(dt, targets) {
+    if (MOB.smart) return this.thinkSmart(dt, targets); // «Зачистка» (v0.69) — умные террористы, см. ниже
     const W = App.world;
     this.time += dt;
     for (const m of this.list) {
@@ -386,6 +391,312 @@ const Mobs = {
     this.broadcast(dt);
   },
 
+  // ============================================================
+  // УМНЫЕ ТЕРРОРИСТЫ («Зачистка», v0.69). Только у хоста. Числа — HUNT.mob в config.js.
+  // Каждый живёт по простым состояниям (m.state):
+  //  'post'  — ходит по посту, ничего не знает;
+  //  'fight' — видит цель и бьёт очередями; отстрелял 1–2 очереди — 'hide';
+  //  'hide'  — бежит в укрытие (клетка, которую оттуда, где ты, не видно), сидит там hideTime;
+  //  'peek'  — бежит к окну, откуда тебя видно (то, где «засветился», — не берёт), увидел — 'fight';
+  //  'watch' — стоит у окна и держит прицел там, где тебя видели (ты высунулся — огонь сразу);
+  //  'home'  — всё тихо: возвращается на пост.
+  // Где тебя видели, знают все (this.intel): кто не видит, сам идёт к окну, откуда видно.
+  // Пули — настоящие лучи с разбросом (fireReal), как у рядовых.
+  // ============================================================
+  thinkSmart(dt, targets) {
+    const W = App.world;
+    this.time += dt;
+    this.trackTargets(dt, targets);
+    // где стоят ноги на земле (поле): самый низкий пост — это холл, он на земле
+    if (this.ground === undefined) this.ground = Math.min(...this.list.map((m) => Math.floor(m.post.y)));
+    const intel = this.intel && this.time - this.intel.t < MOB.intelTime ? this.intel : null;
+    for (const m of this.list) {
+      if (!m.alive) continue; // в «Зачистке» убитые не возвращаются
+      // выломали пол — падает (пока не бежит по пути: на пути пол есть)
+      if (!m.path && !W.solid(Math.floor(m.x), Math.floor(m.y - 0.01), Math.floor(m.z))) {
+        m.vy = (m.vy || 0) - PLAYER.gravity * dt;
+        let ny = m.y + m.vy * dt;
+        if (W.solid(Math.floor(m.x), Math.floor(ny), Math.floor(m.z))) { ny = Math.floor(ny) + 1; m.vy = 0; }
+        m.y = ny;
+        if (m.y < VOID_Y) { m.alive = false; m.view.setAlive(false); this.sendT = 0; continue; }
+      } else m.vy = 0;
+
+      const eye = new THREE.Vector3(m.x, m.y + 1.55, m.z);
+      // что он знает о тебе: своё (видел сам) свежее общего
+      const own = m.seenAt && this.time - m.seenT < MOB.memory ? m.seenAt : null;
+      const threat = own || (intel ? intel.p : null);
+      // убегая в укрытие, по сторонам не смотрит
+      const best = m.state === 'hide' && m.path ? null : this.visible(m, eye, targets);
+      if (m.path) this.walk(m, dt);
+      m.searchT -= dt;
+
+      if (best) {
+        const key = best.t.key || 'P' + best.t.team;
+        if (m.state !== 'fight' || m.tgt !== key) {
+          // откуда он «вышел» на цель — от этого и реакция
+          let react;
+          if (m.peeked) react = MOB.peekReaction;                                         // сам высунулся — прицеливается
+          else if (m.aimAt && m.aimAt.distanceTo(best.te) < 3) react = 0;                // держал тут прицел — сразу
+          else react = this.time < this.alertT ? MOB.alertReaction : MOB.reaction;
+          if (m.state !== 'fight') { m.bursts = 0; m.peekBursts = this.randInt(MOB.burstsPerPeek); m.spot = this.cell(m); }
+          m.state = 'fight'; m.tgt = key; m.react = react; m.path = null; m.peeked = false;
+          if (MOB.instantFire && m.burstLeft <= 0) m.fireT = Math.min(m.fireT, 0);
+        }
+        m.seenAt = best.te.clone(); m.seenT = this.time; m.seenKey = key;
+        this.intel = { p: best.te.clone(), t: this.time, key };
+        this.alarm();
+        this.aim(m, eye, best.te);
+        m.aimAt = best.te.clone();
+        if ((m.react -= dt) <= 0) {
+          if (m.burstLeft > 0) {
+            if ((m.burstT -= dt) <= 0) { m.burstT = MOB_AK.burstDelay; m.burstLeft--; m.burstN++; this.fireReal(m, best, eye, targets); if (!m.burstLeft) this.burstDone(m, best.te); }
+          } else if ((m.fireT -= dt) <= 0) {
+            m.fireT = MOB_AK.fireEvery * (0.8 + Math.random() * 0.4);
+            m.burstLeft = MOB_AK.burst - 1; m.burstT = MOB_AK.burstDelay; m.burstN = 0;
+            m.headAim = Math.random() < MOB.headAim;
+            this.fireReal(m, best, eye, targets);
+            if (!m.burstLeft) this.burstDone(m, best.te);
+          }
+        }
+      } else if (m.state === 'fight') {
+        // цель спряталась: первые секунды лупит по укрытию, потом уходит искать другое окно
+        m.tgt = null;
+        if (own) this.aim(m, eye, own);
+        if (own && this.time - m.seenT < MOB.suppress) {
+          if (m.burstLeft > 0) {
+            if ((m.burstT -= dt) <= 0) { m.burstT = MOB_AK.burstDelay; m.burstLeft--; this.suppressShot(m, eye); }
+          } else if ((m.fireT -= dt) <= 0) {
+            m.fireT = MOB_AK.fireEvery * (0.8 + Math.random() * 0.4);
+            m.burstLeft = MOB_AK.burst - 1; m.burstT = MOB_AK.burstDelay;
+            this.suppressShot(m, eye);
+          }
+        } else { m.burstLeft = 0; this.useSpot(m); this.goPeek(m, threat); }
+      } else {
+        m.tgt = null; m.burstLeft = 0;
+        if (m.state === 'hide') {
+          if (threat) this.aim(m, eye, threat);
+          if (!m.path && (m.waitT -= dt) <= 0) this.goPeek(m, threat);
+        } else if (m.state === 'peek') {
+          if (threat && !m.path) this.aim(m, eye, threat);
+          if (!m.path) { m.state = 'watch'; m.waitT = 3 + Math.random() * 2; m.peeked = false; }
+        } else if (m.state === 'watch') {
+          // держит прицел там, где тебя видели; долго не видно — пробует другое окно, всё тихо — домой
+          if (threat) { this.aim(m, eye, threat); m.aimAt = threat.clone(); }
+          if ((m.waitT -= dt) <= 0) { if (threat) { this.useSpot(m); this.goPeek(m, threat); } else this.goHome(m); }
+        } else if (m.state === 'home') {
+          if (!m.path) this.atPost(m);
+          if (threat && m.searchT <= 0) this.goPeek(m, threat);
+        } else { // 'post'
+          m.pitch = 0; m.aimAt = null;
+          // кто-то тебя видел — идёт к окну, откуда видно (если ты в его дальности)
+          if (threat && m.searchT <= 0 && eye.distanceTo(threat) < MOB_AK.range) this.goPeek(m, threat);
+          else if (!m.path) this.patrol(m, dt, W);
+        }
+      }
+      m.view.setTarget(m.x, m.y, m.z, m.yaw);
+      m.view.aimPitch = m.pitch;
+    }
+    this.broadcast(dt);
+  },
+
+  randInt([a, b]) { return a + Math.floor(Math.random() * (b - a + 1)); },
+  cell(m) { return { x: Math.floor(m.x), y: Math.floor(m.y + 0.55), z: Math.floor(m.z) }; },
+  aim(m, eye, p) {
+    m.yaw = Math.atan2(-(p.x - m.x), -(p.z - m.z));
+    m.pitch = Math.atan2(p.y - 0.4 - eye.y, Math.hypot(p.x - m.x, p.z - m.z));
+  },
+
+  // Скорость целей: «где был» — для упреждения (aimLag)
+  trackTargets(dt, targets) {
+    for (const t of targets) {
+      const key = t.key || 'P' + t.team, o = this.track.get(key);
+      if (!o) { this.track.set(key, { p: t.pos.clone(), v: new THREE.Vector3() }); continue; }
+      if (dt > 0) {
+        const v = t.pos.clone().sub(o.p).divideScalar(dt);
+        if (v.length() > 20) v.set(0, 0, 0); // телепорт (возрождение) — не скорость
+        o.v.lerp(v, Math.min(1, dt * 8));
+      }
+      o.p.copy(t.pos);
+    }
+  },
+
+  // Кого видно: ближайший в пределах дальности (как в think: смотрим, «высунувшись» на lean)
+  visible(m, eye, targets) {
+    const W = App.world;
+    let best = null, bestD = MOB_AK.range;
+    for (const t of targets) {
+      const te = new THREE.Vector3(t.pos.x, t.pos.y + t.eye, t.pos.z);
+      const d = eye.distanceTo(te);
+      if (d >= bestD) continue;
+      const dir = te.clone().sub(eye).normalize();
+      const lean = Math.min(0.8, d - 0.5);
+      const wall = W.raycast(eye.clone().addScaledVector(dir, lean), dir, d - lean);
+      if (wall && wall.dist < d - lean - 0.4) continue;
+      best = { t, te, d }; bestD = d;
+    }
+    return best;
+  },
+
+  // 1) Честная пуля: луч с разбросом в точку, где цель была aimLag секунд назад
+  fireReal(m, best, eye, targets) {
+    const i = this.list.indexOf(m), t = best.t, W = App.world;
+    const tr = this.track.get(t.key || 'P' + t.team), v = tr ? tr.v : new THREE.Vector3();
+    const h = t.h || 1.8;
+    const aim = new THREE.Vector3(t.pos.x - v.x * MOB.aimLag, t.pos.y + (m.headAim ? h - 0.2 : h * 0.6), t.pos.z - v.z * MOB.aimLag);
+    const d = eye.distanceTo(aim), dir = aim.clone().sub(eye).normalize();
+    const run = Math.min(1, Math.hypot(v.x, v.z) / PLAYER.sprint);
+    const sp = MOB.spread + MOB.spreadBurst * m.burstN + MOB.spreadMove * run;
+    const ang = Math.random() * Math.PI * 2, r = sp * Math.sqrt(Math.random());
+    const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+    const up = new THREE.Vector3().crossVectors(right, dir).normalize();
+    dir.addScaledVector(right, Math.cos(ang) * r).addScaledVector(up, Math.sin(ang) * r).normalize();
+    // из окна стреляет, высунувшись: подоконник у самого боевика пулю не держит
+    const start = eye.clone().addScaledVector(dir, Math.min(0.8, d - 0.5));
+    const maxD = MOB_AK.range + 8;
+    const wall = W.raycast(start, dir, maxD);
+    let dist = wall ? wall.dist : maxD, hit = null;
+    for (const o of targets) {
+      const dd = Soldiers.rayBody(start, dir, o.pos, o.h || 1.8, dist);
+      if (dd !== null && dd < dist) { dist = dd; hit = o; }
+    }
+    const end = start.clone().addScaledVector(dir, dist);
+    const e = [end.x, end.y, end.z].map((x) => Math.round(x * 100) / 100);
+    this.shotFx(i, e);
+    const head = hit && end.y > hit.pos.y + (hit.h || 1.8) - 0.4;
+    const dmg = MOB_AK.dmg * (head ? MOB.headMul : 1);
+    if (!hit && wall) Game.spawnDebris(wall.x, wall.y, wall.z, W.get(wall.x, wall.y, wall.z), 2, wall);
+    const sid = hit ? hit.sid : undefined;
+    Net.send({ t: 'shot', i, e, tgt: hit ? hit.team : -1, hit: !!hit, dmg, sid });
+    if (!hit) return;
+    if (sid !== undefined) Soldiers.hitByMob(sid, dmg, m);
+    else if (hit.team === Game.myTeam) Game.mobShotMe(dmg, m, head);
+  },
+
+  // Отстрелял очередь. Хватит с этого окна — в укрытие
+  burstDone(m, from) {
+    if (++m.bursts < m.peekBursts) return;
+    this.useSpot(m);
+    this.goHide(m, from);
+  },
+
+  // По нему попали: «засветил» окно, с шансом hitHide (или сильно ранен) сразу прячется
+  hurtSmart(m, from, team) {
+    if (from) this.intel = { p: new THREE.Vector3(from.x, from.y + 1.5, from.z), t: this.time, key: 'P' + team };
+    if (m.state === 'hide' && m.path) return; // уже бежит
+    if (m.state === 'fight' || m.state === 'watch' || m.state === 'peek') this.burn(m, this.cell(m));
+    if (Math.random() < MOB.hitHide || m.hp < MOB.hp * 0.4) {
+      m.burstLeft = 0;
+      this.goHide(m, from ? new THREE.Vector3(from.x, from.y + 1.5, from.z) : m.seenAt);
+    } else if (m.state !== 'fight' && from) { this.aim(m, new THREE.Vector3(m.x, m.y + 1.55, m.z), from); m.aimAt = null; }
+  },
+
+  // Окно отработано: после spotUses раз (или если по нему тут попали — см. hurtSmart) больше туда не встаёт
+  useSpot(m) {
+    const c = this.cell(m), k = c.x + ',' + c.y + ',' + c.z;
+    if (m.spotKey === k) m.spotN++; else { m.spotKey = k; m.spotN = 1; }
+    if (m.spotN >= MOB.spotUses) { this.burn(m, c); m.spotN = 0; }
+  },
+  burn(m, c) { m.burnt.push({ x: c.x, y: c.y, z: c.z, t: this.time }); },
+
+  // ----- перебежки -----
+  // Ищем ближайшую (по пути) клетку, где good(x,y,z) — правда. Не выходим из застройки и далеко от поста.
+  search(m, good) {
+    const W = App.world, p = m.post, from = this.cell(m);
+    const taken = new Set();
+    for (const o of this.list) if (o !== m && o.alive) {
+      const c = o.goal || this.cell(o);
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) taken.add((c.x + dx) + ',' + c.y + ',' + (c.z + dz));
+    }
+    const ok = (x, y, z) => {
+      if (Math.abs(x + 0.5 - p.x) > MOB.roam || Math.abs(z + 0.5 - p.z) > MOB.roam) return false;
+      if (W.get(x, y, z) !== B.AIR) return false;               // не на подоконнике/кровати/ступеньке
+      if (y >= this.ground + 2) return true;                     // этажи и крыши — можно
+      for (let k = 2; k <= 8; k++) if (W.solid(x, y + k, z)) return true; // на земле — только под крышей (не во двор)
+      return false;
+    };
+    const goal = (x, y, z) => !taken.has(x + ',' + y + ',' + z) && good(x, y, z);
+    const res = Soldiers.findPath(from, goal, () => 0, { ban: new Map(), dig: false, team: -1, limit: 900, ok });
+    return res.found ? res.path : null;
+  },
+  // Откуда видно точку p? (глаза над клеткой, высунувшись на lean — как в visible)
+  seesFrom(x, y, z, p) {
+    const eye = new THREE.Vector3(x + 0.5, Soldiers.floorY(x, y, z) + 1.55, z + 0.5);
+    const d = eye.distanceTo(p);
+    if (d > MOB_AK.range - 1) return false;
+    const dir = p.clone().sub(eye).normalize(), lean = Math.min(0.8, d - 0.5);
+    const wall = App.world.raycast(eye.clone().addScaledVector(dir, lean), dir, d - lean);
+    return !wall || wall.dist >= d - lean - 0.4;
+  },
+  // Видно ли того, кто стоит в клетке, из точки p? (голова и грудь)
+  exposed(x, y, z, p) {
+    const fy = Soldiers.floorY(x, y, z);
+    return [1.75, 1.1].some((hy) => {
+      const q = new THREE.Vector3(x + 0.5, fy + hy, z + 0.5), d = p.distanceTo(q);
+      const wall = App.world.raycast(p, q.clone().sub(p).normalize(), d);
+      return !wall || wall.dist >= d - 0.3;
+    });
+  },
+  setPath(m, path, state) {
+    m.state = state; m.path = path && path.length ? path : null; m.moveT = 0;
+    m.goal = path && path.length ? path[path.length - 1] : this.cell(m);
+  },
+
+  // 2) В укрытие: ближайшая клетка, где тебя оттуда, где ты, не видно
+  goHide(m, from) {
+    m.waitT = (MOB.hideTime[0] + Math.random() * (MOB.hideTime[1] - MOB.hideTime[0])) * (m.hp < MOB.hp * 0.5 ? 2 : 1);
+    m.peeked = false; m.tgt = null;
+    if (!from) { this.setPath(m, null, 'hide'); return; }
+    const path = this.search(m, (x, y, z) => !this.exposed(x, y, z, from));
+    this.setPath(m, path, 'hide');
+    if (!path) m.peekBursts++; // спрятаться негде — постреляет ещё
+  },
+
+  // 4) К окну, откуда тебя видно (не «засвеченное»); его будут держать на прицеле
+  goPeek(m, threat) {
+    m.searchT = 1 + Math.random();
+    if (!threat) { this.goHome(m); return; }
+    m.burnt = m.burnt.filter((b) => this.time - b.t < MOB.burnTime);
+    const fresh = (x, y, z) => !m.burnt.some((b) => b.y === y && Math.abs(b.x - x) <= 1 && Math.abs(b.z - z) <= 1);
+    let path = this.search(m, (x, y, z) => fresh(x, y, z) && this.seesFrom(x, y, z, threat));
+    if (!path) path = this.search(m, (x, y, z) => this.seesFrom(x, y, z, threat)); // все засвечены — хоть какое-то
+    if (!path) { this.setPath(m, null, 'watch'); m.waitT = 2; return; }
+    this.setPath(m, path, 'peek');
+    m.peeked = path.length > 0; // выходит к окну — сначала прицелится (peekReaction)
+    m.aimAt = threat.clone();
+  },
+
+  goHome(m) {
+    const p = m.post, gx = Math.floor(p.x), gy = Math.floor(p.y), gz = Math.floor(p.z);
+    const c = this.cell(m);
+    if (c.x === gx && c.y === gy && c.z === gz) { this.atPost(m); return; }
+    const res = Soldiers.findPath(c, (x, y, z) => x === gx && y === gy && z === gz,
+      (x, y, z) => Math.hypot(x - gx, z - gz) + Math.abs(y - gy), { ban: new Map(), dig: false, team: -1, limit: 1500 });
+    this.setPath(m, res.found ? res.path : null, 'home');
+    if (!res.found) this.atPost(m);
+  },
+  atPost(m) {
+    const p = m.post;
+    if (Math.hypot(m.x - p.x, m.z - p.z) < 1.2 && Math.abs(m.y - p.y) < 0.6) { m.x = p.x; m.y = p.y; m.z = p.z; }
+    m.s = 0; m.state = 'post'; m.path = null; m.goal = null; m.aimAt = null; m.pitch = 0;
+  },
+
+  // Идёт по пути: по клеткам, на подъём — сначала вверх, на спуск — сначала вперёд
+  walk(m, dt) {
+    const c = m.path[0];
+    const tx = c.x + 0.5, tz = c.z + 0.5, ty = Soldiers.floorY(c.x, c.y, c.z);
+    const dx = tx - m.x, dz = tz - m.z, dist = Math.hypot(dx, dz), dy = ty - m.y;
+    if (dy > 0.02) m.y = Math.min(ty, m.y + 5 * dt);
+    else {
+      const step = MOB.move * dt;
+      if (dist > step) { m.x += dx / dist * step; m.z += dz / dist * step; }
+      else { m.x = tx; m.z = tz; }
+      if (dist > 0.05 && m.state !== 'fight') m.yaw = Math.atan2(-dx, -dz);
+      if (dist <= step && dy < -0.02) m.y = Math.max(ty, m.y - 9 * dt);
+    }
+    if (Math.hypot(tx - m.x, tz - m.z) < 0.02 && Math.abs(ty - m.y) < 0.02) m.path.shift();
+    if (!m.path.length || (m.moveT += dt) > 12) m.path = null; // дошёл (или застрял — бросает путь)
+  },
+
   // Ходит туда-сюда вдоль поста. Упёрся в блок — разворачивается
   patrol(m, dt, W) {
     const p = m.post;
@@ -467,6 +778,7 @@ const Mobs = {
     // по нему попали — тревога, и он запоминает, откуда стреляли (будет лупить туда)
     this.alarm();
     if (from && MOB.memory) { m.seenAt = new THREE.Vector3(from.x, from.y + 1.5, from.z); m.seenT = this.time; m.seenKey = 'P' + team; }
+    if (MOB.smart && m.hp > 0) this.hurtSmart(m, from, team);
     if (m.hp <= 0) {
       m.alive = false; m.respawnT = MOB.respawn;
       m.view.setAlive(false);

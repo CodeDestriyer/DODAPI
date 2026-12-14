@@ -8,7 +8,7 @@
 //    считает своё здоровье (а сопернику сообщает, что случилось);
 //  • хост (создатель комнаты) считает генераторы, ведёт боевиков (mobs.js) и объявляет победу.
 //
-// Одиночные миссии — «Зачистка» (mode = 'hunt') и «Окопы» (mode = 'trench', v0.64): сети нет, игрок сам себе
+// Одиночные миссии — «Зачистка» (mode = 'hunt') и «Окопы» (mode = 'trench', v0.76): сети нет, игрок сам себе
 // хост (Net.isHost = true), поэтому генераторы и боевики работают как обычно. Цель — перебить всех врагов.
 // Числа миссии — MISSIONS[mode] в config.js (HUNT, TRENCH).
 // ============================================================
@@ -103,7 +103,7 @@ const Game = {
     this.inv = Inv.make(INV_SIZE);     // пустые руки
     this.chest = Inv.make(CHEST_SIZE);
     this.chestAlive = [false, false]; // сундуки не поставлены — их покупают в лавке (v0.33)
-    this.ammo = this.fullAmmo(); this.reloadT = 0; this.gunCd = 0; this.bloom = 0; this.xhairX = 0; this.xhairY = 0;
+    this.ammo = this.fullAmmo(); this.reloadT = 0; this.gunCd = 0; this.bloom = 0;
     this.hp = PLAYER.maxHp;
     this.alive = true; this.eliminated = false; this.remoteAlive = true;
     this.winner = -1;
@@ -114,7 +114,7 @@ const Game = {
     Soldiers.clear(); // рядовые — только на один матч
     App.player.spawnAt(MAP.spawns[this.myTeam]);
     if (this.remote) { this.remote.setVisible(true); this.remote.lastPos.set(0, 0, 0); }
-    if (this.single()) this.give('coin', this.mission().startCoins);
+    this.cash = this.single() ? this.mission().budget : 0; // одиночные миссии: бюджет на весь штурм, не в ячейках
   },
 
   // Хост и гость вызывают это одновременно по сообщению 'start'
@@ -269,10 +269,9 @@ const Game = {
     const isGun = held && held.kind === 'gun';
     const G = isGun ? GUNS[held.gun] : null; // числа ствола в руке (пистолет / автомат)
     this.updateGun(dt, isGun ? held.gun : null);
-    // прицел-крестик: расходится от разброса, подпрыгивает от выстрела и плавно возвращается
-    const back = Math.exp(-9 * dt); // плавно и одинаково при любой частоте кадров
-    this.xhairY *= back; this.xhairX *= back;
-    UI.crosshair(isGun ? this.gunSpread(G) : 0, this.xhairX, this.xhairY);
+    // прицел-крестик (v0.65, решение владельца): со стволом в руке его НЕТ — целишься мушкой (ПКМ) или на глаз с бедра.
+    // С ножом, кувалдой, блоком и пустой рукой — есть (ставить/ломать/бить без него неудобно).
+    UI.crosshair(!isGun);
     if (!held || held.kind !== 'sledge' || !this.alive) { this.sledgeT = null; P.hand.strike = null; } // кувалду убрали — замах сорвался
     if (!this.canAct()) { this.breaking = null; P.aiming = false; return; }
 
@@ -486,9 +485,6 @@ const Game = {
     P.recoilBack = G.recoilBack;
     P.shake = Math.max(P.shake || 0, G.shake);
     P.hand.fire(G.kick);
-    // крестик подпрыгивает вверх (у автомата сильнее) и чуть вбок; в очереди прыжки копятся, но не дальше 45 px
-    this.xhairY = Math.max(-45, this.xhairY - 11 * G.kick);
-    this.xhairX += (Math.random() - G.sideBias) * 9 * G.kick;
     Sound.play(G.sound);
     UI.hud();
 
@@ -566,7 +562,6 @@ const Game = {
     P.recoilBack = G.recoilBack;
     P.shake = Math.max(P.shake || 0, G.shake);
     P.hand.fire(G.kick);
-    this.xhairY = Math.max(-45, this.xhairY - 20);
     Sound.play('rocket');
     const rid = (this.myTeam + 1) * 100000 + (this.rocketSeq = (this.rocketSeq || 0) + 1);
     this.spawnRocket(rid, eye, dir, muzzle, true);
@@ -686,7 +681,8 @@ const Game = {
   // Взрыв моей ракеты: ломаем блоки, раздаём урон, рассказываем сопернику
   // direct — в кого ракета попала прямо: 'remote' (соперник), номер боевика или null (взорвалась у блока / сама)
   // how — что написать, если задело тебя самого насмерть (у дрона — своё)
-  rocketBoom(id, at, wall, dir, direct = null, how = 'подорвался на своей ракете') {
+  // mul — во сколько раз сильнее взрыв рядом (v0.72: у FPV-дрона FPV.splashMul, у РПГ 1)
+  rocketBoom(id, at, wall, dir, direct = null, how = 'подорвался на своей ракете', mul = 1) {
     const cells = this.blastCells(wall, dir);
     this.boomFx(at, cells);
     const r2 = (v) => Math.round(v * 100) / 100;
@@ -697,7 +693,9 @@ const Game = {
       return d < RPG.radius ? 1 - d / RPG.radius : -1;
     };
     // урон по силе k: от splashMax в центре до splashMin на краю; прямое попадание — direct
-    const hurt = (k, isDirect) => Math.round(PLAYER.maxHp * (isDirect ? RPG.direct : RPG.splashMin + (RPG.splashMax - RPG.splashMin) * k));
+    // (прямое попадание не слабее взрыва в самом центре — иначе у дрона «рядом» било бы больнее, чем «прямо в лоб»)
+    const hurt = (k, isDirect) => Math.round(PLAYER.maxHp * (isDirect ? Math.max(RPG.direct, RPG.splashMax * mul)
+      : (RPG.splashMin + (RPG.splashMax - RPG.splashMin) * k) * mul));
     const push = (feet, k) => {
       const v = new THREE.Vector3(feet.x - at.x, 0, feet.z - at.z);
       if (v.lengthSq() < 0.01) v.set(0, 0, 0); else v.normalize();
@@ -794,9 +792,19 @@ const Game = {
   // Получить предметы (монетки с генератора, добычу). Не влезло — пропадает, об этом пишем
   give(id, n) {
     if (this.free && id === 'coin') return; // в тестовом режиме монетки не нужны
+    if (this.single() && id === 'coin') return; // в одиночных миссиях фарма нет — только бюджет (v0.64)
     const left = Inv.add(this.inv, id, n);
     if (left > 0) UI.feed(`Инвентарь полон — ${ITEMS[id].name.toLowerCase()} ×${left} пропало`);
     UI.hud();
+  },
+
+  // Сколько монеток можно потратить: в «Зачистке» — бюджет штурма, иначе — монетки в ячейках
+  coins() { return this.single() ? this.cash : Inv.count(this.inv, 'coin'); },
+  // Заплатить (inv — черновик инвентаря, если покупаем «на черновике»)
+  pay(n, inv = this.inv) {
+    if (this.free) return;
+    if (this.single()) { if (inv === this.inv) this.cash -= n; } // бюджет не в ячейках — черновику не мешает
+    else Inv.take(inv, 'coin', n);
   },
 
   // Лучший меч в инвентаре (-1 — нет)
@@ -1098,11 +1106,12 @@ const Game = {
   // Кого боевики могут увидеть и подстрелить (вызывает хост)
   mobTargets() {
     const t = [];
-    if (this.alive) t.push({ team: this.myTeam, pos: App.player.pos, eye: App.player.sneaking ? PLAYER.eyeSneak : PLAYER.eye });
+    // h — рост «коробки» для честных пуль (v0.64): присел — цель ниже
+    if (this.alive) t.push({ team: this.myTeam, pos: App.player.pos, eye: App.player.sneaking ? PLAYER.eyeSneak : PLAYER.eye, h: App.player.sneaking ? 1.55 : PLAYER.height });
     if (this.remote && this.remoteAlive && this.remote.visible)
-      t.push({ team: this.enemyTeam(), pos: this.remote.root.position, eye: this.remote.sneak ? PLAYER.eyeSneak : PLAYER.eye });
+      t.push({ team: this.enemyTeam(), pos: this.remote.root.position, eye: this.remote.sneak ? PLAYER.eyeSneak : PLAYER.eye, h: this.remote.sneak ? 1.55 : PLAYER.height });
     // рядовые обеих команд — тоже цели
-    for (const s of Soldiers.list) if (s.alive) t.push({ team: s.team, key: 'S' + s.id, sid: s.id, pos: s.view.root.position, eye: 1.55 });
+    for (const s of Soldiers.list) if (s.alive) t.push({ team: s.team, key: 'S' + s.id, sid: s.id, pos: s.view.root.position, eye: 1.55, h: 1.9 });
     return t;
   },
 
@@ -1126,7 +1135,8 @@ const Game = {
   mobKilled(team, coin) {
     const who = this.enemyName();
     if (this.single() && team === this.myTeam) this.kills++;
-    if (team === this.myTeam) { this.give('coin', coin); Sound.play('coin'); UI.feed(this.free ? `${who} убит` : `${who} убит +${coin} 🪙`); UI.hud(); }
+    if (team === this.myTeam && this.single()) UI.feed(`${who} убит`); // в одиночных миссиях за врагов не платят (v0.64)
+    else if (team === this.myTeam) { this.give('coin', coin); Sound.play('coin'); UI.feed(this.free ? `${who} убит` : `${who} убит +${coin} 🪙`); UI.hud(); }
     else UI.feed(`${this.remoteName} убил боевика`);
   },
 
@@ -1262,7 +1272,7 @@ const Game = {
   planBuy(i) {
     const item = SHOP[i];
     if (item.soldier) { // рядовой не ложится в инвентарь — он приходит сам. Лимита нет (решение владельца)
-      const price = this.free ? 0 : item.cost.coin, coins = Inv.count(this.inv, 'coin');
+      const price = this.free ? 0 : item.cost.coin, coins = this.coins();
       return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { soldier: true };
     }
     if (item.sword !== undefined && this.bestSword() >= item.sword) return { why: 'owned', msg: 'Нож у тебя уже есть', line: 'sword' };
@@ -1270,12 +1280,12 @@ const Game = {
     if (item.give && item.give.chest && (MAP.chests[this.myTeam] || Inv.count(this.inv, 'chest')))
       return { why: 'owned', msg: 'Сундук у тебя уже есть', line: 'have' };
     if (item.give && item.give.sledge && Inv.count(this.inv, 'sledge')) return { why: 'owned', msg: 'Кувалда у тебя уже есть', line: 'have' };
-    const price = this.free ? 0 : item.cost.coin, coins = Inv.count(this.inv, 'coin');
+    const price = this.free ? 0 : item.cost.coin, coins = this.coins();
     // Сначала проверяем место, потом деньги: если покупке негде лечь, честно пишем «нет места»,
     // даже когда и монеток мало (иначе игрок накопит, а купить всё равно не сможет).
     // Монетки снимаем заранее — вдруг их ячейка опустеет и как раз освободит место.
     const tmp = Inv.clone(this.inv);
-    Inv.take(tmp, 'coin', price);
+    this.pay(price, tmp);
     let id, n = 1, at = -1;
     if (item.sword !== undefined) {
       id = 'sword' + item.sword;
@@ -1297,7 +1307,7 @@ const Game = {
     const plan = this.planBuy(i);
     if (plan.why) { UI.shopMsg(plan.msg); tr.react(plan.line); UI.shopResult(i, false); Sound.play('deny'); return; }
     if (plan.soldier) {
-      if (!this.free) Inv.take(this.inv, 'coin', item.cost.coin);
+      this.pay(item.cost.coin);
       Soldiers.buy();
       UI.shopMsg('Рядовой прибыл! ПКМ по нему — приказы');
       tr.react('buy');
@@ -1307,7 +1317,8 @@ const Game = {
       return;
     }
     const tmp = plan.inv, id = plan.id;
-    this.inv = tmp;
+    this.inv = tmp; // монетки из ячеек уже сняты на черновике
+    if (this.single()) this.pay(item.cost.coin); // а бюджет одиночной миссии — здесь
     // v0.44 (решение владельца): пистолет и АК приходят с ПУСТЫМ магазином — патроны покупай отдельно.
     // РПГ одноразовая, её заряд один и перезарядки нет — она приходит заряженной.
     if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
@@ -1350,10 +1361,11 @@ const Game = {
         if (this.remote) this.remote.dispose();
         this.remote = new Avatar(App.scene, m.name, this.enemyTeam()); // гостю — команда, которую не выбрал хост
         UI.lobby(`Код комнаты: <b>${Net.code}</b> — против тебя: <b>${escapeHtml(m.name)}</b>`);
-        Net.send({ t: 'start', hostName: this.myName, hostTeam: this.myTeam });
+        Net.send({ t: 'start', hostName: this.myName, hostTeam: this.myTeam, free: this.free }); // free — тестовый режим хоста, гостю тоже
         this.startMatch();
         break;
       case 'start': // хост начал матч (видит только гость)
+        this.free = !!m.free; // тестовый режим решает хост (у старых версий поля нет — обычная игра)
         if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam()); }
         UI.lobby(`Комната <b>${Net.code}</b> — против тебя: <b>${escapeHtml(this.remoteName)}</b>`);
         this.startMatch();

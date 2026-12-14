@@ -8,10 +8,14 @@
 //  • Sound.bus: слева/справа (по взгляду), вдали тише и ГЛУШЕ, дальнее — с эхом;
 //  • эхо двух видов: «поле» (реверберация) и отражение от стен (для выстрелов и взрывов);
 //  • компрессор на выходе — очереди и взрывы не хрипят;
-//  • выстрел из слоёв: щелчок + хлопок + удар + хвост; свой ствол ещё лязгает затвором и роняет гильзу;
+//  • выстрел из слоёв: щелчок + хлопок + удар + хвост; свой ствол ещё лязгает затвором;
 //  • каждый выстрел чуть другой (высота, громкость) — очередь не звучит одним сэмплом;
 //  • пуля пролетела у головы — свист (Sound.bullet), пуля в камень/металл — иногда рикошет (Sound.impact);
 //  • взрыв рядом — звук глохнет и звенит в ушах.
+// v0.70 — не «отлетает» в большом бою:
+//  • выстрелы заранее «записаны» в буферы (prerender): выстрел = 1 источник вместо ~50 узлов;
+//  • лимит одновременных звуков SOUND_MAX_VOICES: лишние дальние тихие — пропускаем;
+//  • оглушает только взрыв ближе SOUND_DEAFEN_DIST блоков, гильз больше нет (звенели).
 // Ручки громкости — SOUND_* в config.js.
 // ============================================================
 
@@ -19,8 +23,8 @@
 // crack — резкий щелчок (высокие частоты), body — хлопок (частота «съезжает» вниз),
 // thump — низкий удар в грудь (только вблизи), tail — хвост, как выстрел гуляет по полю.
 const GUN_SOUNDS = {
-  pistol: { crack: [3600, 0.022, 1.0], body: [1500, 520, 0.12, 1.2], thump: [190, 50, 0.09, 0.8], tail: [950, 0.45, 0.32], bolt: 0.05, casing: 1 },
-  ak:     { crack: [2900, 0.028, 1.0],  body: [950, 300, 0.14, 1.15], thump: [140, 40, 0.13, 0.9], tail: [750, 0.7, 0.42], bolt: 0.03, casing: 0.6 },
+  pistol: { crack: [3600, 0.022, 1.0], body: [1500, 520, 0.12, 1.2], thump: [190, 50, 0.09, 0.8], tail: [950, 0.45, 0.32], bolt: 0.05 },
+  ak:     { crack: [2900, 0.028, 1.0],  body: [950, 300, 0.14, 1.15], thump: [140, 40, 0.13, 0.9], tail: [750, 0.7, 0.42], bolt: 0.03 },
   shot:   { crack: [3200, 0.03, 0.8],   body: [1200, 420, 0.15, 0.95], thump: [120, 45, 0.14, 0.6], tail: [850, 0.6, 0.38] }, // боевик
 };
 
@@ -33,10 +37,11 @@ const Sound = {
   out: null,      // куда сейчас подключать звук (ставит bus)
   muted: false,
   noiseBuf: null,
+  deafUntil: 0,   // до какого времени уже оглушены
 
   // Звук можно включить только после клика игрока — браузер так требует
   ensure() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return true; }
+    if (this.ctx) { if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume(); return true; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
     const c = this.ctx = new AC();
@@ -50,7 +55,7 @@ const Sound = {
       const x = (i / 1024 - 1) * 2, a = Math.abs(x); // вход от −2 до 2
       curve[i] = Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
     }
-    comp.curve = curve; comp.oversample = '2x';
+    comp.curve = curve; comp.oversample = 'none';
     const pre = c.createGain(); pre.gain.value = 0.5; // ограничитель читает вход от −1 до 1, а кривая рассчитана до ±2 — уменьшаем вдвое
     pre.connect(comp); comp.connect(c.destination);
     this.comp = pre;
@@ -92,6 +97,37 @@ const Sound = {
       this.slap.connect(dl); dl.connect(g); g.connect(slapLp);
     }
     slapLp.connect(slapOut); slapOut.connect(this.master); slapOut.connect(this.verb);
+    this.prerender();
+    return true;
+  },
+
+  // Заранее «записываем» выстрелы: по 4 варианта каждого ствола (свой и чужой).
+  // Потом выстрел — это просто проиграть готовую запись с чуть другой скоростью. Пока записи
+  // не готовы (первые доли секунды), выстрел собирается вживую, как раньше.
+  prerender() {
+    this.gunBufs = {};
+    if (!window.OfflineAudioContext) return;
+    const sr = this.ctx.sampleRate;
+    for (const name of Object.keys(GUN_SOUNDS)) for (const own of [true, false]) {
+      const list = this.gunBufs[name + (own ? 1 : 0)] = [];
+      for (let i = 0; i < 4; i++) {
+        const oc = new OfflineAudioContext(1, Math.ceil(sr * 0.9), sr);
+        const real = this.ctx;
+        this.ctx = oc; this.out = oc.destination;
+        try { this.gun(name, own, true); } finally { this.ctx = real; this.out = null; }
+        oc.startRendering().then((b) => list.push(b)).catch(() => {});
+      }
+    }
+  },
+
+  // Учёт звучащих звуков: можно ли ещё один? own — у нас в руках (его пускаем всегда)
+  voices: [],
+  admit(k, dur, own) {
+    const now = this.ctx.currentTime;
+    if (this.voices.length > 8) this.voices = this.voices.filter((e) => e > now);
+    const n = this.voices.length;
+    if (!own && (n >= SOUND_MAX_VOICES * 1.5 || (n >= SOUND_MAX_VOICES && k < 0.5))) return false;
+    this.voices.push(now + dur);
     return true;
   },
 
@@ -114,13 +150,16 @@ const Sound = {
   // Готовит вход для одного звука и кладёт его в this.out:
   // громкость по расстоянию, вдали глуше, поворот влево/вправо, часть — в эхо.
   // echo — сколько слать в отражение от стен (выстрелы, взрывы). Возвращает k (0..1) или 0 — не слышно.
-  bus(pos, range = 28, echo = 0) {
+  // dur — сколько примерно звучит (для лимита одновременных звуков).
+  bus(pos, range = 28, echo = 0, dur = 0.4) {
     const c = this.ctx;
     let k = 1, pan = 0, near = 1;
+    this.dist = 0;
     if (pos && App.player) {
       const p = App.player.pos;
       const dx = pos.x + 0.5 - p.x, dy = pos.y + 0.5 - (p.y + 1.5), dz = pos.z + 0.5 - p.z;
-      const dist = Math.hypot(dx, dy, dz);
+      const dist = this.dist = Math.hypot(dx, dy, dz);
+      if (!Number.isFinite(dist)) return 0; // битые координаты — без звука (иначе NaN может «убить» эхо навсегда)
       near = Math.max(0, 1 - dist / range);
       if (near <= 0) return 0;
       k = Math.pow(near, 1.2); // затихает чуть быстрее, чем по прямой, — как в жизни
@@ -130,19 +169,23 @@ const Sound = {
         pan = ((dx * Math.cos(yaw) - dz * Math.sin(yaw)) / h) * Math.min(1, h / 3) * 0.8;
       }
     }
+    if (!this.admit(k, dur, !pos)) return 0;
     const g = c.createGain();
     g.gain.value = k;
-    const lp = c.createBiquadFilter(); // вдали верха пропадают — звук глуше
-    lp.type = 'lowpass';
-    lp.frequency.value = 700 + 19000 * near * near;
-    g.connect(lp);
-    let o = lp;
-    if (pan && c.createStereoPanner) { const pn = c.createStereoPanner(); pn.pan.value = pan; lp.connect(pn); o = pn; }
+    let o = g;
+    if (near < 0.9) { // вдали верха пропадают — звук глуше (вблизи фильтр не нужен)
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 700 + 19000 * near * near;
+      o.connect(lp); o = lp;
+    }
+    if (Math.abs(pan) > 0.05 && c.createStereoPanner) { const pn = c.createStereoPanner(); pn.pan.value = pan; o.connect(pn); o = pn; }
     o.connect(this.master);
     const rv = c.createGain(); // чем дальше — тем больше «поля» относительно самого звука
     rv.gain.value = 0.35 + 1.4 * (1 - near);
     o.connect(rv); rv.connect(this.verb);
-    if (echo) { const s = c.createGain(); s.gain.value = echo * (0.5 + (1 - near)); o.connect(s); s.connect(this.slap); }
+    // эхо от стен — когда звуков немного (в мясорубке его и так не разобрать)
+    if (echo && this.voices.length < SOUND_MAX_VOICES / 2) { const s = c.createGain(); s.gain.value = echo * (0.5 + (1 - near)); o.connect(s); s.connect(this.slap); }
     this.out = g;
     return k;
   },
@@ -217,7 +260,7 @@ const Sound = {
     } else {
       this.noise(len, 'highpass', 1800 * v, 0.8, loud * 0.8);
       this.noise(len * 0.8, 'bandpass', 3200 * v, 3, loud * 0.5);
-      if (m === 'metal') this.ring(850 * v, 0.22, loud * 0.1);
+      if (m === 'metal' && what !== 'dig') this.ring(850 * v, 0.22, loud * 0.1); // звон — только когда сломали/поставили, не на каждое попадание
       if (what === 'break') for (let i = 0; i < 3; i++) // осыпаются камешки
         this.noise(0.04, 'bandpass', 1800 + Math.random() * 2200, 2, loud * 0.3, 0.06 + i * 0.05 + Math.random() * 0.03);
     }
@@ -228,11 +271,10 @@ const Sound = {
   impact(type, pos) {
     this.block('dig', type, pos);
     const m = this.material(type);
-    if ((m === 'stone' || m === 'metal') && Math.random() < (m === 'metal' ? 0.6 : 0.3) && this.bus(pos, 40, 0.3)) {
+    if ((m === 'stone' || m === 'metal') && Math.random() < (m === 'metal' ? 0.35 : 0.15) && this.bus(pos, 40, 0, 0.25)) {
       const f = 2400 + Math.random() * 1600;
-      this.tone(f, 0.2, 0.13, 'sine', f * 0.45, 0.01);           // «пиу» — уходит вниз
+      this.tone(f, 0.2, 0.1, 'sine', f * 0.45, 0.01);           // «пиу» — уходит вниз
       this.noise(0.05, 'highpass', 4000, 1, 0.2, 0.01);
-      if (m === 'metal') this.ring(1100 * this.vary(), 0.25, 0.08);
       this.out = null;
     }
   },
@@ -249,31 +291,33 @@ const Sound = {
     const d = Math.hypot(cx - e.x, cy - e.y, cz - e.z);
     if (d > SOUND_WHIZ_DIST || Math.hypot(from.x - e.x, from.z - e.z) < 4) return; // далеко или стреляем рядом
     const k = 1 - d / SOUND_WHIZ_DIST;
-    if (!this.bus({ x: cx - 0.5, y: cy - 0.5, z: cz - 0.5 }, 8)) return;
+    if (!this.bus({ x: cx - 0.5, y: cy - 0.5, z: cz - 0.5 }, 8, 0, 0.2)) return;
     const v = this.vary(0.15);
     this.noise(0.012, 'highpass', 4500, 1, 1.0 * k);                        // щелчок рассекаемого воздуха
     this.noise(0.14, 'bandpass', 4800 * v, 1.8, 1.4 * k, 0, 1200 * v, 0.015); // «фьюу» с понижением
     this.out = null;
   },
 
-  // Выстрел из слоёв. own — наш ствол (у уха: затвор и гильза), иначе — чужой (только сам выстрел).
-  gun(name, own) {
+  // Выстрел из слоёв. own — наш ствол (у уха: ещё затвор), иначе — чужой (только сам выстрел).
+  // Есть готовые записи (prerender) — играем одну из них; live — собрать вживую (так и записываем).
+  gun(name, own, live) {
+    const list = !live && this.gunBufs && this.gunBufs[name + (own ? 1 : 0)];
+    if (list && list.length) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = list[(Math.random() * list.length) | 0];
+      src.playbackRate.value = this.vary(0.04); // чуть выше/ниже — каждый выстрел свой
+      const g = this.ctx.createGain(); g.gain.value = this.vary(0.08);
+      src.connect(g); g.connect(this.out || this.master);
+      src.start();
+      return;
+    }
     const S = GUN_SOUNDS[name], v = this.vary(0.06), l = this.vary(0.1);
     this.noise(S.crack[1], 'highpass', S.crack[0] * v, 0.7, S.crack[2] * l);
     this.noise(S.body[2], 'bandpass', S.body[0] * v, 0.9, S.body[3] * l, 0, S.body[1] * v);
     this.tone(S.thump[0] * v, S.thump[2], S.thump[3] * l * (own ? 1 : 0.6), 'sine', S.thump[1]);
     this.noise(S.tail[1], 'lowpass', S.tail[0] * v, 0.7, S.tail[2] * l, 0.01, S.tail[0] * 0.35, 0.015);
     if (!own) return;
-    if (S.bolt) { // лязг затвора
-      this.noise(0.018, 'bandpass', 2600 * v, 3, 0.28, S.bolt);
-      this.tone(1900 * v, 0.025, 0.05, 'square', 1300, S.bolt + 0.01);
-    }
-    if (S.casing && Math.random() < S.casing) { // гильза звенит, падая под ноги (2–3 подскока)
-      const t = 0.32 + Math.random() * 0.15, f = 3600 * this.vary(0.12);
-      this.ring(f, 0.07, 0.05, t);
-      this.ring(f * 1.03, 0.05, 0.025, t + 0.09);
-      if (Math.random() < 0.5) this.ring(f * 0.98, 0.04, 0.012, t + 0.15);
-    }
+    if (S.bolt) this.noise(0.018, 'bandpass', 2600 * v, 3, 0.28, S.bolt); // лязг затвора (гильзы убраны в v0.70 — звенели)
   },
 
   // Жужжание FPV-дрона (v0.59): непрерывный звук, пока он летит. Два моторных тона (пила + меандр) через фильтр.
@@ -314,10 +358,11 @@ const Sound = {
     if (!this.ensure()) return;
     const gun = name === 'shot' || name === 'pistol' || name === 'ak';
     const range = name === 'boom' ? 110 : gun || name === 'rocket' ? 70 : 28; // выстрелы и взрывы слышно издалека
-    const k = this.bus(pos, range, name === 'boom' ? 1 : gun || name === 'rocket' ? 0.7 : 0);
+    const dur = name === 'boom' ? 1.5 : name === 'rocket' ? 1 : gun ? 0.8 : 0.3;
+    const k = this.bus(pos, range, name === 'boom' ? 1 : gun || name === 'rocket' ? 0.7 : 0, dur);
     if (!k) return;
     switch (name) {
-      case 'pistol': // пистолет: резкий хлопок + щелчок затвора + гильза
+      case 'pistol': // пистолет: резкий хлопок + щелчок затвора
       case 'ak':     // автомат: громче и ниже пистолета — тяжёлый хлопок, «бум»
       case 'shot':   // выстрел боевика
         this.gun(name, !pos);
@@ -337,7 +382,7 @@ const Sound = {
         this.tone(45 * v, 1.1, 0.6, 'triangle', 22, 0.05);
         for (let i = 0; i < 6; i++) // обломки падают вразнобой
           this.noise(0.04, 'bandpass', 1500 + Math.random() * 2500, 1.5, 0.15 + Math.random() * 0.15, 0.25 + Math.random() * 0.8);
-        if (k > 0.75) this.deafen((k - 0.75) * 4); // совсем рядом — оглушило
+        if (this.dist < SOUND_DEAFEN_DIST) this.deafen(1 - this.dist / SOUND_DEAFEN_DIST); // совсем рядом — оглушило
         break;
       }
       case 'empty':  // пустой магазин — сухой щелчок
@@ -401,16 +446,21 @@ const Sound = {
   },
 
   // Оглушило взрывом: на s (0..1) звук глохнет и звенит в ушах, потом проходит
+  // Уже оглушён — новый взрыв не продлевает (иначе в мясорубке звук «пропадает» надолго).
   deafen(s) {
     s = Math.min(1, s) * SOUND_DEAFEN;
-    if (s <= 0) return;
-    const c = this.ctx, t = c.currentTime, f = this.muffle.frequency;
+    const c = this.ctx, t = c.currentTime;
+    if (s <= 0.05 || t < this.deafUntil) return;
+    this.deafUntil = t + 1.5 + s;
+    const f = this.muffle.frequency;
     f.cancelScheduledValues(t);
+    f.setValueAtTime(20000, t);
     f.setValueAtTime(20000, t + 0.12); // сам удар слышен целиком, уши закладывает после
-    f.exponentialRampToValueAtTime(Math.max(350, 4000 * (1 - s)), t + 0.25);
-    f.setTargetAtTime(20000, t + 0.6 + s, 0.5);
+    f.exponentialRampToValueAtTime(Math.max(600, 4000 * (1 - s)), t + 0.25);
+    f.setTargetAtTime(20000, t + 0.5 + s, 0.4);
+    if (this.muted) return;
     this.out = this.comp; // «пиии» в ушах — мимо фильтра (он сейчас срезает верха)
-    this.tone(3700, 1.2 + s * 1.5, 0.05 * s * (this.muted ? 0 : SOUND_VOLUME), 'sine', 3500, 0.2, 0.1);
+    this.tone(3700, 1 + s, 0.04 * s * SOUND_VOLUME, 'sine', 3500, 0.2, 0.1);
     this.out = null;
   },
 };
