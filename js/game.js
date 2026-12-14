@@ -590,7 +590,7 @@ const Game = {
         if (mob && mob.dist < dist) { dist = mob.dist; hitWall = null; direct = mob.i; }
         const sol = Soldiers.rayHit(r.pos, r.dir, Math.min(dist, step));
         if (sol && sol.dist < dist) { dist = sol.dist; hitWall = null; direct = 'S' + sol.s.id; }
-        // вездеход (v0.84): прямое попадание — экипаж погибает, машина горит. Водитель торчит из машины —
+        // вездеход (v0.86): прямое попадание — экипаж погибает, машина горит. Водитель торчит из машины —
         // попали в него, а не в кузов, — тоже считается попаданием в машину
         let carHit = null;
         const car = Car.rayHitAny(r.pos, r.dir, Math.min(dist + 0.3, step));
@@ -1400,10 +1400,10 @@ const Game = {
       case 'car': // где вездеход соперника (v0.81)
         Car.onNet(m, this.enemyTeam());
         break;
-      case 'carHit': // соперник попал ракетой/дроном прямо в мою машину (v0.84) — сгорает, я в ней — тоже
+      case 'carHit': // соперник попал ракетой/дроном прямо в мою машину (v0.86) — сгорает, я в ней — тоже
         if (m.team === this.myTeam) Car.destroyMine(true);
         break;
-      case 'carWreck': // машина соперника сгорела — остов вот здесь (v0.84)
+      case 'carWreck': // машина соперника сгорела — остов вот здесь (v0.86)
         Car.onWreck(m, this.enemyTeam());
         break;
       case 'gun': // соперник выстрелил: трассер из его ствола и звук (w — какой ствол, у старых версий нет — пистолет)

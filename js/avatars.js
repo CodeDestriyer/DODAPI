@@ -162,7 +162,7 @@ class Avatar {
     this.head.rotation.x = st.pitch * 0.8;
     this.sneak = st.sneak;
     this.sit = !!st.car;          // v0.81: в вездеходе — сидит
-    this.sitDrive = st.car === 1; // v0.84: 1 — за рулём (руки на руле), 2 — пассажир (руки свободны, может стрелять)
+    this.sitDrive = st.car === 1; // v0.86: 1 — за рулём (руки на руле), 2 — пассажир (руки свободны, может стрелять)
     this.setHeld(st.held || '');
     if (this.lastPos.lengthSq() === 0) { this.root.position.copy(this.target); this.lastPos.copy(this.target); }
   }
