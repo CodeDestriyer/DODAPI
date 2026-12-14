@@ -17,6 +17,7 @@
 //  • v0.86: твёрдая (сквозь не пройти, можно залезть), прямое попадание РПГ/дрона — горит.
 //  • v0.89: места — водитель и два задних (Car.SEATS); на переднем пассажирском стоит сундук (CHEST_SIZE ячеек,
 //    Car.mine.cells): ПКМ по нему — окно сундука (снаружи или с заднего сиденья). Машина сгорела — вещи пропали.
+//  • v0.90: рядовые «за мной» садятся на свободные задние места (soldiers.js: seats/board/seatIn), не хватило — пешком.
 //  • Пока НЕ умеет (следующие шаги): давить, возить другого игрока,
 //    ловить пули (пули пролетают). Все числа — CAR в config.js.
 // ============================================================
@@ -401,6 +402,7 @@ const Car = {
     // ----- вид, звук, сеть -----
     c.spin -= c.speed * dt / 0.42;
     this.place(c);
+    Soldiers.seatIn(Game.myTeam, c); // рядовые в машине — на свои места (v0.90)
     if (c.engine) c.engine.set(32 + 7 * Math.abs(c.speed) + (gas ? 6 : 0), this.driving ? 0.09 + 0.05 * Math.abs(gas) : 0);
     if (this.inCar()) {
       P.yaw += c.yaw - yaw0; // взгляд поворачивается вместе с машиной
@@ -508,6 +510,7 @@ const Car = {
       o.yaw += dy * k;
       o.spin -= o.speed * dt / 0.42;
       this.place(o);
+      Soldiers.seatIn(team, o); // его рядовые в машине (v0.90)
       if (o.engine) o.engine.set(32 + 7 * Math.abs(o.speed), o.drv ? 0.4 * Sound.far({ x: o.pos.x - 0.5, y: o.pos.y - 0.5, z: o.pos.z - 0.5 }, 40) : 0);
     }
   },
@@ -590,6 +593,7 @@ const Car = {
     this.exit(true);
     this.closeChestOf(c);
     const lost = Inv.list(c.cells).length; // вещи в сундуке сгорают вместе с машиной (решение владельца)
+    Soldiers.carBurned(byEnemy ? Game.enemyTeam() : -1); // рядовые в машине сгорают тоже (v0.90)
     this.mine = null;
     if (c.engine) c.engine.stop();
     this.makeWreck(c.m, c.pos, c.yaw);

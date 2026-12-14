@@ -20,6 +20,11 @@
 // Кого — pickPatient: ПЕРВЫМ командира (тебя), потом самого тяжёлого своего рядового/медика поблизости, потом себя.
 // Идёт к раненому (бегом), встаёт рядом и перевязывает (treat): +MEDIC.heal раз в MEDIC.every с. Пока перевязывает
 // другого — не стреляет; себя лечит, только когда тихо. Числа — MEDIC в config.js.
+//
+// ВЕЗДЕХОД (v0.90, просьба владельца): ты сел в свою машину — рядовые с приказом «за мной» занимают свободные задние
+// места (за руль и на сундук не садятся). Кому места не хватило — идут пешком, как раньше. Ты вышел, приказ сменился
+// или машина пропала — высаживаются. Машину подбили (прямое попадание РПГ/дрона) — сидевшие сгорают вместе с ней.
+// s.seat — какое место за ним (идёт к двери), s.ride — на каком сидит. Сидя стреляет и лечит (медик — только тех, кто рядом).
 // ============================================================
 
 const ORDER_NAMES = { follow: 'за мной', stay: 'стоит', bed: '⚔ кровать', clear: '⚔ зачистка' };
@@ -60,6 +65,7 @@ const Soldiers = {
       id, team, mine, medic, view, alive: true, hp: SOLDIER.hp, removeT: 0,
       patient: null, patientKey: null, healT: 0, healing: false, // медик: кого лечит
       mode: 'follow', stay: null, hunt: -1, huntT: 0, digPath: false, skip: new Map(),
+      seat: null, ride: null, // вездеход (v0.90): какое место за ним / на каком сидит
       body: {
         world: App.world, pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), onGround: false, sneaking: false,
         collides: LocalPlayer.prototype.collides, groundBelow: LocalPlayer.prototype.groundBelow, moveAxis: LocalPlayer.prototype.moveAxis,
@@ -274,12 +280,30 @@ const Soldiers = {
     return cells ? Math.hypot(cells[0][0] + 0.5 - pos.x, cells[0][2] + 0.5 - pos.z) : 0;
   },
 
+  // Клетки, где стоят вездеходы (v0.90): машина твёрдая, а поиск пути о ней не знает — без этого боец
+  // упирался в борт, вместо того чтобы обойти к нужной двери. Свои «тут не пройти» добавит plan
+  carBan(s) {
+    const ban = new Map(), p = s.body.pos, m = 0.25; // m — запас: полтела бойца
+    for (const c of Car.solids()) {
+      if (Math.hypot(c.pos.x - p.x, c.pos.z - p.z) > 40) continue;
+      const R = Math.ceil(CAR.length / 2 + 1), cx = Math.floor(c.pos.x), cz = Math.floor(c.pos.z), cy = Math.floor(c.pos.y + 0.55);
+      const co = Math.cos(c.yaw), si = Math.sin(c.yaw);
+      for (let x = cx - R; x <= cx + R; x++) for (let z = cz - R; z <= cz + R; z++) {
+        const dx = x + 0.5 - c.pos.x, dz = z + 0.5 - c.pos.z;
+        if (Math.abs(dx * co - dz * si) > CAR.width / 2 + m || Math.abs(dx * si + dz * co) > CAR.length / 2 + m) continue;
+        for (const y of [cy - 1, cy, cy + 1]) ban.set(this.key(x, y, z), Infinity);
+      }
+    }
+    return ban;
+  },
+
   // Пересчитать путь к цели по приказу
   plan(s, goalPos) {
     const from = this.cellOf(s.body.pos);
-    const mode = this.goingToHeal(s) ? 'heal' : s.mode; // медик идёт к раненому — как «за мной», только вплотную
+    // медик идёт к раненому — как «за мной», только вплотную; к двери вездехода — тоже вплотную
+    const mode = this.goingToHeal(s) ? 'heal' : s.seat && !s.ride ? 'board' : s.mode;
     const far = mode === 'bed' || mode === 'clear';
-    const ctx = { ban: s.ban, dig: mode === 'bed', team: s.team, limit: far ? 9000 : 5000, avoid: far ? this.avoidMap(s) : null };
+    const ctx = { ban: this.carBan(s), dig: mode === 'bed', team: s.team, limit: far ? 9000 : 5000, avoid: far ? this.avoidMap(s) : null };
     let goal, h;
     if (mode === 'clear') {
       // зачистка: дойти до места в 5 клетках от террориста, на его этаже (±1), ОТКУДА ЕГО ВИДНО — и там стрелять
@@ -304,12 +328,13 @@ const Soldiers = {
       h = (x, y, z) => Math.hypot(x - bx, z - bz) + Math.abs(y - by) * 0.7;
     } else {
       const gx = Math.floor(goalPos.x), gy = Math.floor(goalPos.y + 0.1), gz = Math.floor(goalPos.z);
-      const r = mode === 'stay' ? 0 : mode === 'heal' ? 1 : 2;
+      const r = mode === 'stay' ? 0 : mode === 'heal' || mode === 'board' ? 1 : 2; // у двери — последние шаги напрямую (brain)
       goal = (x, y, z) => Math.max(Math.abs(x - gx), Math.abs(z - gz)) <= r && y === gy; // рядом и на твоём уровне
       h = (x, y, z) => Math.hypot(x - gx, z - gz) + Math.abs(y - gy) * 0.7;
     }
     // чистим старые «тут не пройти»
     for (const [k, until] of s.ban) if (until < Game.time) s.ban.delete(k);
+    for (const [k, until] of s.ban) ctx.ban.set(k, until);
     let res = this.findPath(from, goal, h, ctx);
     s.digPath = ctx.dig;
     if (mode === 'clear' && !res.found) { // пройти нельзя (заложили вход) — тогда с поломкой стен
@@ -339,6 +364,7 @@ const Soldiers = {
     // где ты стоишь (пока ты в прыжке — берём, где стоял: иначе цель скакала бы вверх-вниз)
     const P = App.player;
     if (Game.alive && (P.onGround || !this.ownerAt)) this.ownerAt = P.pos.clone();
+    this.seats(); // ты в вездеходе — кому какое место
     let budget = 2; // путей за кадр (на всех) — чтобы не тормозило, если рядовых много
     for (const s of this.list) {
       if (!s.mine || !s.alive) continue;
@@ -364,15 +390,18 @@ const Soldiers = {
     let planned = false;
     s.pathT -= dt; s.jumpCd -= dt;
     s.airT = s.body.onGround ? 0 : s.airT + dt;
+    const riding = !!s.ride; // сидит в вездеходе: не ходит, место ставит машина (seatIn)
 
     // ----- куда идти по приказу -----
     let goal = null, want = false;
     const enemy = 1 - s.team;
-    if (s.mode === 'bed' && !Game.bedStanding(enemy)) {
+    if (riding) { s.path = []; s.dig = null; }
+    else if (s.mode === 'bed' && !Game.bedStanding(enemy)) {
       this.setMode(s, 'follow');
       UI.feed('Рядовой: «Вражеской кровати нет — возвращаюсь к вам!»');
     }
-    if (s.mode === 'follow') {
+    if (riding) { /* едет */ }
+    else if (s.mode === 'follow') {
       if (Game.alive && this.ownerAt) {
         goal = this.ownerAt;
         const d = Math.hypot(goal.x - pos.x, goal.z - pos.z), dy = Math.abs(this.cellOf(goal).y - this.cellOf(pos).y);
@@ -397,6 +426,15 @@ const Soldiers = {
         const [bx, by, bz] = cells[0];
         s.dig = { x: bx, y: by, z: bz, f: 0, tick: 0 };
         want = false;
+      }
+    }
+    // ----- за ним место в вездеходе: идём к двери, дошли и машина почти стоит — садимся -----
+    if (!riding && s.seat) {
+      const c = Car.mine, d = c && this.door(c, s.seat, s.body);
+      if (!d) s.seat = null; // к двери не подойти (машина у стены) — пешком
+      else {
+        goal = d; want = true;
+        if (Math.hypot(d.x - pos.x, d.z - pos.z) < 1.6 && Math.abs(d.y - pos.y) < 1.2 && Math.abs(c.speed) < 1.5) { this.board(s); want = false; }
       }
     }
     // ----- медик: раненый важнее приказа (первым — командир) -----
@@ -450,7 +488,9 @@ const Soldiers = {
             s.path = []; s.pathT = 0; s.stuckT = 0;
           }
         }
-      }
+      }    } else if (want && s.seat && goal) { // путь кончился у двери вездехода — последние шаги прямо к ней
+      const dx = goal.x - pos.x, dz = goal.z - pos.z, d = Math.hypot(dx, dz);
+      if (d > 0.2) dir = { x: dx / d, z: dz / d };
     }
 
     // ----- бой (медик, перевязывая другого, не стреляет) -----
@@ -488,7 +528,7 @@ const Soldiers = {
       if (od < 1 && od > 0.001 && Math.abs(pos.y - P.pos.y) < 1.5) { sx += ox / od * (1 - od); sz += oz / od * (1 - od); }
     }
     const wx = (dir ? dir.x * speed : 0) + sx * 4, wz = (dir ? dir.z * speed : 0) + sz * 4;
-    this.physics(s, dt, wx, wz);
+    if (!s.ride) this.physics(s, dt, wx, wz); // в машине тело не падает и не толкается — его везут
 
     // ----- куда смотрит -----
     if (bandage) { // перевязывает: лицом к раненому, автомат опущен
@@ -506,6 +546,7 @@ const Soldiers = {
       s.pitch = 0;
       if (s.dig) s.yaw = Math.atan2(-(s.dig.x + 0.5 - pos.x), -(s.dig.z + 0.5 - pos.z));
       else if (dir) s.yaw = Math.atan2(-dir.x, -dir.z);
+      else if (s.ride && Car.mine) s.yaw = Car.mine.yaw; // едет — смотрит вперёд
     }
     s.view.root.position.copy(pos);
     s.view.setTarget(pos.x, pos.y, pos.z, s.yaw);
@@ -523,7 +564,7 @@ const Soldiers = {
   // Первым — командир (ты), потом свой раненый рядовой/медик (самый тяжёлый поближе), потом сам.
   // По приказу «стоять» с места не уходит — только те, кто уже рядом.
   pickPatient(s) {
-    const pos = s.body.pos, P = App.player, stay = s.mode === 'stay';
+    const pos = s.body.pos, P = App.player, stay = s.mode === 'stay' || !!s.ride; // в машине — тоже только тех, кто рядом
     const near = (p) => Math.hypot(p.x - pos.x, p.z - pos.z) <= MEDIC.reach && Math.abs(p.y - pos.y) < 1.5;
     const ok = (p) => (stay ? near(p) : pos.distanceTo(p) <= MEDIC.seek);
     if (Game.alive && Game.fighting() && Game.hp < PLAYER.maxHp) {
@@ -590,6 +631,7 @@ const Soldiers = {
 
   // Табличка над своим: приказ, у медика — с крестиком, а когда лечит — «лечит»
   tagText(s) {
+    if (s.ride) return s.healing ? '✚ лечит' : s.medic ? '✚ в машине' : 'в машине';
     if (!s.medic) return ORDER_NAMES[s.mode];
     return s.healing ? '✚ лечит' : '✚ ' + ORDER_NAMES[s.mode];
   },
@@ -884,6 +926,7 @@ const Soldiers = {
   kill(s, byTeam, how) {
     if (!s.alive) return;
     s.alive = false; s.removeT = 3; s.dig = null;
+    s.seat = s.ride = null; s.view.sit = false;
     s.view.setAlive(false);
     if (s.tag) s.tag.visible = false;
     const coin = byTeam === 1 - s.team ? SOLDIER.reward : 0;
@@ -895,7 +938,7 @@ const Soldiers = {
   // Соперник сообщил: его рядовой погиб
   remoteDead(m) {
     const s = this.byId(m.id);
-    if (s) { s.alive = false; s.removeT = 3; s.view.setAlive(false); }
+    if (s) { s.alive = false; s.removeT = 3; s.ride = null; s.view.sit = false; s.view.setAlive(false); }
     const who = s && s.medic ? 'Медик' : 'Рядовой';
     if (m.by === Game.myTeam && m.coin) { Game.give('coin', m.coin); Sound.play('coin'); UI.feed(Game.free ? `${who} соперника убит` : `${who} соперника убит +${m.coin} 🪙`); UI.hud(); }
     else UI.feed(s && s.medic ? 'Медик соперника погиб' : 'Рядовой соперника погиб');
@@ -913,7 +956,7 @@ const Soldiers = {
   // ============================================================
   // СЕТЬ
   // ============================================================
-  // Хозяин рассылает своих: [id, x, y, z, yaw, наклон, здоровье, медик ли (1/0)]
+  // Хозяин рассылает своих: [id, x, y, z, yaw, наклон, здоровье, медик ли (1/0), место в вездеходе (0 — идёт пешком, v0.90)]
   broadcast(dt) {
     if (!Net.peers.size || (this.sendT -= dt) > 0) return;
     this.sendT = 1 / MOB_SEND_RATE;
@@ -921,13 +964,13 @@ const Soldiers = {
     if (!mine.length && !this.sentAny) return;
     this.sentAny = mine.length > 0;
     const r = (v) => Math.round(v * 100) / 100;
-    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp, s.medic ? 1 : 0]) });
+    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp, s.medic ? 1 : 0, s.ride ? Object.keys(Car.SEATS).indexOf(s.ride) + 1 : 0]) });
   },
 
   // Пришёл список рядовых соперника
   applyState(arr) {
     const team = Game.enemyTeam(), seen = new Set();
-    for (const [id, x, y, z, yaw, pitch, hp, medic] of arr) {
+    for (const [id, x, y, z, yaw, pitch, hp, medic, seat] of arr) {
       seen.add(id);
       let s = this.byId(id);
       if (!s) s = this.make(id, team, false, x, y, z, !!medic);
@@ -935,6 +978,10 @@ const Soldiers = {
       s.view.setTarget(x, y, z, yaw);
       s.view.aimPitch = pitch;
       s.hp = hp; s.view.setHp(hp);
+      // сидит в машине соперника: место ставит Car.updateOthers → seatIn (без отставания от машины)
+      s.ride = seat ? Object.keys(Car.SEATS)[seat - 1] || null : null;
+      s.view.sit = !!s.ride;
+      if (s.ride && !Car.others.has(team)) s.view.seatYaw = yaw; // машины не видно — хоть сидит лицом туда же
     }
     // кого нет в списке — убрали (новый матч)
     for (const s of this.list) if (!s.mine && s.alive && !seen.has(s.id)) { s.alive = false; s.removeT = 0; s.view.setAlive(false); }
@@ -985,9 +1032,97 @@ const Soldiers = {
   occupies(x, y, z) { return this.list.some((s) => s.view.occupies(x, y, z)); },
 
   // ============================================================
+  // ВЕЗДЕХОД (v0.90): рядовые «за мной» садятся к тебе на свободные места
+  // ============================================================
+  // Раздать места: ты сидишь в своей машине — свободные задние места (не твоё) получают ближайшие рядовые «за мной».
+  // За руль и на сундук не садятся. Ты вышел / умер / машины нет / приказ другой — высаживаются.
+  seats() {
+    const c = Car.mine, on = !!c && Car.inCar() && Game.alive;
+    const mine = this.mine();
+    const free = on ? ['rearL', 'rearR'].filter((k) => k !== Car.seatId) : [];
+    for (const s of mine) {
+      if (s.mode === 'follow' && s.seat && free.includes(s.seat)) continue;
+      if (s.ride) this.unboard(s);
+      s.seat = null;
+    }
+    for (const k of free) {
+      if (mine.some((s) => s.seat === k)) continue;
+      let best = null, bd = Infinity;
+      for (const s of mine) {
+        if (s.seat || s.mode !== 'follow') continue;
+        const d = s.body.pos.distanceTo(c.pos);
+        if (d < bd) { bd = d; best = s; }
+      }
+      if (best) { best.seat = k; best.path = []; best.pathT = 0; }
+    }
+  },
+
+  // Куда встать, чтобы сесть на место key (или где вылезти): у двери своей стороны, занято — у другой, сзади.
+  // body — чьё тело проверяем (столкновения как у игрока). null — подойти некуда
+  door(c, key, body) {
+    const [sx, sz] = Car.SEATS[key], side = Math.sign(sx) || 1;
+    const hw = CAR.width / 2 + 0.5, hl = CAR.length / 2 + 0.5;
+    for (const [lx, lz] of [[side * hw, sz], [side * hw, 0], [-side * hw, sz], [0, hl]]) {
+      const p = Car.toWorld(c.pos.x, c.pos.z, c.yaw, lx, lz);
+      for (const dy of [0, 1, -1]) {
+        const y = c.pos.y + dy;
+        if (!body.collides(p.x, y, p.z) && !body.collides(p.x, y + 0.5, p.z)) return new THREE.Vector3(p.x, y + 0.01, p.z);
+      }
+    }
+    return null;
+  },
+
+  // Сесть на своё место
+  board(s) {
+    s.ride = s.seat;
+    s.path = []; s.dig = null; s.body.vel.set(0, 0, 0);
+    s.view.sit = true;
+    const p = s.body.pos;
+    Sound.play('door', { x: p.x - 0.5, y: p.y, z: p.z - 0.5 });
+    if (!this.toldCar) { this.toldCar = true; UI.feed('Бойцы садятся к тебе в вездеход (задние места). Кому не хватило — идут пешком'); }
+    this.seatIn(s.team, Car.mine);
+    this.sendT = 0;
+  },
+
+  // Вылезти из машины у своей двери (машины уже нет — просто перестаёт сидеть и падает, где был)
+  unboard(s) {
+    const key = s.ride, c = Car.mine;
+    s.ride = null; s.view.sit = false;
+    s.path = []; s.pathT = 0; s.body.vel.set(0, 0, 0);
+    if (!c || !key) return;
+    const d = this.door(c, key, s.body) || new THREE.Vector3(c.pos.x, c.pos.y + 1.9, c.pos.z); // всё занято — на крышу
+    s.body.pos.copy(d);
+    s.view.snap(d.x, d.y, d.z, s.yaw);
+    Sound.play('door', { x: d.x - 0.5, y: d.y, z: d.z - 0.5 });
+    this.sendT = 0;
+  },
+
+  // Машина команды team сдвинулась — посадить сидящих в ней на их места (зовёт car.js после движения машины,
+  // чтобы бойцы не отставали от неё ни на кадр). Работает и для машины соперника (его рядовых только рисуем)
+  seatIn(team, c) {
+    if (!c) return;
+    for (const s of this.list) {
+      if (s.team !== team || !s.alive || !s.ride) continue;
+      const [lx, lz, dy] = Car.SEATS[s.ride];
+      const w = Car.toWorld(c.pos.x, c.pos.z, c.yaw, lx, lz), y = c.pos.y + dy;
+      s.body.pos.set(w.x, y, w.z);
+      s.body.onGround = true;
+      const v = s.view;
+      v.target.set(w.x, y, w.z); v.root.position.copy(v.target); v.lastPos.copy(v.target);
+      v.sit = true; v.seatYaw = c.yaw;
+    }
+  },
+
+  // Мою машину подбили (прямое попадание): кто сидел — сгорел вместе с ней. byTeam — чья ракета/дрон (−1 — своя)
+  carBurned(byTeam) {
+    for (const s of this.mine()) if (s.ride) this.kill(s, byTeam, 'сгорел в вездеходе');
+  },
+
+  // ============================================================
   // ПРИКАЗЫ (ПКМ по своему рядовому)
   // ============================================================
   setMode(s, mode) {
+    if (mode !== 'follow') { if (s.ride) this.unboard(s); s.seat = null; } // другой приказ — вылезает из машины
     s.mode = mode; s.path = []; s.pathT = 0; s.dig = null; s.digPath = mode === 'bed'; s.hunt = -1; s.huntT = 0; s.skip.clear();
     if (mode === 'stay') s.stay = s.body.pos.clone();
     if (s.tag) this.setTag(s.tag, this.tagText(s));

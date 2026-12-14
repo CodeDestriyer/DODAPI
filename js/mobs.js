@@ -259,6 +259,13 @@ class MobView {
     const amp = Math.min(1, moved / 2) * 0.6;
     this.legL.rotation.x = Math.sin(this.walk) * amp;
     this.legR.rotation.x = -Math.sin(this.walk) * amp;
+    // сидит в вездеходе (рядовой, v0.90): ноги вперёд по ходу машины, поворачивается только верх (голова, руки, автомат)
+    if (this.sit) {
+      this.legL.rotation.x = this.legR.rotation.x = Math.PI / 2;
+      this.root.rotation.y = this.seatYaw;
+      const t = this.yaw - this.seatYaw;
+      this.torso.rotation.y = Math.atan2(Math.sin(t), Math.cos(t));
+    } else this.torso.rotation.y = 0;
 
     this.flashT -= dt;
     this.flashMesh.visible = this.flashT > 0;
