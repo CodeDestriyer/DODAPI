@@ -58,6 +58,8 @@ function setupScene() {
 // ---------- Меню ----------
 function setupMenu() {
   $('version').textContent = VERSION;
+  // метка файлов в index.html (BUILD) должна совпадать с VERSION — иначе после обновления у игроков останется старый кэш
+  if (typeof BUILD !== 'undefined' && BUILD !== VERSION) console.error(`BUILD в index.html (${BUILD}) не равен VERSION (${VERSION}) — подними BUILD`);
   document.title = GAME_TITLE;
   $('name').value = localStorage.getItem('nk_name') || 'Игрок' + ((Math.random() * 900 + 100) | 0);
   const params = new URLSearchParams(location.search);

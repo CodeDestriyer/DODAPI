@@ -434,6 +434,14 @@ const Sound = {
         this.noise(0.18, 'lowpass', 600, 1, 0.5, 0.12);
         this.tone(180, 0.15, 0.25, 'square', 120, 0.12);
         break;
+      case 'medkit': // открыл аптечку: липучка и шуршание бинта
+        this.noise(0.18, 'highpass', 2500, 0.8, 0.35, 0, 5000, 0.01);
+        this.noise(0.5, 'bandpass', 1800, 0.6, 0.12, 0.25);
+        break;
+      case 'healed': // вылечился: мягкий восходящий «динь-динь»
+        this.tone(660, 0.12, 0.18, 'triangle');
+        this.tone(990, 0.2, 0.16, 'triangle', 0, 0.09);
+        break;
       case 'deny':  // не хватает / нельзя
         this.tone(180, 0.15, 0.3, 'square', 140);
         break;

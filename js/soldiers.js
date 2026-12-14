@@ -631,7 +631,7 @@ const Soldiers = {
     }
   },
 
-  // Чужой дрон рядом (v0.75): бросает всё и стреляет по нему одиночными (числа — FPV.ai* в config.js).
+  // Чужой дрон рядом (v0.77): бросает всё и стреляет по нему одиночными (числа — FPV.ai* в config.js).
   // true — этот кадр занят дроном. Попал — дрон взрывается (Drone.aiShoot → хозяину дрона 'fpvHit')
   antiDrone(s, dt) {
     const pos = s.body.pos, eye = new THREE.Vector3(pos.x, pos.y + 1.5, pos.z);

@@ -37,9 +37,9 @@ const Game = {
   winner: -1,
   breaking: null,      // {x,y,z,t} — какой блок сейчас ломаем
   hitCd: 0,
-  lastHitAt: -999,     // когда нас последний раз ранили (лечение начинается через 5 с)
+  lastHitAt: -999,     // когда нас последний раз ранили
   lastPvpAt: -999,     // когда нас последний раз ударил соперник (для засчитывания убийства от падения)
-  regenT: 0,
+  healT: null,        // аптечка: сколько секунд уже держим ЛКМ (null — не лечимся)
   sendT: 0,
   gensSendT: 0, gensChanged: false,
   pickT: [],
@@ -200,11 +200,7 @@ const Game = {
       else P.spawnAt(this.spawnPoint());
     }
 
-    // медленное лечение
-    if (this.alive && this.hp < PLAYER.maxHp && this.time - this.lastHitAt > 5) {
-      this.regenT += dt;
-      if (this.regenT >= PLAYER.regenEvery) { this.regenT = 0; this.hp++; UI.hud(); }
-    }
+    // само здоровье не восстанавливается (v0.75) — только аптечка (medkitUpdate)
 
     this.interact(dt);
     if (Net.isHost && this.phase !== 'end' && this.phase !== 'countdown') { this.runGenerators(dt); Mobs.think(dt, this.mobTargets()); }
@@ -265,6 +261,7 @@ const Game = {
     // С ножом, кувалдой, блоком и пустой рукой — есть (ставить/ломать/бить без него неудобно).
     UI.crosshair(!isGun);
     if (!held || held.kind !== 'sledge' || !this.alive) { this.sledgeT = null; P.hand.strike = null; } // кувалду убрали — замах сорвался
+    if (!held || held.kind !== 'medkit' || !this.alive || !this.canAct()) this.stopHeal();       // аптечку убрали — лечение сорвалось
     if (!this.canAct()) { this.breaking = null; P.aiming = false; return; }
 
     const eye = P.eyePos(), dir = P.lookDir();
@@ -308,6 +305,14 @@ const Game = {
       this.breaking = null;
       if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
       if (Input.mouseLeftPressed) Drone.launch();
+      return;
+    }
+
+    // ---------- аптечка (v0.75): держи ЛКМ — лечишься, ПКМ — торговец/сундук как обычно ----------
+    if (held && held.kind === 'medkit') {
+      this.breaking = null;
+      if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
+      this.medkitUpdate(dt);
       return;
     }
 
@@ -762,6 +767,30 @@ const Game = {
       return true;
     }
     return false;
+  },
+
+  // Аптечка (v0.75): ЛКМ зажата — копим время, дошло до MEDKIT.useTime — лечим и тратим одну.
+  // Отпустил раньше — не потратилась. Здоров — не тратится. Рука подносит аптечку (P.hand.heal — доля 0..1).
+  medkitUpdate(dt) {
+    const P = App.player;
+    if (Input.mouseLeftPressed && this.hp >= PLAYER.maxHp) { UI.feed('Здоровье и так полное'); Sound.play('deny'); }
+    if (!Input.mouseLeft || this.hp >= PLAYER.maxHp) { this.stopHeal(); return; }
+    if (this.healT === null) { this.healT = 0; Sound.play('medkit'); }
+    this.healT += dt;
+    P.healing = true;
+    P.hand.heal = Math.min(1, this.healT / MEDKIT.useTime);
+    if (this.healT < MEDKIT.useTime) return;
+    this.hp = Math.min(PLAYER.maxHp, this.hp + MEDKIT.heal);
+    this.useHeld();
+    this.stopHeal();
+    Sound.play('healed');
+    UI.feed(`Аптечка: +${MEDKIT.heal / 2} ❤`);
+    UI.hud();
+  },
+  stopHeal() {
+    this.healT = null;
+    const P = App.player;
+    if (P) { P.healing = false; if (P.hand) P.hand.heal = 0; }
   },
 
   // Что в руке: предмет из выбранной ячейки хотбара. Монетки в руке — как пустая рука (кулак)

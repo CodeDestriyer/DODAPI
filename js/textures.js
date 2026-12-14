@@ -73,7 +73,7 @@ const TILE_PAINTERS = {
   barrel:     (p) => p.drum([84, 98, 58]),
   barrel_top: (p) => p.lid([84, 98, 58]),
   floor:      (p) => p.tilesFloor([150, 140, 122]),
-  // РЭБ (v0.75): тёмно-оливковый ящик. Сверху — 4 гнезда антенн и лампочка, сбоку — решётка и полоса цвета команды
+  // РЭБ (v0.77): тёмно-оливковый ящик. Сверху — 4 гнезда антенн и лампочка, сбоку — решётка и полоса цвета команды
   jammer_top: (p) => { p.noise([62, 70, 46], 0.08); p.frame([40, 44, 32]);
                        for (const [x, y] of [[3, 3], [12, 3], [3, 12], [12, 12]]) p.noiseRect(x - 1, y - 1, 2, 2, [24, 24, 22], 0.05);
                        p.noiseRect(7, 7, 2, 2, [120, 230, 90], 0.1); },
@@ -399,6 +399,24 @@ function itemIconURL(kind, tier) {
     fill(7, 1, 8, 5, '#55602f');    // боеголовка вперёд (вверх на иконке)
     fill(7, 0, 8, 0, '#2a2c30');
     px(7, 9, '#c84030'); px(8, 9, '#c84030'); // огонёк сзади
+    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
+    const outline = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
+      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
+  } else if (kind === 'medkit') {
+    // аптечка: оливковая сумка с белым крестом, ручка сверху, тёмный контур
+    const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
+    fill(5, 2, 10, 2, '#22261a');   // ручка дугой
+    px(5, 3, '#22261a'); px(10, 3, '#22261a');
+    fill(1, 4, 14, 13, '#4f5a2c');  // корпус
+    fill(1, 4, 14, 5, '#3c4522');   // крышка
+    fill(1, 4, 14, 4, '#66733a');   // блик
+    fill(1, 13, 14, 13, '#3c4522'); // дно в тени
+    fill(6, 6, 9, 12, '#f0f0ea');   // крест: стойка
+    fill(4, 8, 11, 10, '#f0f0ea');  //   перекладина
+    px(2, 5, '#8a8a80'); px(13, 5, '#8a8a80'); // застёжки
     const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
     const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
     const outline = [];

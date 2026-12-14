@@ -163,7 +163,7 @@ const Drone = {
     const eye = P.eyePos(), to = d.pos.clone().sub(eye), dist = to.length();
     let sig = 1 - Math.max(0, dist - FPV.noiseFrom) / (FPV.range - FPV.noiseFrom);
     if (dist > 1.5 && W.raycast(eye, to.normalize(), dist - 1)) sig -= FPV.wallLoss;
-    // РЭБ соперника (v0.75): ближе JAMMER.radius — помехи, на JAMMER.kill и ближе — сигнала нет совсем
+    // РЭБ соперника (v0.77): ближе JAMMER.radius — помехи, на JAMMER.kill и ближе — сигнала нет совсем
     d.jam = 0;
     for (const j of W.jammers.values()) {
       if (j.team === Game.myTeam) continue; // своя РЭБ свои дроны не глушит
@@ -386,7 +386,7 @@ const Drone = {
   },
 
   // ============================================================
-  // БОТЫ СТРЕЛЯЮТ ПО ДРОНАМ (v0.75): боевики/террористы (mobs.js) и рядовые (soldiers.js). Числа — FPV.ai*.
+  // БОТЫ СТРЕЛЯЮТ ПО ДРОНАМ (v0.77): боевики/террористы (mobs.js) и рядовые (soldiers.js). Числа — FPV.ai*.
   // ============================================================
   // Все дроны в воздухе, что есть у меня: мой и соперника. team — чей
   airborne() {

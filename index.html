@@ -4,7 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DODAPI</title>
-<link rel="stylesheet" href="css/style.css">
+<script>
+  // BUILD — метка версии для файлов игры (v0.75). Браузер держит старые js/css в кэше (GitHub Pages — до 10 минут),
+  // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
+  // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
+  // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
+  var BUILD = 'v0.77';
+  document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
+</script>
 </head>
 <body>
 
@@ -156,24 +163,12 @@
 <script src="lib/three.min.js"></script>
 <script src="lib/peerjs.min.js"></script>
 <!-- Игра. Порядок важен! -->
-<script src="js/config.js"></script>
-<script src="js/inventory.js"></script>
-<script src="js/textures.js"></script>
-<script src="js/voices.js"></script>
-<script src="js/sound.js"></script>
-<script src="js/world.js"></script>
-<script src="js/map.js"></script>
-<script src="js/grass.js"></script>
-<script src="js/forest.js"></script>
-<script src="js/player.js"></script>
-<script src="js/avatars.js"></script>
-<script src="js/mobs.js"></script>
-<script src="js/soldiers.js"></script>
-<script src="js/drone.js"></script>
-<script src="js/net.js"></script>
-<script src="js/game.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/hero.js"></script>
-<script src="js/main.js"></script>
+<script>
+  // порядок важен, как в таблице файлов в CLAUDE.md
+  ['config', 'inventory', 'textures', 'voices', 'sound', 'world', 'map',
+   'grass', 'forest', 'player', 'avatars', 'mobs', 'soldiers', 'drone',
+   'net', 'game', 'ui', 'hero', 'main'
+  ].forEach(function (f) { document.write('<script src="js/' + f + '.js?v=' + BUILD + '"><\/script>'); });
+</script>
 </body>
 </html>

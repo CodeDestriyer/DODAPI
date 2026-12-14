@@ -59,7 +59,7 @@ class World {
     this.scene = scene;
     this.atlas = atlas;
     this.data = new Uint8Array(WORLD.X * WORLD.Y * WORLD.Z);
-    this.jammers = new Map();   // v0.75: где стоят РЭБ (глушилки дронов): номер клетки → { x, y, z, team }
+    this.jammers = new Map();   // v0.77: где стоят РЭБ (глушилки дронов): номер клетки → { x, y, z, team }
     this.material = new THREE.MeshBasicMaterial({ map: atlas.texture, vertexColors: true });
     this.meshes = {};           // ключ "cx,cy,cz" → THREE.Mesh
     this.dirty = new Set();     // какие куски надо перерисовать
