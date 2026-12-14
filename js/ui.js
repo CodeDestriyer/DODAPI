@@ -58,7 +58,7 @@ const UI = {
     let h = '';
     for (let i = 0; i < PLAYER.maxHp / 2; i++) h += hp >= (i + 1) * 2 ? '<i class="full">♥</i>' : hp === i * 2 + 1 ? '<i class="half">♥</i>' : '<i>♥</i>';
     $('hearts').innerHTML = h;
-    $('res').innerHTML = Game.free ? 'тестовый режим' : `<img class="coin" src="${itemIconURL('coin', 0)}"> ${Inv.count(inv, 'coin')}`;
+    $('res').innerHTML = Game.free ? 'тестовый режим' : `<img class="coin" src="${itemIconURL('coin', 0)}"> ${Game.coins()}`;
     this.updateShop(); // монетки могли прийти, пока лавка открыта
 
     const slots = $('hotbar').children;
@@ -84,16 +84,11 @@ const UI = {
     }
   },
 
-  // Прицел-крестик. spread — разброс в радианах (переводим в пиксели по углу обзора), x/y — сдвиг от отдачи в px
-  crosshair(spread, x, y) {
-    const cam = App.camera, half = Math.tan((cam.fov * Math.PI / 180) / 2);
-    const g = Math.min(60, Math.round(Math.tan(spread) / half * innerHeight / 2) + (spread > 0 ? 2 : 0));
-    const st = $('crosshair').style, key = g + ':' + Math.round(x) + ':' + Math.round(y);
-    if (this.xhairKey === key) return; // не изменилось — не трогаем
-    this.xhairKey = key;
-    st.setProperty('--g', g + 'px');
-    st.setProperty('--x', Math.round(x) + 'px');
-    st.setProperty('--y', Math.round(y) + 'px');
+  // Прицел-крестик: show — показывать ли (со стволом в руке его нет, v0.65)
+  crosshair(show) {
+    if (this.xhairShow === show) return; // не изменилось — не трогаем
+    this.xhairShow = show;
+    $('crosshair').style.display = show ? '' : 'none';
   },
 
   // Отметка попадания у прицела: белая — в тело, красная — в голову
@@ -198,7 +193,7 @@ const UI = {
   // Что по карману, что уже есть — перекрашиваем плитки
   updateShop() {
     if (!Game.shopOpen) return;
-    const inv = Game.inv, coins = Inv.count(inv, 'coin'), coinImg = `<img src="${itemIconURL('coin', 0)}">`;
+    const coins = Game.coins(), coinImg = `<img src="${itemIconURL('coin', 0)}">`;
     $('shopCoins').innerHTML = Game.free ? 'всё бесплатно' : `${coinImg} ${coins}`;
     [...$('shopList').children].forEach((b, i) => {
       const it = SHOP[i];
