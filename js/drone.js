@@ -261,7 +261,7 @@ const Drone = {
   // Взрыв моего дрона — тот же, что у ракеты РПГ (урон, дыра, сообщение 'boom' сопернику)
   explode(d, at, wall, dir, direct) {
     this.clearMine();
-    Game.rocketBoom(d.id, at, wall, dir, direct, 'подорвался на своём дроне');
+    Game.rocketBoom(d.id, at, wall, dir, direct, 'подорвался на своём дроне', FPV.splashMul);
     if (this.view) this.endT = 0.6;
   },
 

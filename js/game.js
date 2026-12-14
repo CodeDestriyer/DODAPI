@@ -673,7 +673,8 @@ const Game = {
   // Взрыв моей ракеты: ломаем блоки, раздаём урон, рассказываем сопернику
   // direct — в кого ракета попала прямо: 'remote' (соперник), номер боевика или null (взорвалась у блока / сама)
   // how — что написать, если задело тебя самого насмерть (у дрона — своё)
-  rocketBoom(id, at, wall, dir, direct = null, how = 'подорвался на своей ракете') {
+  // mul — во сколько раз сильнее взрыв рядом (v0.72: у FPV-дрона FPV.splashMul, у РПГ 1)
+  rocketBoom(id, at, wall, dir, direct = null, how = 'подорвался на своей ракете', mul = 1) {
     const cells = this.blastCells(wall, dir);
     this.boomFx(at, cells);
     const r2 = (v) => Math.round(v * 100) / 100;
@@ -684,7 +685,9 @@ const Game = {
       return d < RPG.radius ? 1 - d / RPG.radius : -1;
     };
     // урон по силе k: от splashMax в центре до splashMin на краю; прямое попадание — direct
-    const hurt = (k, isDirect) => Math.round(PLAYER.maxHp * (isDirect ? RPG.direct : RPG.splashMin + (RPG.splashMax - RPG.splashMin) * k));
+    // (прямое попадание не слабее взрыва в самом центре — иначе у дрона «рядом» било бы больнее, чем «прямо в лоб»)
+    const hurt = (k, isDirect) => Math.round(PLAYER.maxHp * (isDirect ? Math.max(RPG.direct, RPG.splashMax * mul)
+      : (RPG.splashMin + (RPG.splashMax - RPG.splashMin) * k) * mul));
     const push = (feet, k) => {
       const v = new THREE.Vector3(feet.x - at.x, 0, feet.z - at.z);
       if (v.lengthSq() < 0.01) v.set(0, 0, 0); else v.normalize();
