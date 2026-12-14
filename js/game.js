@@ -1328,10 +1328,11 @@ const Game = {
         if (this.remote) this.remote.dispose();
         this.remote = new Avatar(App.scene, m.name, this.enemyTeam()); // гостю — команда, которую не выбрал хост
         UI.lobby(`Код комнаты: <b>${Net.code}</b> — против тебя: <b>${escapeHtml(m.name)}</b>`);
-        Net.send({ t: 'start', hostName: this.myName, hostTeam: this.myTeam });
+        Net.send({ t: 'start', hostName: this.myName, hostTeam: this.myTeam, free: this.free }); // free — тестовый режим хоста, гостю тоже
         this.startMatch();
         break;
       case 'start': // хост начал матч (видит только гость)
+        this.free = !!m.free; // тестовый режим решает хост (у старых версий поля нет — обычная игра)
         if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam()); }
         UI.lobby(`Комната <b>${Net.code}</b> — против тебя: <b>${escapeHtml(this.remoteName)}</b>`);
         this.startMatch();
