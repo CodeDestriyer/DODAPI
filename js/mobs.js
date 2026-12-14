@@ -16,6 +16,8 @@
 // ak = true — у него АК-47 (деревянные приклад и цевьё, изогнутый магазин), иначе — простая чёрная винтовка.
 // team (0/1) — это РЯДОВОЙ команды (soldiers.js): камуфляж команды, каска с полосой, лицо открыто, повязка на рукаве.
 // style 'ww' — враг миссии «Окопы» (v0.64): серо-зелёная шинель, круглая каска, противогаз; ak — пулемёт, иначе винтовка со штыком.
+// style 'medic' (v0.80) — медик-рядовой: всё как у рядового + белые круги с красным крестом на каске, повязки с крестом,
+// нашивка на груди и сумка с крестом за спиной.
 class MobView {
   constructor(scene, ak, team = -1, style = '') {
     this.scene = scene;
@@ -33,7 +35,8 @@ class MobView {
         : new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
       m.position.set(x, y, z); m.rotation.x = rx; parent.add(m); return m;
     };
-    const soldier = team >= 0, ww = style === 'ww';
+    const soldier = team >= 0, ww = style === 'ww', medic = soldier && style === 'medic';
+    const WHITE = 0xf2f2ee, RED = 0xd02020;
     const CAMO = soldier ? 'camo' : ww ? 0x5f6455 : 0x5b6040, CAMO_D = soldier ? 'camoDark' : ww ? 0x4a4e42 : 0x434731;
     const VEST = soldier ? 0x3c4226 : ww ? 0x5a6050 : 0x2f3324, BOOT = 0x1d1b18, MASK = 0x1a1a1c, SKIN = 0xc99a74, GUN = 0x232325;
 
@@ -60,6 +63,18 @@ class MobView {
       for (const x of [-0.14, 0, 0.14]) box(this.torso, 0.11, 0.13, 0.06, CAMO_D, x, 0.3, -0.17); // подсумки
       box(this.torso, 0.54, 0.06, 0.3, BOOT, 0, 0.02, 0); // ремень
     }
+    if (medic) {
+      // нашивка с крестом на груди слева
+      box(this.torso, 0.11, 0.11, 0.02, WHITE, -0.13, 0.55, -0.158);
+      box(this.torso, 0.03, 0.08, 0.008, RED, -0.13, 0.55, -0.172);
+      box(this.torso, 0.08, 0.03, 0.008, RED, -0.13, 0.55, -0.172);
+      // санитарная сумка за спиной: хаки, белый круг, красный крест, клапан
+      box(this.torso, 0.34, 0.32, 0.14, 0x55603a, 0, 0.4, 0.22);
+      box(this.torso, 0.35, 0.08, 0.15, 0x48512f, 0, 0.53, 0.22);
+      box(this.torso, 0.17, 0.17, 0.02, WHITE, 0, 0.38, 0.298);
+      box(this.torso, 0.05, 0.13, 0.01, RED, 0, 0.38, 0.311);
+      box(this.torso, 0.13, 0.05, 0.01, RED, 0, 0.38, 0.311);
+    }
 
     this.head = new THREE.Group(); this.head.position.y = 0.7; this.torso.add(this.head);
     if (soldier) {
@@ -77,6 +92,16 @@ class MobView {
       box(this.head, 0.51, 0.05, 0.51, TEAM, 0, 0.42, 0);                // полоса команды
       box(this.head, 0.03, 0.14, 0.02, 0x2a2a22, -0.2, 0.25, -0.2);     // ремешок каски
       box(this.head, 0.03, 0.14, 0.02, 0x2a2a22, 0.2, 0.25, -0.2);
+      if (medic) { // белые круги с красным крестом спереди и по бокам каски (чуть выдвинуты — без мерцания)
+        box(this.head, 0.16, 0.13, 0.02, WHITE, 0, 0.47, -0.262);
+        box(this.head, 0.04, 0.1, 0.01, RED, 0, 0.47, -0.275);
+        box(this.head, 0.1, 0.035, 0.01, RED, 0, 0.47, -0.275);
+        for (const sx of [-1, 1]) {
+          box(this.head, 0.02, 0.13, 0.16, WHITE, sx * 0.262, 0.47, 0);
+          box(this.head, 0.01, 0.1, 0.04, RED, sx * 0.275, 0.47, 0);
+          box(this.head, 0.01, 0.035, 0.1, RED, sx * 0.275, 0.47, 0);
+        }
+      }
     } else if (ww) {
       // противогаз (лица не видно): резиновая маска, два круглых стекла, коробка фильтра; сверху круглая каска с полями
       const HELM = 0x474c42;
@@ -149,7 +174,13 @@ class MobView {
       pivot.rotation.order = 'YXZ';
       pivot.rotation.set(rx, ry, 0);
       box(pivot, 0.2, 0.42, 0.2, CAMO, 0, -0.21, 0);
-      if (soldier) box(pivot, 0.215, 0.07, 0.215, TEAMS[team].color, 0, -0.12, 0); // повязка команды
+      if (soldier) box(pivot, 0.215, 0.07, 0.215, TEAMS[team].color, 0, medic ? -0.03 : -0.12, 0); // повязка команды (у медика — выше)
+      if (medic) { // белая повязка с красным крестом снаружи руки
+        const sx = Math.sign(x);
+        box(pivot, 0.215, 0.09, 0.215, WHITE, 0, -0.14, 0);
+        box(pivot, 0.01, 0.07, 0.02, RED, sx * 0.113, -0.14, 0);
+        box(pivot, 0.01, 0.02, 0.07, RED, sx * 0.113, -0.14, 0);
+      }
       box(pivot, 0.18, 0.16, 0.18, 0x2a2a26, 0, -0.5, 0); // перчатка
       this.torso.add(pivot); return pivot;
     };

@@ -167,6 +167,7 @@ const UI = {
     if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'sledge' || it.icon === 'fpv' || it.icon === 'medkit') return itemIconURL(it.icon, 0);
     if (it.icon === 'chest') return blockIconURL('chest_top', 'chest_side');
     if (it.icon === 'soldier') return itemIconURL('soldier', Game.myTeam); // каска с полосой своей команды
+    if (it.icon === 'medic') return itemIconURL('medic', Game.myTeam);     // то же + белый крест
     const tile = it.icon;
     return blockIconURL(tile, tile);
   },

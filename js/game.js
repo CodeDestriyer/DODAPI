@@ -1337,8 +1337,8 @@ const Game = {
     if (plan.why) { UI.shopMsg(plan.msg); tr.react(plan.line); UI.shopResult(i, false); Sound.play('deny'); return; }
     if (plan.soldier) {
       this.pay(item.cost.coin);
-      Soldiers.buy();
-      UI.shopMsg('Рядовой прибыл! ПКМ по нему — приказы');
+      Soldiers.buy(!!item.medic);
+      UI.shopMsg(item.medic ? 'Медик прибыл! Лечит тебя первым. ПКМ по нему — приказы' : 'Рядовой прибыл! ПКМ по нему — приказы');
       tr.react('buy');
       Sound.play('coin');
       UI.hud();
