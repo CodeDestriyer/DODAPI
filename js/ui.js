@@ -358,15 +358,16 @@ const UI = {
   // Строка сверху справа: онлайн — чьи кровати стоят; «Зачистка» — сколько террористов осталось и время
   top() {
     let h;
-    if (Game.mode === 'hunt') {
+    if (Game.single()) {
       const sec = Game.phase === 'play' || Game.phase === 'end' ? Math.floor(Game.time - Game.huntStart) : 0;
       const bed = MAP.beds[Game.myTeam] ? '🛏️ стоит' : '✋ не стоит!';
-      h = `<span>🎯 Террористов: ${Game.mobsLeft()}/${Mobs.list.length}</span><span>⏱ ${clockText(sec)}</span><span>Кровать: ${bed}</span>`;
+      const who = Game.mode === 'trench' ? 'Врагов в окопах' : 'Террористов';
+      h = `<span>🎯 ${who}: ${Game.mobsLeft()}/${Mobs.list.length}</span><span>⏱ ${clockText(sec)}</span><span>Кровать: ${bed}</span>`;
     } else {
       const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${!Game.beds[t] ? '❌ сломана' : MAP.beds[t] ? '🛏️ стоит' : '✋ не стоит!'}</span>`;
       h = bed(0) + bed(1);
     }
-    if (Game.phase === 'end' && Game.mode === 'hunt') return; // часы на экране конца не тикают
+    if (Game.phase === 'end' && Game.single()) return; // часы на экране конца не тикают
     if ($('beds').innerHTML !== h) $('beds').innerHTML = h;
   },
 
@@ -376,12 +377,12 @@ const UI = {
     $('endTitle').textContent = won ? '🏆 ПОБЕДА!' : 'Поражение';
     $('endTitle').style.color = won ? '#ffd84a' : '#ff6a6a';
     $('endText').textContent = `Победили «${TEAMS[winner].name}».`;
-    if (Game.mode === 'hunt') {
-      const sec = Math.floor(Game.time - Game.huntStart), n = Mobs.list.length;
-      $('endTitle').textContent = won ? '🏆 ЗАЧИСТКА ЗАВЕРШЕНА!' : 'Поражение';
+    if (Game.single()) {
+      const sec = Math.floor(Game.time - Game.huntStart), n = Mobs.list.length, tr = Game.mode === 'trench';
+      $('endTitle').textContent = won ? (tr ? '🏆 ТРАНШЕИ ВЗЯТЫ!' : '🏆 ЗАЧИСТКА ЗАВЕРШЕНА!') : 'Поражение';
       $('endText').textContent = won
-        ? `Все ${n} террористов уничтожены за ${clockText(sec)}. Смертей: ${Game.deaths}.`
-        : `Ты погиб, а кровать не стояла. Террористов убито: ${n - Game.mobsLeft()} из ${n}.`;
+        ? `Все ${n} ${tr ? 'вражеских солдат' : 'террористов'} уничтожены за ${clockText(sec)}. Смертей: ${Game.deaths}.`
+        : `Ты погиб, а кровать не стояла. ${tr ? 'Врагов' : 'Террористов'} убито: ${n - Game.mobsLeft()} из ${n}.`;
       $('again').textContent = 'Ещё раз';
     }
     $('again').hidden = !Net.isHost;

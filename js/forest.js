@@ -5,11 +5,13 @@
 // подстилка стоят за краем поля. Не пускает дальше невидимая «чаща»
 // (блок B.THICKET в крайнем ряду мира, его ставит fence() в map.js).
 // Все числа — FOREST в config.js. Лес одинаковый у всех (своё зерно).
+// dead = true — мёртвый лес для «Окопов» (v0.77): голые стволы с сучьями, сухой подлесок, бурая подстилка.
 // ============================================================
 
 const Forest = {
   group: null,
-  mats: null,
+  groups: {},       // 'live' / 'dead' — собранные леса (каждый строится один раз)
+  mats: {},
 
   // Текстура одной плитки атласа, повторяющаяся по большой коробке (1 блок = 1 плитка, как у мира)
   tileTexture(name) {
@@ -24,15 +26,22 @@ const Forest = {
     return t;
   },
 
-  materials() {
-    if (this.mats) return this.mats;
+  materials(dead) {
+    const kind = dead ? 'dead' : 'live';
+    if (this.mats[kind]) return this.mats[kind];
     const m = (tile) => new THREE.MeshBasicMaterial({ map: this.tileTexture(tile), vertexColors: true });
-    return (this.mats = { leaves: m('leaves'), bark: m('log_side'), floor: m('grass_top') });
+    return (this.mats[kind] = dead
+      ? { leaves: m('dead_grass_side'), bark: m('deadlog_side'), floor: m('dead_grass_top') }
+      : { leaves: m('leaves'), bark: m('log_side'), floor: m('grass_top') });
   },
 
-  // top — высота травы на карте (поверхность — top + 1)
-  build(scene, top) {
-    if (this.group) { // карту строят заново на каждый матч — лес пересобирать незачем, он всегда один и тот же
+  // top — высота травы на карте (поверхность — top + 1); dead — мёртвый лес
+  build(scene, top, dead = false) {
+    const kind = dead ? 'dead' : 'live';
+    // карту строят заново на каждый матч — лес пересобирать незачем, он всегда один и тот же
+    if (this.group && this.group !== this.groups[kind]) scene.remove(this.group);
+    if (this.groups[kind]) {
+      this.group = this.groups[kind];
       if (this.group.parent !== scene) scene.add(this.group);
       return;
     }
@@ -62,7 +71,7 @@ const Forest = {
           const hh = d === 0 ? F.bushEdge : F.bushH, h = hh[0] + rnd() * (hh[1] - hh[0]);
           const j = 0.12; // чуть вылезают за клетку и разной высоты — не ровная стенка
           this.box(s.leaves, x - rnd() * j, G, z - rnd() * j, x + 1 + rnd() * j, G + h, z + 1 + rnd() * j,
-            dark(d) * (0.78 + rnd() * 0.15), F.tint.bush, true);
+            dark(d) * (0.78 + rnd() * 0.15), dead ? F.tint.deadBush : F.tint.bush, true);
         }
       }
 
@@ -80,20 +89,21 @@ const Forest = {
         // сколько от ствола до поля: нижние ветки не должны нависать там, где голова игрока (иначе камера в листве)
         const room = Math.max(X0 - cx, cx - X1, Z0 - cz, cz - Z1) - 0.05;
         const crown = d < 5 ? G + F.edgeCrown : 0; // у опушки кроны повыше — видно стволы и сумрак за ними
-        if (rnd() < F.spruceShare) this.spruce(s, cx, G, cz, big, k, rnd, room, crown);
+        if (dead) this.bare(s, cx, G, cz, big, k, rnd, room);
+        else if (rnd() < F.spruceShare) this.spruce(s, cx, G, cz, big, k, rnd, room, crown);
         else this.oak(s, cx, G, cz, big, k, rnd, room, crown);
       }
 
     // --- Подстилка: тёмная трава за краем до самого горизонта (рамкой вокруг поля) ---
     const floor = this.buf(), far = D + F.floorExtra;
-    const quad = (x0, z0, x1, z1) => this.plane(floor, x0, G, z0, x1, z1, F.floorLight);
+    const quad = (x0, z0, x1, z1) => this.plane(floor, x0, G, z0, x1, z1, dead ? F.floorDead : F.floorLight);
     quad(-far, -far, WORLD.X + far, 0);
     quad(-far, WORLD.Z, WORLD.X + far, WORLD.Z + far);
     quad(-far, 0, 0, WORLD.Z);
     quad(WORLD.X, 0, WORLD.X + far, WORLD.Z);
 
-    const mats = this.materials();
-    this.group = new THREE.Group();
+    const mats = this.materials(dead);
+    this.group = this.groups[kind] = new THREE.Group();
     for (const s of sides) {
       this.group.add(this.mesh(s.leaves, mats.leaves));
       this.group.add(this.mesh(s.bark, mats.bark));
@@ -134,6 +144,26 @@ const Forest = {
     this.box(s.leaves, x - w, y0, z - w * 0.8, x + w, y0 + ch, z + w * 0.8, k * (0.9 + rnd() * 0.1), tint, true);
     this.box(s.leaves, x - w * 0.7, y0 - 0.6, z - w, x + w * 0.7, y0 + ch + 1.2, z + w, k * (0.88 + rnd() * 0.1), tint, true);
     if (big) this.box(s.leaves, x - w * 0.5, y0 + ch, z - w * 0.5, x + w * 0.5, y0 + ch + 1.8, z + w * 0.5, k, tint, true);
+  },
+
+  // Мёртвое дерево: голый ствол (кое-где обломан) и сухие сучья — горизонтальные палки с вертикальными отростками.
+  // Сучья ниже FOREST.lowBranch не тянутся к полю дальше room (как ветки живого леса)
+  bare(s, x, G, z, big, k, rnd, room) {
+    const F = FOREST;
+    const h = big ? 10 + rnd() * 7 : 4 + rnd() * 7;
+    const r = big ? 0.55 : 0.32;
+    this.box(s.bark, x - r, G, z - r, x + r, G + h, z + r, k * 0.8, null, false);
+    const n = (big ? 5 : 3) + Math.floor(rnd() * 3);
+    for (let i = 0; i < n; i++) {
+      const y = G + h * (0.4 + rnd() * 0.55), t = big ? 0.22 : 0.15;
+      let len = (big ? 2 : 1.2) + rnd() * (big ? 2.5 : 1.6);
+      const dir = Math.floor(rnd() * 4), sx = [1, -1, 0, 0][dir], sz = [0, 0, 1, -1][dir];
+      if (y < G + F.lowBranch) len = Math.min(len, room);
+      if (len < 0.4) continue;
+      const x1 = x + sx * len, z1 = z + sz * len;
+      this.box(s.bark, Math.min(x, x1) - t, y, Math.min(z, z1) - t, Math.max(x, x1) + t, y + t * 2, Math.max(z, z1) + t, k * 0.75, null, true);
+      if (rnd() < 0.7) { const up = 0.6 + rnd() * 1.4; this.box(s.bark, x1 - t * 0.8, y, z1 - t * 0.8, x1 + t * 0.8, y + up, z1 + t * 0.8, k * 0.75, null, true); }
+    }
   },
 
   // ---------- геометрия ----------

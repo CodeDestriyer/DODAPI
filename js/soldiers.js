@@ -19,7 +19,7 @@
 
 const ORDER_NAMES = { follow: 'за мной', stay: 'стоит', bed: '⚔ кровать', clear: '⚔ зачистка' };
 // Третий приказ: в «Кроватях» — атака на кровать, в «Зачистке» (одиночная) — зачистка этажей от террористов
-const thirdOrder = () => (Game.mode === 'hunt' ? 'clear' : 'bed');
+const thirdOrder = () => (Game.single() ? 'clear' : 'bed'); // в одиночных миссиях («Зачистка», «Окопы») — зачистка
 
 const Soldiers = {
   list: [],         // все рядовые на карте: свои (mine) и соперника
@@ -132,6 +132,7 @@ const Soldiers = {
   // Цена «пройти сквозь» блок: 0 — воздух, Infinity — нельзя, иначе — сломать его (только в атаке на кровать)
   blockCost(t, ctx) {
     if (t === B.AIR) return 0;
+    if (t === B.WIRE) return WIRE.pathCost; // сквозь проволоку пройти можно, но больно и долго — лучше обойти
     if (!ctx.dig) return Infinity;
     const def = BLOCKS[t];
     if (!def || !def.time || t === B.CHEST || t === B.GOLD_PAD) return Infinity; // сундук и генератор не трогаем
@@ -145,7 +146,7 @@ const Soldiers = {
     if (ctx.ok && !ctx.ok(x, y, z)) return Infinity; // свой запрет (террористы: не выходить из застройки)
     const W = App.world, t0 = W.get(x, y, z);
     if (this.low(t0)) return W.get(x, y + 1, z) === B.AIR && W.get(x, y + 2, z) === B.AIR ? 0 : Infinity; // стоим на кровати — голова выше
-    if (!W.solid(x, y - 1, z)) return Infinity; // не на чем стоять
+    if (!W.block(x, y - 1, z)) return Infinity; // не на чем стоять (на проволоке не стоят)
     return this.blockCost(t0, ctx) + this.blockCost(W.get(x, y + 1, z), ctx);
   },
   // Свободно ли тело в клетке (ноги и голова), без поломки
@@ -219,7 +220,7 @@ const Soldiers = {
         if (this.pass(nx, y, nz)) {
           for (let d = 1; d <= 5; d++) {
             if (this.stand(nx, y - d, nz, ctx) === 0) { visit(k0, g0, nx, y - d, nz, 1 + d * 0.4); break; }
-            if (W.solid(nx, y - d, nz)) break;
+            if (W.block(nx, y - d, nz)) break;
           }
         }
       }
@@ -510,6 +511,13 @@ const Soldiers = {
   // Физика тела — как у игрока (те же столкновения и перешагивание ступенек)
   physics(s, dt, wx, wz) {
     const b = s.body, v = b.vel;
+    // колючая проволока (v0.64): вязнет и раз в WIRE.every теряет здоровье
+    if (App.world.touches(b.pos.x, b.pos.y, b.pos.z, PLAYER.width / 2, PLAYER.height, B.WIRE)) {
+      wx *= WIRE.slow; wz *= WIRE.slow;
+      if (s.jump) { s.jump = false; if (b.onGround) { v.y = PLAYER.jump * WIRE.jump; b.onGround = false; } }
+      s.wireT = (s.wireT || 0) + dt;
+      if (s.wireT >= WIRE.every) { s.wireT = 0; this.damage(s.id, WIRE.dmg, null, -1); if (!s.alive) return; }
+    } else s.wireT = 0;
     const k = Math.min(1, (b.onGround ? 14 : 6) * dt);
     v.x += (wx - v.x) * k;
     v.z += (wz - v.z) * k;
@@ -631,7 +639,7 @@ const Soldiers = {
     }
   },
 
-  // Чужой дрон рядом (v0.77): бросает всё и стреляет по нему одиночными (числа — FPV.ai* в config.js).
+  // Чужой дрон рядом (v0.78): бросает всё и стреляет по нему одиночными (числа — FPV.ai* в config.js).
   // true — этот кадр занят дроном. Попал — дрон взрывается (Drone.aiShoot → хозяину дрона 'fpvHit')
   antiDrone(s, dt) {
     const pos = s.body.pos, eye = new THREE.Vector3(pos.x, pos.y + 1.5, pos.z);
@@ -874,7 +882,9 @@ const Soldiers = {
     $('ordAtk2').textContent = clear ? '6 · Зачистка' : '6 · В атаку';
     $('ordAtk1').dataset.o = $('ordAtk2').dataset.o = thirdOrder();
     $('ordersHint').textContent = clear
-      ? '«Зачистка» — идёт брать террористов по одному, с нижних этажей наверх; вход заложен — ломает стену. Всех убил — вернётся к тебе.'
+      ? (Game.mode === 'trench'
+        ? '«Зачистка» — идёт брать вражеских солдат по одному: подбирается туда, откуда его видно, и стреляет. Всех убил — вернётся к тебе.'
+        : '«Зачистка» — идёт брать террористов по одному, с нижних этажей наверх; вход заложен — ломает стену. Всех убил — вернётся к тебе.')
       : '«В атаку» — идёт к вражеской кровати, ломает стены на пути и саму кровать.';
     $('orders').hidden = false;
     document.exitPointerLock();

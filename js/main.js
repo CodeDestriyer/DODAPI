@@ -20,10 +20,12 @@ function setupScene() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x8cc4f0);
   scene.fog = new THREE.Fog(0x8cc4f0, 45, 120);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 2.2));
+  App.hemi = new THREE.HemisphereLight(0xffffff, 0x667788, 2.2);
+  scene.add(App.hemi);
   const sun = new THREE.DirectionalLight(0xffffff, 1.2);
   sun.position.set(0.5, 1, 0.3);
   scene.add(sun);
+  App.sun = sun;
   App.scene = scene;
 
   const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 300);
@@ -33,6 +35,7 @@ function setupScene() {
   // облака — просто плоские белые коробки высоко в небе
   const rnd = mulberry32(7);
   const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, fog: false });
+  App.cloudMat = cloudMat;
   for (let i = 0; i < 18; i++) {
     const c = new THREE.Mesh(new THREE.BoxGeometry(6 + rnd() * 12, 1.5, 4 + rnd() * 10), cloudMat);
     c.position.set(-40 + rnd() * 130, 46 + rnd() * 6, -30 + rnd() * 160);
@@ -54,6 +57,57 @@ function setupScene() {
   // пока в меню — показываем красивый облёт карты
   buildMap(App.world);
 }
+
+// ---------- Погода карты (v0.64) ----------
+// Обычная карта — голубое небо; «Окопы» — свинцовое небо, низкие тучи, густой туман, блёклый мир и пепел в воздухе.
+function setAtmosphere(mode) {
+  const M = mode === 'trench' ? TRENCH : null;
+  const sky = M ? M.sky : 0x8cc4f0;
+  App.scene.background = new THREE.Color(sky);
+  App.scene.fog.color.setHex(sky);
+  App.scene.fog.near = M ? M.fogNear : 45;
+  App.scene.fog.far = M ? M.fogFar : 120;
+  App.cloudMat.color.setHex(M ? M.clouds : 0xffffff);
+  App.cloudMat.opacity = M ? M.cloudOpacity : 0.85;
+  App.world.material.color.setHex(M ? M.tint : 0xffffff);
+  if (Grass.material) Grass.material.color.setHex(M ? M.tint : 0xffffff);
+  App.hemi.intensity = 2.2 * (M ? M.light : 1);
+  App.sun.intensity = 1.2 * (M ? M.light : 1);
+  Ash.set(M ? M.ash : 0);
+}
+
+// Пепел: серые хлопья медленно падают и кружатся в кубе вокруг камеры (одна точечная сетка)
+const Ash = {
+  pts: null, n: 0, R: 18,
+  set(n) {
+    if (this.pts) { App.scene.remove(this.pts); this.pts.geometry.dispose(); this.pts = null; }
+    this.n = n;
+    if (!n) return;
+    const a = new Float32Array(n * 3);
+    for (let i = 0; i < a.length; i++) a[i] = (Math.random() * 2 - 1) * this.R;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(a, 3));
+    this.pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0x9a9890, size: 0.07, transparent: true, opacity: 0.8, depthWrite: false }));
+    this.pts.frustumCulled = false;
+    App.scene.add(this.pts);
+    this.t = 0;
+  },
+  // хлопья живут в координатах вокруг камеры: вылетел за куб — появляется с другой стороны
+  update(dt) {
+    if (!this.pts) return;
+    this.t += dt;
+    const a = this.pts.geometry.attributes.position.array, R = this.R, c = App.camera.position;
+    for (let i = 0; i < this.n; i++) {
+      const k = i * 3;
+      a[k] += Math.sin(this.t * 0.7 + i) * 0.25 * dt + 0.35 * dt; // ветер и кружение
+      a[k + 1] -= (0.5 + (i % 7) * 0.08) * dt;                    // падают
+      a[k + 2] += Math.cos(this.t * 0.5 + i * 1.3) * 0.25 * dt;
+      for (let j = 0; j < 3; j++) { if (a[k + j] > R) a[k + j] -= 2 * R; else if (a[k + j] < -R) a[k + j] += 2 * R; }
+    }
+    this.pts.position.set(Math.floor(c.x / (2 * R)) * 2 * R, Math.floor(c.y / (2 * R)) * 2 * R, Math.floor(c.z / (2 * R)) * 2 * R);
+    this.pts.geometry.attributes.position.needsUpdate = true;
+  },
+};
 
 // ---------- Меню ----------
 function setupMenu() {
@@ -136,6 +190,13 @@ function setupMenu() {
     Game.startMatch();
   };
 
+  // Одиночная миссия «Окопы» (v0.64): так же без сети, ты на красной стороне, враг в траншеях у дальнего края
+  $('trench').onclick = () => {
+    Net.isHost = true;
+    startGame(name(), 0, test(), 'trench');
+    Game.startMatch();
+  };
+
   // Хост прислал 'start': берём команду, противоположную его
   function beginAsGuest(m) {
     const team = 1 - (m.hostTeam === 1 ? 1 : 0); // старые версии не шлют hostTeam — хост красный
@@ -167,7 +228,7 @@ function startGame(name, team, free, mode) {
   Hero.stop();
   UI.init();
   Game.free = !!free; // тестовый режим — всё бесплатно
-  Game.init(name, team, mode); // mode 'hunt' — одиночная «Зачистка», иначе обычная онлайн-игра
+  Game.init(name, team, mode); // mode 'hunt' — «Зачистка», 'trench' — «Окопы», иначе обычная онлайн-игра
   App.lock();
 }
 
@@ -226,6 +287,7 @@ function loop(now) {
   }
   App.world.update();
   Grass.update(dt);
+  Ash.update(dt);
   Input.endFrame();
   App.renderer.render(App.scene, App.camera);
   // рука с предметом — поверх мира (стираем глубину), чтобы не проваливалась в блоки (v0.52)

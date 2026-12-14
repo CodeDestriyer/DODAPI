@@ -8,14 +8,15 @@
 //    считает своё здоровье (а сопернику сообщает, что случилось);
 //  • хост (создатель комнаты) считает генераторы, ведёт боевиков (mobs.js) и объявляет победу.
 //
-// Одиночная «Зачистка» (mode = 'hunt'): сети нет, игрок сам себе хост (Net.isHost = true),
-// поэтому генераторы и боевики работают как обычно. Цель — перебить всех террористов.
+// Одиночные миссии — «Зачистка» (mode = 'hunt') и «Окопы» (mode = 'trench', v0.77): сети нет, игрок сам себе
+// хост (Net.isHost = true), поэтому генераторы и боевики работают как обычно. Цель — перебить всех врагов.
+// Числа миссии — MISSIONS[mode] в config.js (HUNT, TRENCH).
 // ============================================================
 
 const Game = {
   free: false,        // тестовый режим: лавка бесплатная, монеток нет вообще
   phase: 'solo',      // 'solo' — один в комнате (тренировка), 'countdown', 'play', 'end'
-  mode: 'beds',       // 'beds' — онлайн с кроватями, 'hunt' — одиночная «Зачистка»
+  mode: 'beds',       // 'beds' — онлайн с кроватями, 'hunt' — одиночная «Зачистка», 'trench' — одиночная «Окопы»
   kills: 0,           // «Зачистка»: сколько террористов убил (ты и твои рядовые)
   deaths: 0,          // «Зачистка»: сколько раз умер
   huntStart: 0,       // «Зачистка»: когда начался бой (для времени на экране победы)
@@ -55,11 +56,13 @@ const Game = {
   init(name, team, mode) {
     this.myName = name;
     this.myTeam = team;
-    this.mode = mode === 'hunt' ? 'hunt' : 'beds';
-    // террористы «Зачистки» сильнее обычных боевиков — их числа накладываем поверх (config.js, HUNT)
-    Object.assign(MOB, MOB_DEFAULT, this.mode === 'hunt' ? HUNT.mob : {});
-    Object.assign(MOB_AK, MOB_AK_DEFAULT, this.mode === 'hunt' ? HUNT.ak : {});
-    Object.assign(SOLDIER, SOLDIER_DEFAULT, this.mode === 'hunt' ? HUNT.soldier : {});
+    this.mode = MISSIONS[mode] ? mode : 'beds';
+    // враги одиночных миссий сильнее обычных боевиков — их числа накладываем поверх (config.js, HUNT / TRENCH)
+    const M = this.mission();
+    Object.assign(MOB, MOB_DEFAULT, M ? M.mob : {});
+    Object.assign(MOB_AK, MOB_AK_DEFAULT, M ? M.ak : {});
+    Object.assign(SOLDIER, SOLDIER_DEFAULT, M ? M.soldier : {});
+    setAtmosphere(this.mode); // небо, туман, пепел (main.js)
     buildMap(App.world, this.mode); // карта режима нужна сразу: по ней расставляются торговцы, боевики, генераторы
     App.player.hand.setTeam(team);
     this.traders = [];
@@ -88,7 +91,7 @@ const Game = {
   resetRound() {
     buildMap(App.world, this.mode);
     this.beds = [true, true];
-    if (this.mode === 'hunt') { // «Зачистка»: вражеской кровати нет (своя стоит — на ней возрождаешься)
+    if (this.single()) { // одиночная миссия: вражеской кровати нет (своя стоит — на ней возрождаешься)
       const e = this.enemyTeam();
       if (MAP.beds[e]) for (const c of MAP.beds[e]) App.world.set(...c, B.AIR);
       MAP.beds[e] = null;
@@ -111,7 +114,7 @@ const Game = {
     Soldiers.clear(); // рядовые — только на один матч
     App.player.spawnAt(MAP.spawns[this.myTeam]);
     if (this.remote) { this.remote.setVisible(true); this.remote.lastPos.set(0, 0, 0); }
-    this.cash = this.mode === 'hunt' ? HUNT.budget : 0; // «Зачистка»: бюджет на весь штурм, не в ячейках
+    this.cash = this.single() ? this.mission().budget : 0; // одиночные миссии: бюджет на весь штурм, не в ячейках
   },
 
   // Хост и гость вызывают это одновременно по сообщению 'start'
@@ -125,10 +128,14 @@ const Game = {
     UI.hideEnd();
     UI.lobby('');
     if (this.mode === 'hunt') UI.feed('Зачистка: убей всех террористов в многоэтажке. Они не возвращаются.');
+    if (this.mode === 'trench') UI.feed('Окопы: выбей врага из обеих линий траншей. Колючая проволока режет — обходи или режь.');
     UI.hud();
   },
 
-  // ---------- «Зачистка» ----------
+  // ---------- Одиночные миссии («Зачистка», «Окопы») ----------
+  single() { return !!MISSIONS[this.mode]; },
+  mission() { return MISSIONS[this.mode] || null; },
+  enemyName() { return this.mode === 'trench' ? 'Вражеский солдат' : this.mode === 'hunt' ? 'Террорист' : 'Боевик'; },
   mobsLeft() { return Mobs.list.filter((m) => m.alive).length; },
   // Всех перебил — победа (проверяем часто: террорист может и сам упасть с крыши)
   checkHunt() {
@@ -180,7 +187,8 @@ const Game = {
       }
     }
     // «Зачистка»: строка сверху (сколько осталось, время) и проверка победы
-    if (this.mode === 'hunt' && (this.topT -= dt) <= 0) { this.topT = 0.25; UI.top(); this.checkHunt(); }
+    if (this.single() && (this.topT -= dt) <= 0) { this.topT = 0.25; UI.top(); this.checkHunt(); }
+    this.wireUpdate(dt);
 
     // тренировка: выбыл — через несколько секунд всё начинается заново (иначе висел бы над базой вечно)
     if (this.eliminated && this.phase === 'solo') {
@@ -265,7 +273,7 @@ const Game = {
     if (!this.canAct()) { this.breaking = null; P.aiming = false; return; }
 
     const eye = P.eyePos(), dir = P.lookDir();
-    const hit = W.raycast(eye, dir, PLAYER.reach);
+    const hit = W.raycast(eye, dir, PLAYER.reach, true); // true — видим и проволоку (её режут рукой)
     let enemyDist = this.remote && this.remoteAlive && this.remote.visible ? this.remote.rayHit(eye, dir, PLAYER.hitReach) : null;
     if (enemyDist !== null && hit && hit.dist < enemyDist) enemyDist = null; // блок ближе — бьём блок
     // боевик в прицеле (если он ближе блока и соперника)
@@ -813,18 +821,18 @@ const Game = {
   // Получить предметы (монетки с генератора, добычу). Не влезло — пропадает, об этом пишем
   give(id, n) {
     if (this.free && id === 'coin') return; // в тестовом режиме монетки не нужны
-    if (this.mode === 'hunt' && id === 'coin') return; // в «Зачистке» фарма нет — только бюджет (v0.64)
+    if (this.single() && id === 'coin') return; // в одиночных миссиях фарма нет — только бюджет (v0.64)
     const left = Inv.add(this.inv, id, n);
     if (left > 0) UI.feed(`Инвентарь полон — ${ITEMS[id].name.toLowerCase()} ×${left} пропало`);
     UI.hud();
   },
 
   // Сколько монеток можно потратить: в «Зачистке» — бюджет штурма, иначе — монетки в ячейках
-  coins() { return this.mode === 'hunt' ? this.cash : Inv.count(this.inv, 'coin'); },
+  coins() { return this.single() ? this.cash : Inv.count(this.inv, 'coin'); },
   // Заплатить (inv — черновик инвентаря, если покупаем «на черновике»)
   pay(n, inv = this.inv) {
     if (this.free) return;
-    if (this.mode === 'hunt') { if (inv === this.inv) this.cash -= n; } // бюджет не в ячейках — черновику не мешает
+    if (this.single()) { if (inv === this.inv) this.cash -= n; } // бюджет не в ячейках — черновику не мешает
     else Inv.take(inv, 'coin', n);
   },
 
@@ -1112,6 +1120,20 @@ const Game = {
     this.die(!own, own ? 'подстрелен своим рядовым' : 'убит'); // и в тренировке по-честному (как с боевиком, v0.53)
   },
 
+  // Колючая проволока (v0.64): стоишь в ней — раз в WIRE.every теряешь WIRE.dmg (по-честному, как от пули)
+  wireUpdate(dt) {
+    const P = App.player;
+    if (!P.inWire || !this.alive || !this.fighting()) { this.wireT = 0; return; }
+    if ((this.wireT = (this.wireT || 0) + dt) < WIRE.every) return;
+    this.wireT = 0;
+    this.hp -= WIRE.dmg;
+    this.lastHitAt = this.time;
+    UI.flashDamage();
+    Sound.play('hurt');
+    UI.hud();
+    if (this.hp <= 0) this.die(false, 'запутался в колючей проволоке');
+  },
+
   // Кого боевики могут увидеть и подстрелить (вызывает хост)
   mobTargets() {
     const t = [];
@@ -1142,9 +1164,9 @@ const Game = {
 
   // Боевик убит (team — кто убил). Награда — монетки
   mobKilled(team, coin) {
-    const who = this.mode === 'hunt' ? 'Террорист' : 'Боевик';
-    if (this.mode === 'hunt' && team === this.myTeam) this.kills++;
-    if (team === this.myTeam && this.mode === 'hunt') UI.feed(`${who} убит`); // за террористов не платят (v0.64)
+    const who = this.enemyName();
+    if (this.single() && team === this.myTeam) this.kills++;
+    if (team === this.myTeam && this.single()) UI.feed(`${who} убит`); // в одиночных миссиях за врагов не платят (v0.64)
     else if (team === this.myTeam) { this.give('coin', coin); Sound.play('coin'); UI.feed(this.free ? `${who} убит` : `${who} убит +${coin} 🪙`); UI.hud(); }
     else UI.feed(`${this.remoteName} убил боевика`);
   },
@@ -1167,7 +1189,7 @@ const Game = {
     if (!this.alive) return;
     this.alive = false;
     Drone.lostLink(); // летал на дроне — он остаётся без пилота и падает
-    if (this.mode === 'hunt') this.deaths++;
+    if (this.single()) this.deaths++;
     UI.closeShop();
     UI.closeChest(); // то, что держали мышкой в окне, вернётся в инвентарь — и пропадёт вместе с ним
     Soldiers.closeOrders();
@@ -1330,7 +1352,7 @@ const Game = {
     }
     const tmp = plan.inv, id = plan.id;
     this.inv = tmp; // монетки из ячеек уже сняты на черновике
-    if (this.mode === 'hunt') this.pay(item.cost.coin); // а бюджет «Зачистки» — здесь
+    if (this.single()) this.pay(item.cost.coin); // а бюджет одиночной миссии — здесь
     // v0.44 (решение владельца): пистолет и АК приходят с ПУСТЫМ магазином — патроны покупай отдельно.
     // РПГ одноразовая, её заряд один и перезарядки нет — она приходит заряженной.
     if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
