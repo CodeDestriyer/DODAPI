@@ -250,6 +250,8 @@ function setupKeys() {
     }
     if (Game.shopOpen) {
       if (e.code.startsWith('Digit') || e.code === 'Minus' || e.code === 'Equal') { const i = SHOP_KEYS.indexOf(e.code === 'Minus' ? '-' : e.code === 'Equal' ? '=' : String(digit)); if (i >= 0 && i < SHOP.length) Game.buy(i); } // 1…9, 0, минус, «=» — по SHOP_KEYS
+      if (e.code === 'KeyQ') UI.setShopTab(0, -1); // Q / E — вкладка левее / правее (v0.80)
+      if (e.code === 'KeyE') UI.setShopTab(0, 1);
       if (e.code === 'KeyB' || e.code === 'Escape') UI.closeShop();
       return;
     }

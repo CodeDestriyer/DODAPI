@@ -127,6 +127,12 @@ details p { margin: 6px 0; }
 #shopCoins { display: flex; align-items: center; gap: 8px; font-size: 26px; font-weight: bold; color: #ffd84a;
   background: #14161e; border: 2px solid #000; padding: 4px 14px; text-shadow: 2px 2px 0 #000; }
 #shopCoins img { width: 28px; height: 28px; image-rendering: pixelated; }
+/* вкладки-разделы лавки (v0.80) */
+#shopTabs { display: flex; gap: 6px; margin-top: 12px; border-bottom: 3px solid #0e1a10; }
+.stab { flex: 1; padding: 8px 10px; font-size: 17px; font-weight: bold; color: #c9cbd2; background: #2a2d38; border: 3px solid #0e1a10;
+  border-bottom: none; text-shadow: 2px 2px 0 #000; cursor: pointer; }
+.stab:hover { background: #343846; color: #fff; }
+.stab.on { background: #3b5a3e; color: #fff; box-shadow: inset 0 3px 0 #557d59; }
 #shopList { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin: 12px 0 10px; }
 .tile { position: relative; display: flex; flex-direction: column; align-items: center; padding: 8px 6px 0; height: 168px;
   background: #3b5a3e; border: 3px solid #0e1a10; box-shadow: inset 0 -3px 0 #2a432d, inset 0 3px 0 #557d59;
