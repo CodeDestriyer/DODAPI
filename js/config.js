@@ -3,7 +3,7 @@
 // Баланс меняем здесь, логику — в других файлах.
 // ============================================================
 
-const VERSION = 'v0.82';
+const VERSION = 'v0.83';
 const GAME_TITLE = 'DODAPI';
 
 // Размер мира в блоках (x — ширина, y — высота, z — длина)
@@ -160,18 +160,6 @@ const PLAYER = {
 const SWORDS = [
   { name: 'Нож', dmg: 7, color: 0xd4d8dc, handle: 0x2f3328 },
 ];
-
-// ---------- Кувалда (v0.55, выбор владельца: на плече + тяжёлый удар) ----------
-// Лежит на плече. ЛКМ — замах и удар (зажатая ЛКМ — бьёт раз за разом). Ломать блоки, держа ЛКМ, кувалдой нельзя.
-// Один удар = power секунд ломания рукой: дерево (0.6 с) — с одного удара, крепкий камень/бетон (5 с) — с трёх.
-const SLEDGE = {
-  name: 'Кувалда',
-  windup: 0.55,   // секунд от клика до удара (замах)
-  recover: 0.35,  // секунд после удара, прежде чем можно замахнуться снова
-  power: 2.0,     // сколько «секунд ломания рукой» даёт один удар
-  dmg: 6,         // удар по сопернику — 3 ❤ (медленно, но больно; нож — 3.5 ❤ без замаха)
-  price: 25,
-};
 
 // ---------- Пистолет ----------
 // ЛКМ — выстрел (один клик — одна пуля), ПКМ — прицелиться, R — перезарядка.
@@ -400,7 +388,6 @@ const ITEMS = {
   ammo:   { name: 'Патроны',        stack: AMMO.stack },
   rpg:    { name: RPG.name,         stack: 1, gun: 'rpg' },
   chest:  { name: 'Сундук',         stack: 1, block: true }, // v0.33: покупается в лавке, ставится куда хочешь (один на игрока)
-  sledge: { name: SLEDGE.name,      stack: 1, tool: 'sledge' }, // v0.52: кувалда — ломает быстрее, двумя руками
   fpv:    { name: FPV.name,         stack: 1, tool: 'fpv' },    // v0.59: дрон-камикадзе, одноразовый
   medkit: { name: MEDKIT.name,      stack: MEDKIT.stack, tool: 'medkit' }, // v0.75: единственный способ вылечиться
   bed:    { name: 'Кровать',        stack: 1, block: true }, // v0.42: свою кровать можно сломать и унести; умер с ней (не поставленной) — выбыл
@@ -447,7 +434,7 @@ const SQUAD = {
 };
 
 // Разделы лавки (v0.80) — вкладки сверху окна. tab у товара — в какой он вкладке.
-// Клавиши товаров (SHOP_KEYS) общие на всю лавку: «0» — всегда рядовой, из какой вкладки ни жми.
+// key у товара — его клавиша (v0.83: своя у каждого товара, а не по порядку — убрали кувалду, остальные не сдвинулись), общая на всю лавку: «0» — всегда рядовой, из какой вкладки ни жми.
 const SHOP_TABS = [
   { id: 'weapon', name: 'Оружие' },
   { id: 'build',  name: 'Строительство' },
@@ -455,34 +442,31 @@ const SHOP_TABS = [
   { id: 'troops', name: 'Бойцы' },
 ];
 const SHOP = [
-  { tab: 'build', name: 'Дерево',         icon: 'planks', count: 16, cost: { coin: 6 }, give: { wood: 16 }, desc: 'Дешёвый блок для мостов и укрытий.' },
-  { tab: 'build', name: 'Крепкий камень', icon: 'hard',  count: 12, cost: { coin: 24 }, give: { hard: 12 }, desc: 'Очень прочный — обложи им кровать.' },
-  { tab: 'weapon', name: 'Нож',            icon: 'sword', tier: 0,   cost: { coin: 20 }, sword: 0, desc: `Урон ${SWORDS[0].dmg / 2} ❤.` },
-  { tab: 'build', name: SLEDGE.name,      icon: 'sledge', cost: { coin: SLEDGE.price }, give: { sledge: 1 },
-    desc: `Тяжёлый удар с замахом (ЛКМ). Дерево — с одного удара, крепкий камень — с ${Math.ceil(5 / SLEDGE.power)}. По сопернику — ${SLEDGE.dmg / 2} ❤.` },
-  { tab: 'weapon', name: 'Пистолет',       icon: 'gun',   cost: { coin: 20 }, gun: 'gun',
+  { tab: 'build', key: '1', name: 'Дерево',         icon: 'planks', count: 16, cost: { coin: 6 }, give: { wood: 16 }, desc: 'Дешёвый блок для мостов и укрытий.' },
+  { tab: 'build', key: '2', name: 'Крепкий камень', icon: 'hard',  count: 12, cost: { coin: 24 }, give: { hard: 12 }, desc: 'Очень прочный — обложи им кровать.' },
+  { tab: 'weapon', key: '3', name: 'Нож',            icon: 'sword', tier: 0,   cost: { coin: 20 }, sword: 0, desc: `Урон ${SWORDS[0].dmg / 2} ❤.` },
+  { tab: 'weapon', key: '4', name: 'Пистолет',       icon: 'gun',   cost: { coin: 20 }, gun: 'gun',
     desc: `${GUN.dmg / 2} ❤ за попадание, в голову ×${GUN.headMul}. ${GUN.mag} патронов в магазине. Продаётся пустым — купи патроны и нажми R. ПКМ — прицел.` },
-  { tab: 'weapon', name: AK.name,          icon: 'ak',    cost: { coin: 55 }, gun: 'ak',
+  { tab: 'weapon', key: '5', name: AK.name,          icon: 'ak',    cost: { coin: 55 }, gun: 'ak',
     desc: `Очередь — зажми ЛКМ. ${AK.dmg / 2} ❤ за попадание, в голову ×${AK.headMul}. ${AK.mag} патронов в магазине. Продаётся пустым — купи патроны и нажми R. Сильная отдача — тяни мышь вниз.` },
-  { tab: 'weapon', name: 'Патроны',        icon: 'ammo',  count: AMMO.pack, cost: { coin: AMMO.price }, give: { ammo: AMMO.pack },
+  { tab: 'weapon', key: '6', name: 'Патроны',        icon: 'ammo',  count: AMMO.pack, cost: { coin: AMMO.price }, give: { ammo: AMMO.pack },
     desc: `Общие для пистолета и АК (РПГ они не нужны). ${AMMO.pack} шт. — ровно магазин АК или ${Math.floor(AMMO.pack / GUN.mag)} магазинов пистолета. R — перезарядить из запаса.` },
-  { tab: 'weapon', name: 'РПГ',            icon: 'rpg',   cost: { coin: 40 }, gun: 'rpg',
+  { tab: 'weapon', key: '7', name: 'РПГ',            icon: 'rpg',   cost: { coin: 40 }, gun: 'rpg',
     desc: `Одноразовая ракетница: один выстрел. Пробивает дыру ${RPG.hole}×${RPG.hole} на ${RPG.depth} слоя (даже крепкий камень). ` +
           `Прямое попадание — ${PLAYER.maxHp * RPG.direct / 2} ❤, взрыв рядом — от ${PLAYER.maxHp * RPG.splashMax / 2} до ${PLAYER.maxHp * RPG.splashMin / 2} ❤. Тебя тоже заденет — не стреляй в упор.` },
-  { tab: 'logi', name: 'Сундук',         icon: 'chest', cost: { coin: CHEST_PRICE }, give: { chest: 1 },
+  { tab: 'logi', key: '8', name: 'Сундук',         icon: 'chest', cost: { coin: CHEST_PRICE }, give: { chest: 1 },
     desc: `Поставь ПКМ где хочешь — твоё хранилище на ${CHEST_SIZE} ячеек, смерть его не трогает. Один на игрока. Сломают — вещи заберёт тот, кто сломал.` },
-  { tab: 'troops', name: 'Рядовой',        icon: 'soldier', cost: { coin: SOLDIER.price }, soldier: true,
+  { tab: 'troops', key: '0', name: 'Рядовой',        icon: 'soldier', cost: { coin: SOLDIER.price }, soldier: true,
     desc: `Боец с автоматом: ходит за тобой и стреляет по сопернику, его рядовым и боевикам. ${SOLDIER.hp / 2} ❤, погиб — насовсем. ` +
           `ПКМ по нему — приказы (за мной / стоять / в атаку на кровать). Осторожно: может попасть и в тебя.` },
-  { tab: 'weapon', name: FPV.name,         icon: 'fpv',   cost: { coin: FPV.price }, give: { fpv: 1 },
+  { tab: 'weapon', key: '-', name: FPV.name,         icon: 'fpv',   cost: { coin: FPV.price }, give: { fpv: 1 },
     desc: `Дрон-камикадзе. ЛКМ — запуск, ты смотришь его камерой. Сложно управлять: мышь — нос и поворот, A/D — крен, W/S — газ, Пробел — полный газ. ` +
           `Картинка плохая, далеко и за стенами — помехи. Батарея ${FPV.battery} с. Врезался или ЛКМ — взрыв как у РПГ. Соперник может сбить его пулей.` },
-  { tab: 'logi', name: MEDKIT.name,      icon: 'medkit', cost: { coin: MEDKIT.price }, give: { medkit: 1 },
+  { tab: 'logi', key: '=', name: MEDKIT.name,      icon: 'medkit', cost: { coin: MEDKIT.price }, give: { medkit: 1 },
     desc: `Здоровье само не восстанавливается — только так. Держи ЛКМ ${MEDKIT.useTime} с — +${MEDKIT.heal / 2} ❤. До ${MEDKIT.stack} в одной ячейке.` },
-  { tab: 'logi', name: CAR.name,        icon: 'car',   cost: { coin: CAR.price }, car: true,
+  { tab: 'logi', key: '9', name: CAR.name,        icon: 'car',   cost: { coin: CAR.price }, car: true,
     desc: `Открытый внедорожник — приедет к тебе на базу. ПКМ по нему или E рядом — сесть/выйти. W/S — газ и тормоз, A/D — руль, Пробел — ручник. Из машины не стреляешь. Один на игрока.` },
 ];
-const SHOP_KEYS = '1234567890-='; // клавиши товаров лавки по порядку (11-й — минус, 12-й — «=», 13-й — вездеход — только мышкой)
 const PLACE_REPEAT = 0.2;    // зажатая ПКМ ставит блоки раз в столько секунд (как в Майнкрафте — 4 такта)
 const SHOP_RADIUS = 4;  // как близко подойти к торговцу (для клавиши B)
 
