@@ -228,7 +228,7 @@ const Game = {
     if (this.sendT <= 0 && Net.peers.size) {
       this.sendT = 1 / NET_SEND_RATE;
       const r = (v) => Math.round(v * 100) / 100;
-      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, held: Car.driving ? '' : itemCode(this.heldItem()), car: Car.driving ? 1 : 0 });
+      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, held: Car.driving ? '' : itemCode(this.heldItem()), car: Car.driving ? 1 : Car.passenger ? 2 : 0 }); // 1 — за рулём, 2 — пассажир
     }
     if (Net.isHost && this.gensChanged && (this.gensSendT -= dt) <= 0) {
       this.gensSendT = 0.25; this.gensChanged = false;
@@ -297,7 +297,7 @@ const Game = {
       if (d !== null && (!hit || d < hit.dist)) trader = i;
     });
     // ПКМ по своему вездеходу (v0.81) — сесть за руль; по чужому — нельзя
-    if (Input.mouseRightPressed && !fight && trader < 0) {
+    if (Input.mouseRightPressed && !fight && trader < 0 && !Car.inCar()) {
       const cd = Car.rayHit(eye, dir, PLAYER.reach);
       if (cd !== null && (!hit || cd < hit.dist)) { Car.enter(); return; }
       for (const o of Car.others.values()) {
@@ -629,10 +629,17 @@ const Game = {
         if (mob && mob.dist < dist) { dist = mob.dist; hitWall = null; direct = mob.i; }
         const sol = Soldiers.rayHit(r.pos, r.dir, Math.min(dist, step));
         if (sol && sol.dist < dist) { dist = sol.dist; hitWall = null; direct = 'S' + sol.s.id; }
+        // вездеход (v0.82): прямое попадание — экипаж погибает, машина горит. Водитель торчит из машины —
+        // попали в него, а не в кузов, — тоже считается попаданием в машину
+        let carHit = null;
+        const car = Car.rayHitAny(r.pos, r.dir, Math.min(dist + 0.3, step));
+        if (car && car.dist <= dist + 0.3) { carHit = car; if (car.dist < dist) { dist = car.dist; hitWall = null; direct = null; } }
+        if (direct === 'remote' && this.remote.sit && Car.others.has(this.enemyTeam())) carHit = { team: this.enemyTeam() };
         if (dist <= step || (r.life -= dt) <= 0) {
           const at = r.pos.clone().addScaledVector(r.dir, Math.min(dist, step));
           App.scene.remove(r.m);
           this.rocketBoom(r.id, at, hitWall, r.dir, dist <= step ? direct : null);
+          if (carHit && dist <= step) Car.directHit(carHit.team);
           return false;
         }
       } else if ((r.life -= dt) <= 0) { App.scene.remove(r.m); return false; } // чужая — ждём 'boom', но не вечно
@@ -1432,6 +1439,12 @@ const Game = {
         break;
       case 'car': // где вездеход соперника (v0.81)
         Car.onNet(m, this.enemyTeam());
+        break;
+      case 'carHit': // соперник попал ракетой/дроном прямо в мою машину (v0.82) — сгорает, я в ней — тоже
+        if (m.team === this.myTeam) Car.destroyMine(true);
+        break;
+      case 'carWreck': // машина соперника сгорела — остов вот здесь (v0.82)
+        Car.onWreck(m, this.enemyTeam());
         break;
       case 'gun': // соперник выстрелил: трассер из его ствола и звук (w — какой ствол, у старых версий нет — пистолет)
         if (this.remote) {
