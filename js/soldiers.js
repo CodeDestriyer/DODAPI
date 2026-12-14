@@ -18,10 +18,10 @@
 //
 // МЕДИК (v0.80) — тот же рядовой (s.medic = true): стреляет, слушает приказы, но ещё и лечит.
 // Кого — pickPatient: ПЕРВЫМ командира (тебя), потом самого тяжёлого своего рядового/медика поблизости, потом себя.
-// Идёт к раненому (бегом), встаёт рядом и перевязывает (treat): +MEDIC.heal раз в MEDIC.every с. Пока перевязывает
-// другого — не стреляет; себя лечит, только когда тихо. Числа — MEDIC в config.js.
+// Идёт к раненому (бегом), встаёт рядом и перевязывает (treat): +MEDIC.heal раз в MEDIC.every с. Перевязывает с бинтом в руках —
+// АК убран за спину (v0.89): MEDIC.swap с убрать/достать, всё это время не стреляет. Себя лечит, только когда тихо. Числа — MEDIC в config.js.
 //
-// ВЕЗДЕХОД (v0.90, просьба владельца): ты сел в свою машину — рядовые с приказом «за мной» занимают свободные задние
+// ВЕЗДЕХОД (v0.93, просьба владельца): ты сел в свою машину — рядовые с приказом «за мной» занимают свободные задние
 // места (за руль и на сундук не садятся). Кому места не хватило — идут пешком, как раньше. Ты вышел, приказ сменился
 // или машина пропала — высаживаются. Машину подбили (прямое попадание РПГ/дрона) — сидевшие сгорают вместе с ней.
 // s.seat — какое место за ним (идёт к двери), s.ride — на каком сидит. Сидя стреляет и лечит (медик — только тех, кто рядом).
@@ -63,9 +63,9 @@ const Soldiers = {
     view.setHp(SOLDIER.hp);
     const s = {
       id, team, mine, medic, view, alive: true, hp: SOLDIER.hp, removeT: 0,
-      patient: null, patientKey: null, healT: 0, healing: false, // медик: кого лечит
+      patient: null, patientKey: null, healT: 0, healing: false, drawT: 0, // медик: кого лечит, сколько ещё брать АК
       mode: 'follow', stay: null, hunt: -1, huntT: 0, digPath: false, skip: new Map(),
-      seat: null, ride: null, // вездеход (v0.90): какое место за ним / на каком сидит
+      seat: null, ride: null, // вездеход (v0.93): какое место за ним / на каком сидит
       body: {
         world: App.world, pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), onGround: false, sneaking: false,
         collides: LocalPlayer.prototype.collides, groundBelow: LocalPlayer.prototype.groundBelow, moveAxis: LocalPlayer.prototype.moveAxis,
@@ -280,7 +280,7 @@ const Soldiers = {
     return cells ? Math.hypot(cells[0][0] + 0.5 - pos.x, cells[0][2] + 0.5 - pos.z) : 0;
   },
 
-  // Клетки, где стоят вездеходы (v0.90): машина твёрдая, а поиск пути о ней не знает — без этого боец
+  // Клетки, где стоят вездеходы (v0.93): машина твёрдая, а поиск пути о ней не знает — без этого боец
   // упирался в борт, вместо того чтобы обойти к нужной двери. Свои «тут не пройти» добавит plan
   carBan(s) {
     const ban = new Map(), p = s.body.pos, m = 0.25; // m — запас: полтела бойца
@@ -588,7 +588,13 @@ const Soldiers = {
   treat(s, dt) {
     const p = s.patient, was = s.healing;
     s.healing = !!p && p.near && (p.kind !== 'self' || (!s.cur && !s.droneAt && s.hitT <= 0 && !s.moving));
-    if (!s.healing) { s.healT = 0; return; }
+    if (s.healing !== was) { // убрал АК и достал бинт / убрал бинт и берёт АК
+      s.view.setBandage(s.healing);
+      this.sendT = 0;
+      if (s.healing) s.healT = -MEDIC.swap; // первая перевязка — после того, как достал бинт
+      else s.drawT = MEDIC.swap;
+    }
+    if (!s.healing) return;
     const pos = s.body.pos;
     if (!was && p.kind === 'me') Sound.play('medkit');
     if ((s.healT += dt) < MEDIC.every) return;
@@ -772,6 +778,7 @@ const Soldiers = {
 
   fight(s, dt, targets) {
     s.hitT -= dt;
+    if (s.medic && (s.healing || (s.drawT -= dt) > 0)) { s.burstLeft = 0; s.droneAt = null; return; } // медик: в руках бинт / ещё берёт АК
     if (this.antiDrone(s, dt)) return; // чужой дрон в воздухе — сначала его
     if ((s.scanT -= dt) <= 0) { s.scanT = 0.15; s.cur = this.pickTarget(s, targets); }
     else if (s.cur) s.cur = targets.find((t) => t.key === s.cur.key) || null; // свежая позиция той же цели
@@ -956,7 +963,8 @@ const Soldiers = {
   // ============================================================
   // СЕТЬ
   // ============================================================
-  // Хозяин рассылает своих: [id, x, y, z, yaw, наклон, здоровье, медик ли (1/0), место в вездеходе (0 — идёт пешком, v0.90)]
+  // Хозяин рассылает своих: [id, x, y, z, yaw, наклон, здоровье, медик: 0 — нет, 1 — с АК, 2 — бинтует,
+  //   место в вездеходе: 0 — идёт пешком, иначе номер в Car.SEATS + 1 (v0.93)]
   broadcast(dt) {
     if (!Net.peers.size || (this.sendT -= dt) > 0) return;
     this.sendT = 1 / MOB_SEND_RATE;
@@ -964,7 +972,7 @@ const Soldiers = {
     if (!mine.length && !this.sentAny) return;
     this.sentAny = mine.length > 0;
     const r = (v) => Math.round(v * 100) / 100;
-    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp, s.medic ? 1 : 0, s.ride ? Object.keys(Car.SEATS).indexOf(s.ride) + 1 : 0]) });
+    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp, s.medic ? (s.healing ? 2 : 1) : 0, s.ride ? Object.keys(Car.SEATS).indexOf(s.ride) + 1 : 0]) });
   },
 
   // Пришёл список рядовых соперника
@@ -978,6 +986,7 @@ const Soldiers = {
       s.view.setTarget(x, y, z, yaw);
       s.view.aimPitch = pitch;
       s.hp = hp; s.view.setHp(hp);
+      if (s.medic) s.view.setBandage(medic === 2);
       // сидит в машине соперника: место ставит Car.updateOthers → seatIn (без отставания от машины)
       s.ride = seat ? Object.keys(Car.SEATS)[seat - 1] || null : null;
       s.view.sit = !!s.ride;
@@ -1032,7 +1041,7 @@ const Soldiers = {
   occupies(x, y, z) { return this.list.some((s) => s.view.occupies(x, y, z)); },
 
   // ============================================================
-  // ВЕЗДЕХОД (v0.90): рядовые «за мной» садятся к тебе на свободные места
+  // ВЕЗДЕХОД (v0.93): рядовые «за мной» садятся к тебе на свободные места
   // ============================================================
   // Раздать места: ты сидишь в своей машине — свободные задние места (не твоё) получают ближайшие рядовые «за мной».
   // За руль и на сундук не садятся. Ты вышел / умер / машины нет / приказ другой — высаживаются.
@@ -1110,6 +1119,18 @@ const Soldiers = {
       const v = s.view;
       v.target.set(w.x, y, w.z); v.root.position.copy(v.target); v.lastPos.copy(v.target);
       v.sit = true; v.seatYaw = c.yaw;
+    }
+  },
+
+  // Ты пересел по ПКМ (Car.switchSeat) с места from на место to, а там сидит (или идёт туда) рядовой — меняетесь:
+  // ему твоё прежнее место, если оно заднее; с руля — вылезает (за руль бойцы не садятся), seats() найдёт ему другое
+  swapSeat(to, from) {
+    for (const s of this.mine()) {
+      if (s.seat !== to) continue;
+      if (from === 'rearL' || from === 'rearR') {
+        s.seat = from;
+        if (s.ride) { s.ride = from; this.seatIn(s.team, Car.mine); this.sendT = 0; }
+      } else { if (s.ride) this.unboard(s); s.seat = null; }
     }
   },
 

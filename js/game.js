@@ -275,6 +275,8 @@ const Game = {
     // С ножом, блоком и пустой рукой — есть (ставить/ломать/бить без него неудобно).
     UI.crosshair(!isGun);
     if (!held || held.kind !== 'medkit' || !this.alive || !this.canAct()) this.stopHeal();       // аптечку убрали — лечение сорвалось
+    // за рулём действовать нельзя, но ПКМ по другому месту в машине — пересесть (v0.91)
+    if (Car.driving && Input.mouseRightPressed && Input.locked && this.alive && !this.panelOpen()) Car.click(P.eyePos(), P.lookDir(), Infinity);
     if (!this.canAct()) { this.breaking = null; P.aiming = false; return; }
 
     const eye = P.eyePos(), dir = P.lookDir();
@@ -299,7 +301,7 @@ const Game = {
       const d = tr.rayHit(eye, dir, PLAYER.reach);
       if (d !== null && (!hit || d < hit.dist)) trader = i;
     });
-    // ПКМ по своему вездеходу (v0.81) — сесть; по сундуку в нём (v0.89) — открыть (и с заднего сиденья); по чужому — нельзя
+    // ПКМ по своему вездеходу (v0.81) — сесть; по сундуку в нём (v0.89) — открыть (и с заднего сиденья); сидя — по другому месту пересесть (v0.91); по чужому — нельзя
     if (Input.mouseRightPressed && !fight && trader < 0 && !Car.driving && Car.click(eye, dir, hit ? hit.dist : Infinity)) return;
     const block = hit && !fight && trader < 0 ? hit : null; // блок под прицелом (ничто его не загораживает)
     if (block) { this.highlight.visible = true; this.highlight.position.set(block.x + 0.5, block.y + 0.5, block.z + 0.5); }

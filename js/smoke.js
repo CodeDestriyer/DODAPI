@@ -96,29 +96,63 @@ const Smoke = {
   },
 
   // ---------- облако ----------
+  // Мягкая «клякса» дыма для клубов: несколько размытых пятен с неровными краями, рисуется один раз.
+  // Клубы — спрайты (плоские картинки, всегда лицом к камере): дёшево и похоже на дым, в отличие от кубов (v0.89).
+  puffTexture() {
+    if (this.tex) return this.tex;
+    const N = 128, cv = document.createElement('canvas');
+    cv.width = cv.height = N;
+    const ctx = cv.getContext('2d');
+    for (let i = 0; i < 14; i++) {
+      const ang = Math.random() * Math.PI * 2, r = Math.random() * N * 0.18;
+      const x = N / 2 + Math.cos(ang) * r, y = N / 2 + Math.sin(ang) * r, R = N * (0.16 + Math.random() * 0.18);
+      const gr = ctx.createRadialGradient(x, y, 0, x, y, R);
+      gr.addColorStop(0, 'rgba(255,255,255,0.5)');
+      gr.addColorStop(0.5, 'rgba(255,255,255,0.22)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gr;
+      ctx.fillRect(0, 0, N, N);
+    }
+    // по краю всё гасим — чтобы у квадрата картинки не было видно границ
+    ctx.globalCompositeOperation = 'destination-in';
+    const edge = ctx.createRadialGradient(N / 2, N / 2, N * 0.2, N / 2, N / 2, N / 2);
+    edge.addColorStop(0, 'rgba(0,0,0,1)'); edge.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = edge; ctx.fillRect(0, 0, N, N);
+    this.tex = new THREE.CanvasTexture(cv);
+    return this.tex;
+  },
+
   makeCloud(at) {
     const c = { c: at.clone().add(new THREE.Vector3(0, 1.2, 0)), t: 0, puffs: [], hissT: 0 };
-    if (!this.geo) this.geo = new THREE.BoxGeometry(1, 1, 1);
+    const tex = this.puffTexture();
+    // мир темнее (свинцовое небо «Окопов») — и дым темнее, иначе он светится
+    const wc = App.world.material && App.world.material.color ? App.world.material.color : new THREE.Color(1, 1, 1);
+    const lum = Math.max(0.2, Math.min(1, (wc.r + wc.g + wc.b) / 3));
     for (let i = 0; i < SMOKE.puffs; i++) {
       // случайная точка в чуть сплюснутом шаре; внутри блоков клубы не ставим (дым в стене выглядит странно)
       let off = null;
       for (let k = 0; k < 6 && !off; k++) {
         const v = new THREE.Vector3(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1);
         if (v.lengthSq() > 1) continue;
-        v.y *= 0.75;
-        const p = c.c.clone().addScaledVector(v, SMOKE.radius * 0.9);
+        v.y *= 0.7;
+        const p = c.c.clone().addScaledVector(v, SMOKE.radius * 0.85);
         if (!App.world.block(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))) off = v;
       }
       if (!off) continue;
-      const g = 0.5 + Math.random() * 0.14; // оттенок серого — чуть разный у клубов
-      // Lambert — грани освещены по-разному, клуб выглядит объёмным; DoubleSide — изнутри облака тоже видно
-      const m = new THREE.MeshLambertMaterial({ color: new THREE.Color(g, g, g * 0.96), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
-      m.emissive = new THREE.Color(g * 0.3, g * 0.3, g * 0.29); // чтобы в тени не чернел
-      const mesh = new THREE.Mesh(this.geo, m);
-      mesh.rotation.y = Math.random() * 0.6 - 0.3; // стоят почти ровно — дым «из кубиков», как всё в этом мире
-      App.scene.add(mesh);
-      c.puffs.push({ m: mesh, off, size: 1.3 + Math.random() * 1.4, spin: (Math.random() - 0.5) * 0.3, ph: Math.random() * 6 });
+      // сверху клубы светлее (на них падает свет), снизу темнее — так облако выглядит объёмным
+      // цвет мира (в «Окопах» — блёклый и тёмный) красит и дым, ещё чуть сильнее: клубы не освещаются и иначе «светятся»
+      const g = (0.62 + off.y * 0.16 + Math.random() * 0.08) * Math.pow(lum, 0.5);
+      const col = new THREE.Color(g, g, g * 0.97).multiply(wc);
+      const m = new THREE.SpriteMaterial({ map: tex, color: col, transparent: true, opacity: 0, depthWrite: false });
+      m.rotation = Math.random() * Math.PI * 2;
+      const sp = new THREE.Sprite(m);
+      App.scene.add(sp);
+      c.puffs.push({ m: sp, off, size: 3.4 + Math.random() * 2.2, spin: (Math.random() - 0.5) * 0.25, ph: Math.random() * 6 });
     }
+    // пелена внутри облака — того же оттенка, что клубы
+    const fogCol = new THREE.Color(0.7, 0.7, 0.68).multiplyScalar(Math.pow(lum, 0.5)).multiply(wc);
+    const el = document.getElementById('smokeFog');
+    if (el) el.style.background = '#' + fogCol.getHexString();
     Sound.play('smoke', { x: at.x - 0.5, y: at.y - 0.5, z: at.z - 0.5 });
     this.clouds.push(c);
   },
@@ -134,13 +168,22 @@ const Smoke = {
     if (dens <= 0) { for (const p of c.puffs) { App.scene.remove(p.m); p.m.material.dispose(); } return false; }
     // пока граната шипит — ещё звук раз в 3 с
     if (c.t < SMOKE.last - 2 && (c.hissT -= dt) <= 0) { c.hissT = 3; if (c.t > 0.5) Sound.play('smoke', { x: c.c.x - 0.5, y: c.c.y - 1.7, z: c.c.z - 0.5 }); }
-    const R = SMOKE.radius * 0.9 * (0.25 + 0.75 * gk);
+    const R = SMOKE.radius * 0.85 * (0.25 + 0.75 * gk);
+    const cam = App.player.camera.position;
     for (const p of c.puffs) {
-      p.m.position.copy(c.c).addScaledVector(p.off, R);
-      p.m.position.y += c.t * 0.04 + Math.sin(c.t * 0.7 + p.ph) * 0.15; // чуть поднимается и «дышит»
-      p.m.scale.setScalar(p.size * (0.4 + 0.6 * gk) * (1 + 0.15 * (1 - dens)));
-      p.m.rotation.y += p.spin * dt * 0.3;
-      p.m.material.opacity = 0.55 * dens * Math.min(1, c.t * 2);
+      const o = p.m.position;
+      o.copy(c.c).addScaledVector(p.off, R);
+      o.y += c.t * 0.05 + Math.sin(c.t * 0.6 + p.ph) * 0.2;   // чуть поднимается и «дышит»
+      o.x += Math.sin(c.t * 0.35 + p.ph * 2) * 0.25;          // и плывёт туда-сюда
+      const size = p.size * (0.35 + 0.65 * gk) * (1 + 0.25 * (1 - dens)); // рассеиваясь — расползается
+      p.m.scale.set(size, size, 1);
+      p.m.material.rotation += p.spin * dt;
+      // Клуб, который заслонил бы почти весь экран, гаснет и не рисуется: вблизи облака экран и так серый (Smoke.fog),
+      // а огромные полупрозрачные картинки, наложенные слоями, — это и были лаги (v0.89)
+      const cover = size / Math.max(0.1, cam.distanceTo(o)); // ~ какую долю высоты экрана займёт
+      const near = Math.min(1, Math.max(0, (1.1 - cover) / 0.5));
+      p.m.visible = near > 0.02;
+      p.m.material.opacity = 0.85 * dens * Math.min(1, c.t * 2) * near;
     }
     return true;
   },
@@ -171,8 +214,9 @@ const Smoke = {
     const eye = App.player.camera.position;
     let k = 0;
     for (const c of this.clouds) {
-      const r = this.radius(c), d = eye.distanceTo(c.c);
-      if (d < r) k = Math.max(k, Math.min(0.93, (1 - d / r) * 2.2 * this.density(c)));
+      // пелена начинается чуть раньше края облака (там уже гаснут ближние клубы) и густеет к середине
+      const r = this.radius(c) * 1.25, d = eye.distanceTo(c.c);
+      if (d < r) k = Math.max(k, Math.min(0.97, (1 - d / r) * 3 * this.density(c)));
     }
     el.style.opacity = k.toFixed(3);
   },

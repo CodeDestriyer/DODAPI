@@ -17,7 +17,8 @@
 //  • v0.86: твёрдая (сквозь не пройти, можно залезть), прямое попадание РПГ/дрона — горит.
 //  • v0.89: места — водитель и два задних (Car.SEATS); на переднем пассажирском стоит сундук (CHEST_SIZE ячеек,
 //    Car.mine.cells): ПКМ по нему — окно сундука (снаружи или с заднего сиденья). Машина сгорела — вещи пропали.
-//  • v0.90: рядовые «за мной» садятся на свободные задние места (soldiers.js: seats/board/seatIn), не хватило — пешком.
+//  • v0.91: сидя, ПКМ по другому месту — пересесть (Car.switchSeat), и за рулём тоже.
+//  • v0.93: рядовые «за мной» садятся на свободные задние места (soldiers.js: seats/board/seatIn), не хватило — пешком.
 //  • Пока НЕ умеет (следующие шаги): давить, возить другого игрока,
 //    ловить пули (пули пролетают). Все числа — CAR в config.js.
 // ============================================================
@@ -30,6 +31,8 @@ const Car = {
   // Места (v0.89): [x, z в осях машины, на сколько выше земли ноги]. Водитель слева, сзади — лавка (она выше подушек на 0.13).
   // Переднее правое занято сундуком.
   SEATS: { drive: [-0.45, 0.35, 0], rearL: [-0.45, 1.4, 0.13], rearR: [0.45, 1.4, 0.13] },
+  // Места как коробки для луча «ПКМ по месту — пересесть» (v0.91): подушка + спинка, в осях машины [x0, y0, z0, x1, y1, z1]
+  SEAT_BOX: { drive: [-0.78, 0.55, 0.0, -0.12, 1.38, 0.7], rearL: [-0.85, 0.55, 1.15, -0.02, 1.32, 1.74], rearR: [0.02, 0.55, 1.15, 0.85, 1.32, 1.74] },
   // Сундук на переднем пассажирском сиденье (в осях машины) — для луча «ПКМ по сундуку»
   CHEST_BOX: [0.15, 0.74, 0.04, 0.75, 1.22, 0.56],
   others: new Map(),   // машины соперника: команда → { m, pos, yaw, tp, tyaw, steer, speed, drv, seen, engine }
@@ -280,7 +283,23 @@ const Car = {
     if (!c.engine) c.engine = Sound.engine();
     Sound.play('door');
     if (this.driving && !this.told) { this.told = true; UI.feed('W/S — газ и тормоз, A/D — руль, Пробел — ручник, E — выйти'); }
-    if (this.passenger && !this.toldPass) { this.toldPass = true; UI.feed('Ты на заднем сиденье — отсюда можно стрелять, ПКМ по сундуку — открыть. За руль — выйди и подойди слева спереди. E — выйти'); }
+    if (this.passenger && !this.toldPass) { this.toldPass = true; UI.feed('Ты на заднем сиденье — отсюда можно стрелять. ПКМ по сундуку — открыть, по другому месту — пересесть. E — выйти'); }
+    this.seat(true);
+  },
+
+  // Пересесть на другое место, не выходя (v0.91): ПКМ по нему изнутри
+  switchSeat(which) {
+    if (!this.inCar() || which === this.seatId || !this.SEATS[which]) return;
+    const P = App.player;
+    Soldiers.swapSeat(which, this.seatId); // там сидит рядовой — меняемся местами (v0.93)
+    this.seatId = which;
+    this.driving = which === 'drive';
+    this.passenger = !this.driving;
+    P.aiming = false;
+    Game.breaking = null;
+    Game.stopHeal();
+    Sound.play('click');
+    if (this.driving && !this.told) { this.told = true; UI.feed('W/S — газ и тормоз, A/D — руль, Пробел — ручник, E — выйти'); }
     this.seat(true);
   },
 
@@ -402,7 +421,7 @@ const Car = {
     // ----- вид, звук, сеть -----
     c.spin -= c.speed * dt / 0.42;
     this.place(c);
-    Soldiers.seatIn(Game.myTeam, c); // рядовые в машине — на свои места (v0.90)
+    Soldiers.seatIn(Game.myTeam, c); // рядовые в машине — на свои места (v0.93)
     if (c.engine) c.engine.set(32 + 7 * Math.abs(c.speed) + (gas ? 6 : 0), this.driving ? 0.09 + 0.05 * Math.abs(gas) : 0);
     if (this.inCar()) {
       P.yaw += c.yaw - yaw0; // взгляд поворачивается вместе с машиной
@@ -451,6 +470,20 @@ const Car = {
   // blockDist — до какого блока смотрим (машина за стеной не считается)
   click(eye, dir, blockDist) {
     const reach = PLAYER.reach, c = this.mine;
+    if (c && this.inCar()) {
+      // сидим: что ближе по лучу — сундук или другое место (на нём ПКМ — пересесть, v0.91)
+      let best = null, bd = Math.min(blockDist, reach);
+      const cd = this.rayHit(eye, dir, reach, c, this.CHEST_BOX);
+      if (cd !== null && cd < bd) { best = 'chest'; bd = cd; }
+      for (const [k, b] of Object.entries(this.SEAT_BOX)) {
+        if (k === this.seatId) continue;
+        const d = this.rayHit(eye, dir, reach, c, b);
+        if (d !== null && d < bd) { best = k; bd = d; }
+      }
+      if (best === 'chest') { if (!this.driving) this.openChest(); return true; } // за рулём сундук не открыть
+      if (best) { this.switchSeat(best); return true; }
+      return false;
+    }
     if (c) {
       const cd = this.rayHit(eye, dir, reach, c, this.CHEST_BOX);
       if (cd !== null && cd < blockDist) { this.openChest(); return true; }
@@ -510,7 +543,7 @@ const Car = {
       o.yaw += dy * k;
       o.spin -= o.speed * dt / 0.42;
       this.place(o);
-      Soldiers.seatIn(team, o); // его рядовые в машине (v0.90)
+      Soldiers.seatIn(team, o); // его рядовые в машине (v0.93)
       if (o.engine) o.engine.set(32 + 7 * Math.abs(o.speed), o.drv ? 0.4 * Sound.far({ x: o.pos.x - 0.5, y: o.pos.y - 0.5, z: o.pos.z - 0.5 }, 40) : 0);
     }
   },
@@ -593,7 +626,7 @@ const Car = {
     this.exit(true);
     this.closeChestOf(c);
     const lost = Inv.list(c.cells).length; // вещи в сундуке сгорают вместе с машиной (решение владельца)
-    Soldiers.carBurned(byEnemy ? Game.enemyTeam() : -1); // рядовые в машине сгорают тоже (v0.90)
+    Soldiers.carBurned(byEnemy ? Game.enemyTeam() : -1); // рядовые в машине сгорают тоже (v0.93)
     this.mine = null;
     if (c.engine) c.engine.stop();
     this.makeWreck(c.m, c.pos, c.yaw);
