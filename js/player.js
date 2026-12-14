@@ -158,8 +158,8 @@ class LocalPlayer {
       const len = Math.hypot(fx, fz) || 1;
       fx /= len; fz /= len;
       const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
-      if (this.aiming) this.sprinting = false;
-      const speed = this.sneaking ? PLAYER.sneak : this.sprinting ? PLAYER.sprint : this.aiming ? PLAYER.walk * 0.6 : PLAYER.walk;
+      if (this.aiming || this.healing) this.sprinting = false;
+      const speed = this.sneaking ? PLAYER.sneak : this.sprinting ? PLAYER.sprint : this.healing ? PLAYER.walk * MEDKIT.slow : this.aiming ? PLAYER.walk * 0.6 : PLAYER.walk;
       const wx = (fx * cos + fz * sin) * speed;
       const wz = (-fx * sin + fz * cos) * speed;
       // на земле слушаемся сразу, в воздухе — слабо (поэтому отбрасывание после удара работает)
@@ -258,6 +258,18 @@ const ItemMeshes = {
       const m = Drone.buildModel(-1); // дрон в руке: держим снизу, пропеллеры стоят
       m.scale.setScalar(0.55); m.position.set(0, 0.06, -0.05);
       g.add(m);
+    } else if (what.kind === 'medkit') {
+      // аптечка: оливковая сумка-коробка, белый крест на боку, ручка сверху, застёжки
+      const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); g.add(m); return m; };
+      box(0.3, 0.2, 0.12, 0x4f5a2c, 0, 0.05, 0);            // корпус
+      box(0.31, 0.03, 0.125, 0x3c4522, 0, 0.13, 0);         // крышка (кант потемнее)
+      box(0.17, 0.05, 0.004, 0xf0f0ea, 0, 0.05, -0.062);    // крест на передней грани: перекладина
+      box(0.05, 0.15, 0.004, 0xf0f0ea, 0, 0.05, -0.062);    //   стойка
+      box(0.17, 0.05, 0.004, 0xf0f0ea, 0, 0.05, 0.062);     // и на задней
+      box(0.05, 0.15, 0.004, 0xf0f0ea, 0, 0.05, 0.062);
+      box(0.12, 0.03, 0.03, 0x22261a, 0, 0.17, 0);          // ручка
+      box(0.03, 0.05, 0.13, 0x8a8a80, -0.1, 0.11, 0);       // застёжки
+      box(0.03, 0.05, 0.13, 0x8a8a80, 0.1, 0.11, 0);
     } else if (what.kind === 'gun' && what.gun === 'rpg') {
       this.buildRPG(g, basic);
     } else if (what.kind === 'gun') {
@@ -428,11 +440,12 @@ const SLEDGE_HOLD = {
   hit:  { pos: [0.16, -0.3, -0.6], rot: [0.05, 0.15, -0.1], item: [-1.35, 0, 0.35] }, // удар: боёк внизу перед тобой
 };
 
-// Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, 'h' кувалда, 'f' FPV-дрон, '' пусто
+// Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, 'h' кувалда, 'f' FPV-дрон, 'm' аптечка, '' пусто
 function itemCode(what) {
   if (!what) return '';
   if (what.kind === 'sledge') return 'h';
   if (what.kind === 'fpv') return 'f';
+  if (what.kind === 'medkit') return 'm';
   return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : what.gun === 'ak' ? 'a' : what.gun === 'rpg' ? 'r' : 'g';
 }
 function itemFromCode(code) {
@@ -444,6 +457,7 @@ function itemFromCode(code) {
   if (code[0] === 'r') return { kind: 'gun', gun: 'rpg' };
   if (code[0] === 'h') return { kind: 'sledge' };
   if (code[0] === 'f') return { kind: 'fpv' };
+  if (code[0] === 'm') return { kind: 'medkit' };
   return null;
 }
 
@@ -517,6 +531,7 @@ class HeldItem {
     this.current = ItemMeshes.build(what);
     if (what && what.kind === 'sword') this.current.rotation.set(-0.6, 0, 0.15);
     if (what && what.kind === 'block') this.current.rotation.set(0, 0.6, 0);
+    if (what && what.kind === 'medkit') this.current.rotation.set(0, -1.1, 0); // крестом к тебе
     this.sledge = !!(what && what.kind === 'sledge');
     this.gun = what && what.kind === 'gun';
     this.hold = this.gun ? GUN_HOLD[what.gun] || GUN_HOLD.gun : null;
@@ -587,6 +602,15 @@ class HeldItem {
     this.fist.scale.set(1 - 0.45 * gk, 1, 1 - 0.3 * gk); // с пистолетом кулак уже — обхватывает рукоять
     this.root.rotation.x += ((this.hold && this.hold.tilt) || 0) * ak; // у пистолета в прицеле чуть видно затвор сверху
     if (this.sledge) this.poseSledge(bobX, bobY);
+    // аптечка: пока держишь ЛКМ — рука подносит её к центру экрана, к концу крышка «щёлкает» (дрожь)
+    const hk = this.heal || 0;
+    if (hk > 0) {
+      const e = Math.min(1, hk * 3);              // за первую треть — поднесли
+      const sh = hk > 0.35 ? Math.sin(hk * 60) * 0.012 : 0;
+      const p = this.root.position;
+      p.set(p.x + (0.12 - p.x) * e + sh, p.y + (HAND_Y + 0.12 - p.y) * e, p.z + (-0.6 - p.z) * e);
+      this.root.rotation.set(-0.25 * e, 0.3 * e, 0.15 * e);
+    }
     const fl = this.current && this.current.userData.flash;
     if (fl) { this.flashT = (this.flashT || 0) - dt; fl.visible = this.flashT > 0; fl.rotation.z = Math.random() * 3; }
   }
