@@ -110,6 +110,7 @@ const Game = {
     this.breaking = null;
     this.clearRockets();
     Drone.clear(); // FPV-дроны — тоже
+    Car.clear();   // вездеходы — тоже (v0.81)
     Mobs.reset();
     Soldiers.clear(); // рядовые — только на один матч
     App.player.spawnAt(MAP.spawns[this.myTeam]);
@@ -220,13 +221,14 @@ const Game = {
     this.updateParticles(dt);
     this.updateRockets(dt);
     Drone.update(dt); // FPV-дрон: полёт, камера, помехи; дроны соперника
+    Car.update(dt);   // вездеход (v0.81): езда, свой и соперника
 
     // сеть: шлём свою позицию
     this.sendT -= dt;
     if (this.sendT <= 0 && Net.peers.size) {
       this.sendT = 1 / NET_SEND_RATE;
       const r = (v) => Math.round(v * 100) / 100;
-      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, held: itemCode(this.heldItem()) });
+      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, held: Car.driving ? '' : itemCode(this.heldItem()), car: Car.driving ? 1 : 0 });
     }
     if (Net.isHost && this.gensChanged && (this.gensSendT -= dt) <= 0) {
       this.gensSendT = 0.25; this.gensChanged = false;
@@ -246,7 +248,7 @@ const Game = {
   },
 
   // ---------- Удары, стройка, поломка ----------
-  canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.panelOpen() && !Drone.piloting(); },
+  canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.panelOpen() && !Drone.piloting() && !Car.driving; }, // за рулём — не стреляем и не строим
   panelOpen() { return this.shopOpen || this.chestOpen || this.ordersOpen; },
 
   // Как в Майнкрафте:
@@ -261,7 +263,7 @@ const Game = {
     this.placeCd = Math.max(0, this.placeCd - dt);
     const held = this.heldItem();
     P.hand.show(held);
-    P.hand.setVisible(this.alive && !Drone.piloting()); // летим на дроне — руки не видно
+    P.hand.setVisible(this.alive && !Drone.piloting() && !Car.driving); // летим на дроне / за рулём — руки не видно
     const isGun = held && held.kind === 'gun';
     const G = isGun ? GUNS[held.gun] : null; // числа ствола в руке (пистолет / автомат)
     this.updateGun(dt, isGun ? held.gun : null);
@@ -294,6 +296,15 @@ const Game = {
       const d = tr.rayHit(eye, dir, PLAYER.reach);
       if (d !== null && (!hit || d < hit.dist)) trader = i;
     });
+    // ПКМ по своему вездеходу (v0.81) — сесть за руль; по чужому — нельзя
+    if (Input.mouseRightPressed && !fight && trader < 0) {
+      const cd = Car.rayHit(eye, dir, PLAYER.reach);
+      if (cd !== null && (!hit || cd < hit.dist)) { Car.enter(); return; }
+      for (const o of Car.others.values()) {
+        const od = Car.rayHit(eye, dir, PLAYER.reach, o);
+        if (od !== null && (!hit || od < hit.dist)) { UI.feed('Это чужая машина'); Sound.play('deny'); return; }
+      }
+    }
     const block = hit && !fight && trader < 0 ? hit : null; // блок под прицелом (ничто его не загораживает)
     if (block) { this.highlight.visible = true; this.highlight.position.set(block.x + 0.5, block.y + 0.5, block.z + 0.5); }
 
@@ -1187,6 +1198,7 @@ const Game = {
     if (!this.alive) return;
     this.alive = false;
     Drone.lostLink(); // летал на дроне — он остаётся без пилота и падает
+    Car.exit(true);   // сидел в машине — она остаётся стоять (катится, пока не встанет)
     if (this.single()) this.deaths++;
     UI.closeShop();
     UI.closeChest(); // то, что держали мышкой в окне, вернётся в инвентарь — и пропадёт вместе с ним
@@ -1304,6 +1316,11 @@ const Game = {
       const price = this.free ? 0 : item.cost.coin, coins = this.coins();
       return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { soldier: true };
     }
+    if (item.car) { // вездеход тоже не в инвентарь — приезжает на базу (v0.81). Один на игрока
+      if (Car.mine) return { why: 'owned', msg: CAR.name + ' у тебя уже есть', line: 'have' };
+      const price = this.free ? 0 : item.cost.coin, coins = this.coins();
+      return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { car: true };
+    }
     if (item.sword !== undefined && this.bestSword() >= item.sword) return { why: 'owned', msg: 'Нож у тебя уже есть', line: 'sword' };
     if (item.gun && Inv.count(this.inv, item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
     if (item.give && item.give.chest && (MAP.chests[this.myTeam] || Inv.count(this.inv, 'chest')))
@@ -1339,6 +1356,17 @@ const Game = {
       this.pay(item.cost.coin);
       Soldiers.buy();
       UI.shopMsg('Рядовой прибыл! ПКМ по нему — приказы');
+      tr.react('buy');
+      Sound.play('coin');
+      UI.hud();
+      UI.shopResult(i, true);
+      return;
+    }
+    if (plan.car) {
+      if (!Car.buy()) { UI.shopMsg('У базы нет места для машины — отойди, освободи площадку'); UI.shopResult(i, false); Sound.play('deny'); return; }
+      this.pay(item.cost.coin);
+      UI.shopMsg(CAR.name + ' ждёт у базы! Подойди — ПКМ по нему или E');
+      UI.feed(CAR.name + ' ждёт у базы: ПКМ по нему или E рядом — сесть');
       tr.react('buy');
       Sound.play('coin');
       UI.hud();
@@ -1401,6 +1429,9 @@ const Game = {
         break;
       case 'pos':
         if (this.remote) this.remote.setState(m);
+        break;
+      case 'car': // где вездеход соперника (v0.81)
+        Car.onNet(m, this.enemyTeam());
         break;
       case 'gun': // соперник выстрелил: трассер из его ствола и звук (w — какой ствол, у старых версий нет — пистолет)
         if (this.remote) {

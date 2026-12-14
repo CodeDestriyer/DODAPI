@@ -161,6 +161,7 @@ class Avatar {
     this.targetYaw = st.yaw;
     this.head.rotation.x = st.pitch * 0.8;
     this.sneak = st.sneak;
+    this.sit = !!st.car; // v0.81: за рулём вездехода — сидит
     this.setHeld(st.held || '');
     if (this.lastPos.lengthSq() === 0) { this.root.position.copy(this.target); this.lastPos.copy(this.target); }
   }
@@ -229,6 +230,12 @@ class Avatar {
     }
     this.body.position.y = this.sneak ? 1.02 : 1.1;
     this.body.rotation.x = this.sneak ? 0.35 : 0;
+    if (this.sit) { // сидит в машине: ноги вперёд, руки на руле
+      this.legL.rotation.x = this.legR.rotation.x = Math.PI / 2;
+      this.armL.rotation.x = this.armR.rotation.x = 1.1;
+      this.armL.rotation.y = this.armR.rotation.y = 0;
+      this.body.rotation.x = 0;
+    }
 
     // красная вспышка при ударе
     this.hurtT = Math.max(0, this.hurtT - dt);
