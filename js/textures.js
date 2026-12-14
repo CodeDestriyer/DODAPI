@@ -379,21 +379,6 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
-  } else if (kind === 'sledge') {
-    // кувалда: рукоять по диагонали снизу-слева вверх-вправо, стальной боёк поперёк сверху, тёмный контур
-    const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
-    for (let i = 0; i < 10; i++) { px(2 + i, 13 - i, i < 3 ? '#76502a' : '#a0703c'); px(3 + i, 13 - i, i < 3 ? '#5a3c1e' : '#7e5630'); }
-    // боёк — повёрнут на 45°: диагональная «плитка» поперёк рукояти
-    for (let i = 0; i < 7; i++) {
-      px(8 + i, 1 + i, '#7a8088'); px(7 + i, 2 + i, '#50555c'); px(8 + i, 2 + i, '#50555c'); px(7 + i, 3 + i, '#3c4046');
-    }
-    fill(8, 1, 8, 1, '#9aa0a8');
-    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
-    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
-    const outline = [];
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
-      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
-    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'fpv') {
     // FPV-дрон сверху: рама крестом, 4 круглых пропеллера по углам, в середине корпус, снизу торчит оливковая боеголовка
     const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
@@ -475,6 +460,26 @@ function itemIconURL(kind, tier) {
       fill(1, 10, 2, 12, '#f2f2ee'); fill(13, 10, 14, 12, '#f2f2ee'); // белые повязки
       px(1, 11, '#d02020'); px(14, 11, '#d02020');
     }
+    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
+    const outline = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
+      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
+  } else if (kind === 'car') {
+    // квадратный внедорожник без крыши (v0.81) сбоку: капот слева, рама стекла, запаска сзади, два колеса
+    const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
+    fill(1, 7, 14, 11, '#56602f');   // кузов
+    fill(1, 7, 5, 7, '#6a763a');     // капот светлее
+    fill(6, 3, 6, 6, '#2a2c26');     // рама лобового стекла
+    fill(7, 3, 7, 3, '#2a2c26');
+    fill(7, 4, 7, 6, '#9ab8c8');     // стекло
+    fill(9, 5, 10, 6, '#3a3024');    // спинка сиденья
+    fill(15, 7, 15, 10, '#1a1a1a');  // запаска на задней двери
+    fill(1, 9, 1, 9, '#f0e0a0');     // фара
+    fill(7, 8, 7, 10, '#3e4622');    // щель двери
+    fill(1, 11, 14, 11, '#3a4020');  // низ кузова темнее
+    for (const cx of [4, 12]) { fill(cx - 2, 11, cx + 1, 14, '#1a1a1a'); fill(cx - 1, 12, cx, 13, '#7a7a72'); } // колёса с дисками
     const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
     const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
     const outline = [];

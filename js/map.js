@@ -22,12 +22,21 @@ const MAP = {
 // 'trench' — одиночная «Окопы» (v0.64): мрачное поле в духе Первой мировой — твоя траншея перед базой,
 // две линии вражеских траншей у дальнего края, между ними воронки, колючая проволока и мёртвые деревья.
 function buildMap(world, mode = 'beds') {
+  const hunt = mode === 'hunt', trench = mode === 'trench';
+  // v0.80: у «Окопов» сзади тыл — карта длиннее на REAR. Всё, что было на карте «Окопов» (траншеи, полоса, враги),
+  // сдвинуто вперёд на REAR; на освободившемся месте у своего края — поле с ангаром (rear()), там возрождаешься.
+  const beds = !hunt && !trench;
+  // v0.85: у «Кроватей» с КАЖДОЙ стороны тыл BEDS_REAR с ангаром — карта вдвое длиннее (48×192). Базы — в ангарах у краёв,
+  // центр (многоэтажка, линия обороны, домики) строится как раньше, но сдвинут на BEDS_REAR — остаётся посередине.
+  const REAR = trench ? TRENCH.rear : 0;
+  const SHIFT = beds ? BEDS_REAR : 0;    // на сколько сдвинут центр «Кроватей»
+  world.resize(FIELD_Z + REAR + 2 * SHIFT);
   world.clear();
   const rnd = mulberry32(MAP_SEED);
   const MX = 24, TOP = 20;               // центр карты по x и высота поверхности
-  const mirrorZ = (z) => WORLD.Z - 1 - z; // отражение для синей стороны
+  let zLen = WORLD.Z;                     // длина «кадра», в котором строим (центр «Кроватей» строится в кадре длиной FIELD_Z)
+  const mirrorZ = (z) => zLen - 1 - z;    // отражение для синей стороны
   const mirrorX = (x) => WORLD.X - 1 - x; // отражение слева-направо
-  const hunt = mode === 'hunt', trench = mode === 'trench';
   const single = hunt || trench;         // одиночная миссия: синей базы нет
   const H = [TOP, TOP + 4, TOP + 8];     // домики: пол, второй этаж, крыша
 
@@ -92,6 +101,16 @@ function buildMap(world, mode = 'beds') {
     }
   }
 
+  // Холмик радиусом r (высота до 2), зеркально на обе стороны
+  function hill(cx, cz, r) {
+    for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+      const x = cx + dx, z = cz + dz, d = (Math.hypot(dx, dz * 1.2) + rnd() * 0.6) * 3 / r;
+      if (world.get(x, TOP, z) !== B.GRASS || world.get(x, TOP + 1, z) !== B.AIR) continue;
+      const h = d < 1.3 ? 2 : d < 2.8 ? 1 : 0;
+      for (let k = 0; k < h; k++) { setBoth(x, TOP + k, z, B.DIRT); setBoth(x, TOP + k + 1, z, B.GRASS); }
+    }
+  }
+
   // Площадка у дальнего края. Раньше тут стоял ангар — его убрали (v0.38, решение владельца),
   // осталась тёмная плита пола. На ней: генератор монеток посередине, торговец слева, кровать напротив него справа.
   function platform() {
@@ -110,15 +129,11 @@ function buildMap(world, mode = 'beds') {
   ground();
 
   // ----- Базы (строим красную, синяя появляется зеркально) -----
-  // Рельеф, чтобы база не была плоской: холмик справа…
-  for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
-    const x = MX + 5 + dx, z = 15 + dz, d = Math.hypot(dx, dz * 1.2) + rnd() * 0.6;
-    if (world.get(x, TOP, z) !== B.GRASS) continue;
-    const h = d < 1.3 ? 2 : d < 2.8 ? 1 : 0;
-    for (let k = 0; k < h; k++) { setBoth(x, TOP + k, z, B.DIRT); setBoth(x, TOP + k + 1, z, B.GRASS); }
-  }
-  // …и дерево слева (в «Окопах» — мёртвое, без листвы)
-  if (trench) deadTree(MX - 5, TOP + 1, 15, 5); else tree(MX - 5, TOP + 1, 15);
+  // Рельеф, чтобы база не была плоской: холмик справа… (в «Окопах» на этом месте ангар — ни холмика, ни дерева)
+  // (в «Окопах» и «Кроватях» на этом месте ангар — холмик и дерево там стоят в поле перед ним, см. bedsRear)
+  if (hunt) hill(MX + 5, 15, 3);
+  // …и дерево слева
+  if (hunt) tree(MX - 5, TOP + 1, 15);
 
   // площадка возрождения 3×3
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) setBoth(MX + dx, TOP, 10 + dz, B.BASE);
@@ -128,8 +143,22 @@ function buildMap(world, mode = 'beds') {
 
   let mobs;
   if (hunt) mobs = compound();
-  else if (trench) mobs = trenches();
+  else if (trench) {
+    // траншеи строим «как раньше» (z от 0 до 96), но через сдвинутый мир: всё встаёт на REAR дальше вперёд
+    const real = world;
+    world = { set: (x, y, z, t) => real.set(x, y, z + REAR, t), get: (x, y, z) => real.get(x, y, z + REAR),
+      block: (x, y, z) => real.block(x, y, z + REAR) };
+    mobs = trenches();
+    world = real;
+    for (const m of mobs) m.z += REAR;
+  }
   else {
+  // «Кровати» (v0.85): центр строим «как раньше» (z от 0 до 96), но через сдвинутый мир — встаёт на SHIFT дальше, посередине длинной карты.
+  // Отражение для синей стороны внутри центра — в его «кадре» длиной FIELD_Z (зеркало то же: середина карты).
+  const real = world;
+  world = { set: (x, y, z, t) => real.set(x, y, z + SHIFT, t), get: (x, y, z) => real.get(x, y, z + SHIFT),
+    block: (x, y, z) => real.block(x, y, z + SHIFT) };
+  zLen = FIELD_Z;
   // ----- Центр: круг разбитого асфальта и заброшенная многоэтажка с боевиками -----
   island(MX, 48, 12, B.ASPHALT, false); // на сплошной земле — просто асфальтовая площадь
   // асфальт не сплошной: тут и там земля и обгоревшие куски
@@ -141,7 +170,7 @@ function buildMap(world, mode = 'beds') {
   mobs = building(0);
 
   // мешки с песком перед обоими входами (укрытие от выстрелов из окон) и бочки
-  for (const z of [38, WORLD.Z - 1 - 38]) {
+  for (const z of [38, mirrorZ(38)]) {
     for (let x = MX - 3; x <= MX + 3; x++) if (x !== MX) world.set(x, TOP + 1, z, B.SANDBAG);
     world.set(MX - 3, TOP + 2, z, B.SANDBAG); world.set(MX + 3, TOP + 2, z, B.SANDBAG);
   }
@@ -172,6 +201,8 @@ function buildMap(world, mode = 'beds') {
 
   // Два домика с боевиками у стен (левый строим, правый — зеркальный по x)
   for (const flip of [false, true]) mobs.push(...house(flip, 0));
+  world = real; zLen = WORLD.Z;
+  for (const m of mobs) m.z += SHIFT;
   } // конец обычного центра
 
   // ============================================================
@@ -205,7 +236,7 @@ function buildMap(world, mode = 'beds') {
   function deadGround() {
     for (let x = 1; x < WORLD.X - 1; x++) for (let z = 1; z < WORLD.Z - 1; z++) for (let y = TOP - 2; y <= TOP + 3; y++) {
       if (world.get(x, y, z) !== B.GRASS) continue;
-      const noMans = z > 26 && z < 68;
+      const noMans = z > 26 + REAR && z < 68 + REAR; // нейтральная полоса (за тылом)
       world.set(x, y, z, rnd() < (noMans ? 0.3 : 0.08) ? B.MUD : B.DEAD_GRASS);
     }
   }
@@ -354,6 +385,128 @@ function buildMap(world, mode = 'beds') {
     for (const b of [1, 5]) list.push(post(nest(b) + 0.5, fs[b] + 0.5, 0, true)); // пулемёты
     for (const b of [0, 1, 2, 4, 5, 6]) list.push(rifle(ss, b));            // вторая линия
     return list;
+  }
+
+  // ----- Тыл «Окопов» (v0.80, просьба владельца): поле с ангаром, ты возрождаешься в ангаре -----
+  // Ангар — полукруглая арка из металла над площадкой базы (торговец, кровать, площадка возрождения внутри),
+  // открыт вперёд, к фронту. От ворот — разбитая дорога ~100 блоков до хода в свою траншею (z = REAR + 14).
+  // Вокруг: старые воронки, мёртвые деревья, столбы связи вдоль дороги, склад ящиков, пустой артиллерийский окоп.
+  // Потом здесь будет машина (ангар широкий — справа место под неё).
+  // Ангар (v0.80, с v0.85 — и у баз «Кроватей», на обеих сторонах через setBoth): полукруглая арка из металла
+  // над площадкой базы, x MX±11, z 1..16, высота 8, задняя стена глухая, спереди окантовка цвета команды.
+  const HZ = 16;                                           // длина ангара (z 1..HZ) — ворота на z = HZ
+  function hangar() {
+    const HX = 11, HH = 8;                                 // полуширина ангара, высота арки
+    const hy = (dx) => Math.abs(dx) > HX ? 0 : Math.max(2, Math.round(HH * Math.sqrt(1 - (dx / (HX + 0.5)) ** 2)));
+    for (let dx = -HX; dx <= HX; dx++) {
+      const x = MX + dx, h = hy(dx), out = hy(dx + Math.sign(dx || 1)); // соседний столбец ближе к краю
+      for (let z = 1; z <= HZ; z++) {
+        const f = world.get(x, TOP, z);
+        if (f !== B.BASE && f !== B.GOLD_PAD) setBoth(x, TOP, z, B.BASE); // пол — плита (генератор не трогаем)
+        for (let y = TOP + 1; y <= TOP + h; y++) {
+          const shell = y === TOP + h || y > TOP + out || Math.abs(dx) === HX; // обшивка: верх столбца + ступенька до соседа
+          if (shell) setBoth(x, y, z, z === HZ ? B.TRIM_R : B.METAL);         // спереди — окантовка цвета команды
+          else if (z === 1) setBoth(x, y, z, B.METAL);                         // задняя стена глухая
+        }
+      }
+    }
+    for (const z of [5, 12]) setBoth(MX, TOP + HH - 1, z, B.LAMP);            // лампы под потолком
+    // у стен — ящики и бочки (место под машину — посередине справа)
+    for (const [x, z, t] of [[MX + 9, 2, B.CRATE], [MX + 9, 3, B.CRATE], [MX + 8, 2, B.BARREL], [MX - 9, 2, B.CRATE], [MX - 9, 14, B.BARREL]])
+      setBoth(x, TOP + 1, z, t);
+    setBoth(MX + 9, TOP + 2, 2, B.CRATE);
+  }
+
+  function rear() {
+    hangar();
+
+    // дорога: от ворот ангара до хода в траншею, слегка виляет; колея — тропинка с лужами грязи
+    const Z0 = HZ + 1, Z1 = REAR + 13;
+    const roadX = (z) => MX + 0.5 + Math.sin((z - Z0) * 0.07) * 4 * Math.sin(Math.PI * (z - Z0) / (Z1 - Z0));
+    for (let z = Z0; z <= Z1; z++) {
+      const c = roadX(z);
+      for (let x = Math.round(c - 1.6); x <= Math.round(c + 1.6); x++)
+        if (world.get(x, TOP, z) === B.GRASS) world.set(x, TOP, z, rnd() < 0.22 ? B.MUD : B.PATH);
+    }
+    const nearRoad = (x, z, d) => z >= Z0 - 2 && z <= Z1 + 2 && Math.abs(x + 0.5 - roadX(z)) < d;
+    const ax = 9, az = 46;                                 // где артиллерийский окоп
+    const busy = (x, z, d) => nearRoad(x, z, d) || (x >= MX + 11 && z <= 30) || Math.hypot(x - ax, z - az) < 6;
+
+    // старые воронки: неглубокие, заросшие, без валов (тыл обстреливали давно)
+    for (let i = 0; i < 14; i++) {
+      const cx = 3 + rnd() * 42, cz = Z0 + 4 + rnd() * (Z1 - Z0 - 10), r = 1.3 + rnd() * 1.6;
+      if (busy(Math.floor(cx), Math.floor(cz), r + 5)) continue; // не под дорогой и столбами
+      for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) for (let z = Math.floor(cz - r); z <= Math.ceil(cz + r); z++) {
+        if (x < 1 || x > WORLD.X - 2 || Math.hypot(x + 0.5 - cx, z + 0.5 - cz) >= r) continue;
+        world.set(x, TOP, z, B.AIR); world.set(x, TOP - 1, z, rnd() < 0.5 ? B.MUD : B.GRASS);
+      }
+    }
+    // столбы связи вдоль дороги: бревно высотой 4 с перекладиной
+    for (let z = Z0 + 6; z < Z1 - 4; z += 14) {
+      const x = Math.round(roadX(z) + 3.5);
+      for (let k = 1; k <= 4; k++) world.set(x, TOP + k, z, B.DEADLOG);
+      world.set(x - 1, TOP + 4, z, B.DEADLOG); world.set(x + 1, TOP + 4, z, B.DEADLOG);
+    }
+    // мёртвые деревья — подальше от дороги
+    for (let i = 0; i < 16; i++) {
+      const x = 2 + Math.floor(rnd() * 44), z = Z0 + 3 + Math.floor(rnd() * (Z1 - Z0 - 6));
+      if (busy(x, z, 5) || world.get(x, TOP + 1, z) !== B.AIR || world.get(x, TOP, z) === B.AIR) continue;
+      deadTree(x, TOP + 1, z, 3 + Math.floor(rnd() * 4));
+    }
+    for (const [x, z, len, ax] of [[5, 34, 4, true], [38, 58, 3, false], [9, 80, 5, true]]) fallenLog(x, z, len, ax);
+    // склад у ангара справа: штабеля ящиков, бочки
+    for (let x = MX + 14; x <= MX + 18; x += 2) for (let z = 20; z <= 24; z += 2) {
+      const h = 1 + Math.floor(rnd() * 3);
+      for (let k = 1; k <= h; k++) world.set(x, TOP + k, z, B.CRATE);
+    }
+    for (const [x, z] of [[MX + 15, 27], [MX + 16, 27], [MX + 19, 21]]) world.set(x, TOP + 1, z, B.BARREL);
+    // пустой артиллерийский окоп слева: кольцо из мешков, внутри яма
+    for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
+      const d = Math.hypot(dx, dz);
+      if (d < 2.2) world.set(ax + dx, TOP, az + dz, B.MUD);
+      else if (d < 3.4 && !(dz === -3 && Math.abs(dx) <= 1)) world.set(ax + dx, TOP + 1, az + dz, B.SANDBAG); // проход сзади (к ангару)
+    }
+    for (const [x, z] of [[ax + 4, az + 3], [ax + 4, az + 4]]) world.set(x, TOP + 1, z, B.CRATE); // ящики со снарядами
+  }
+
+  // ----- Тыл «Кроватей» (v0.85, просьба владельца: «карту вдвое больше, ангары на удалении, как в Окопах») -----
+  // Строим красную сторону, синяя — зеркально (setBoth). Ангар над базой, от ворот — грунтовка до центра (~70 блоков),
+  // по сторонам укрытия на подходе: роща слева, холмы и разваленный сарай справа, сгоревшие машины, мешки.
+  // Пешком бегом от ангара до центра ~10 с — для этого в лавке есть вездеход.
+  function bedsRear() {
+    hangar();
+    const Z0 = HZ + 1, Z1 = SHIFT + 37;                    // от ворот ангара до края асфальта центра
+    const roadX = (z) => MX + 0.5 + Math.sin((z - Z0) * 0.09) * 3.5 * Math.sin(Math.PI * (z - Z0) / (Z1 - Z0));
+    for (let z = Z0; z <= Z1; z++) {
+      const c = roadX(z);
+      for (let x = Math.round(c - 1.6); x <= Math.round(c + 1.6); x++)
+        if (world.get(x, TOP, z) === B.GRASS) setBoth(x, TOP, z, B.PATH);
+    }
+    // к сгоревшим машинам перед линией обороны — тропинки, как раньше
+    path([[MX, SHIFT + 21], [MX - 4, SHIFT + 26], [18, SHIFT + 32], [15, SHIFT + 37]]);
+    path([[MX + 1, SHIFT + 25], [29, SHIFT + 30], [32, SHIFT + 37]]);
+
+    // прежние холмик и дерево базы — теперь в поле перед ангаром
+    hill(MX + 9, 24, 3);
+    tree(MX - 8, TOP + 1, 23);
+    // роща слева: укрытие на полпути
+    for (const [x, z] of [[5, 41], [10, 44], [4, 49], [12, 52], [7, 56], [11, 60], [4, 63]])
+      tree(x + Math.floor(rnd() * 2), TOP + 1, z + Math.floor(rnd() * 2));
+    // холмы справа
+    hill(39, 50, 4); hill(34, 60, 3);
+    // разваленный сарай справа: стены из камня и досок высотой 3, без крыши, с проломами; вход со стороны дороги
+    const SX0 = 33, SX1 = 41, SZ0 = 32, SZ1 = 38;
+    for (let x = SX0; x <= SX1; x++) for (let z = SZ0; z <= SZ1; z++) {
+      if (x !== SX0 && x !== SX1 && z !== SZ0 && z !== SZ1) { if (rnd() < 0.15) setBoth(x, TOP + 1, z, B.PLANKS); continue; } // внутри — обломки досок
+      if (x === SX0 && z >= 34 && z <= 35) continue;                    // дверь к дороге
+      const top = TOP + 3 - (rnd() < 0.35 ? 1 + Math.floor(rnd() * 2) : 0); // рваный верх
+      for (let y = TOP + 1; y <= top; y++) setBoth(x, y, z, y === TOP + 1 || rnd() < 0.4 ? B.STONE : B.PLANKS);
+    }
+    // сгоревшие машины и мешки — укрытия у дороги
+    burntCar(16, 66); burntCar(33, 70);
+    for (const [x0, z] of [[6, 72], [36, 78], [MX - 7, 20], [MX + 4, 20]])
+      for (let x = x0; x < x0 + 4; x++) { setBoth(x, TOP + 1, z, B.SANDBAG); if (x !== x0 + 1) setBoth(x, TOP + 2, z, B.SANDBAG); }
+    for (const [x, z] of [[15, 30], [30, 52], [9, 76]]) setBoth(x, TOP + 1, z, B.BARREL);
   }
 
   // ----- «Зачистка»: застройка террористов на месте синей базы -----
@@ -519,9 +672,9 @@ function buildMap(world, mode = 'beds') {
       return { x, y: F[k] + 1, z, yaw: faceRed ? 0 : Math.PI, dx: len > 0 ? 1 : -1, dz: 0, len: Math.abs(len) };
     };
     return [
-      post(MX - 2.5, 0, 46.5, 3), post(MX - 2.5, 0, WORLD.Z - 46.5, 3),  // охрана холла
-      post(MX - 3.5, 1, 44.5, 4), post(MX - 3.5, 1, WORLD.Z - 44.5, 4),
-      post(MX + 0.5, 2, 44.5, -4), post(MX + 0.5, 2, WORLD.Z - 44.5, -4),
+      post(MX - 2.5, 0, 46.5, 3), post(MX - 2.5, 0, zLen - 46.5, 3),  // охрана холла
+      post(MX - 3.5, 1, 44.5, 4), post(MX - 3.5, 1, zLen - 44.5, 4),
+      post(MX + 0.5, 2, 44.5, -4), post(MX + 0.5, 2, zLen - 44.5, -4),
     ];
   }
 
@@ -544,15 +697,17 @@ function buildMap(world, mode = 'beds') {
       }
     }
   }
-  if (!trench) { // в «Окопах» к центру не ходят — там нейтральная полоса
+  if (trench) rear();          // тыл «Окопов»: ангар, дорога к своей траншее
+  else if (beds) bedsRear();   // тыл «Кроватей» (v0.85): ангар, дорога к центру, укрытия в поле
+  else { // «Зачистка» — прежняя база без ангара
     path([[MX, 12], [MX - 1, 13], [MX - 1, 17], [MX, 20], [MX + 1, 27], [MX, 33], [MX, 37]]); // от возрождения к центру
-    path([[MX, 21], [MX - 4, 26], [18, 32], [15, 37]]);   // развилка влево — к сгоревшей машине
+    path([[MX, 21], [MX - 4, 26], [18, 32], [15, 37]]);   // развилка влево
     path([[MX + 1, 25], [29, 30], [32, 37]]);              // и вправо
+    path([[MX - 2, 10], [MX - 4, 11], [MX - 5, 13]]);      // к дереву
+    path([[MX + 2, 10], [MX + 3, 11]]);                    // к холмику
+    path([[MX - 2, 9], [MX - 6, 9]]);                      // вдоль площадки
+    path([[MX + 2, 9], [MX + 6, 9]]);
   }
-  path([[MX - 2, 10], [MX - 4, 11], [MX - 5, 13]]);      // к дереву
-  path([[MX + 2, 10], [MX + 3, 11]]);                    // к холмику
-  path([[MX - 2, 9], [MX - 6, 9]]);                      // вдоль площадки
-  path([[MX + 2, 9], [MX + 6, 9]]);
 
   // ----- Описание карты для правил игры -----
   MAP.spawns = [
@@ -577,7 +732,7 @@ function buildMap(world, mode = 'beds') {
   MAP.gens = single ? [] : [ // в одиночных миссиях фарма нет (v0.64) — бюджет на весь штурм (HUNT/TRENCH.budget)
     { type: 'base_coin', team: 0, x: MX, y: TOP + 1, z: 4 },
     { type: 'base_coin', team: 1, x: MX, y: TOP + 1, z: mirrorZ(4) },
-    { type: 'center_coin', team: -1, x: MX, y: TOP + 17, z: 48 }, // на крыше многоэтажки (крыша — TOP + 16)
+    { type: 'center_coin', team: -1, x: MX, y: TOP + 17, z: 48 + SHIFT }, // на крыше многоэтажки (крыша — TOP + 16)
   ];
 
   // живая трава на травяных блоках (grass.js) и лес вокруг (forest.js)

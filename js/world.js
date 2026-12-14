@@ -105,6 +105,16 @@ class World {
     if (lz === CHUNK - 1) this.dirty.add(`${cx},${cy},${cz + 1}`);
   }
 
+  // Сменить длину мира (v0.80: у «Окопов» карта длиннее — сзади тыл). Старые куски убираем, массив блоков — новый.
+  resize(z) {
+    if (WORLD.Z === z) return;
+    for (const key in this.meshes) { const m = this.meshes[key]; this.group.remove(m); m.geometry.dispose(); }
+    this.meshes = {};
+    this.dirty.clear();
+    WORLD.Z = z;
+    this.data = new Uint8Array(WORLD.X * WORLD.Y * WORLD.Z);
+  }
+
   // Очистить весь мир
   clear() {
     this.data.fill(0);
