@@ -398,6 +398,30 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
+  } else if (kind === 'binoc' || kind === 'smoke') {
+    // v0.84: бинокль — две трубы с линзами; дымовая граната — серо-зелёный цилиндр с белой полосой, рычагом и кольцом
+    const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
+    if (kind === 'binoc') {
+      fill(1, 5, 6, 13, '#2e3329'); fill(9, 5, 14, 13, '#2e3329');  // трубы
+      fill(1, 5, 6, 6, '#454b3c'); fill(9, 5, 14, 6, '#454b3c');    // блик сверху
+      fill(2, 10, 5, 12, '#3d6a8a'); fill(10, 10, 13, 12, '#3d6a8a'); // линзы
+      px(2, 10, '#8fc0e0'); px(10, 10, '#8fc0e0');
+      fill(7, 7, 8, 9, '#1c1e1a');                                    // перемычка
+      fill(2, 3, 5, 4, '#151714'); fill(10, 3, 13, 4, '#151714');    // окуляры
+    } else {
+      fill(4, 4, 11, 14, '#5b6048');  // корпус
+      fill(4, 4, 5, 14, '#6d735a');   // блик слева
+      fill(4, 8, 11, 9, '#e8e8e0');   // белая полоса
+      fill(6, 1, 9, 3, '#2a2c30');    // крышка-запал
+      fill(12, 3, 12, 11, '#8a8c88'); // рычаг
+      px(3, 1, '#b0b2ae'); px(4, 0, '#b0b2ae'); px(5, 1, '#b0b2ae'); px(4, 2, '#b0b2ae'); // кольцо
+    }
+    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
+    const outline = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
+      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'medkit') {
     // аптечка: оливковая сумка с белым крестом, ручка сверху, тёмный контур
     const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };

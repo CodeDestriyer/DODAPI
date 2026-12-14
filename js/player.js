@@ -138,8 +138,10 @@ class LocalPlayer {
     // piloting — летим на FPV-дроне (drone.js): мышь и клавиши у дрона, тело просто стоит
     const ctl = Input.locked && !this.piloting;
     if (ctl) {
-      this.yaw -= Input.dx * 0.0022;
-      this.pitch -= Input.dy * 0.0022;
+      // в бинокль (v0.84) мышь медленнее — во столько раз, во сколько приблизили, иначе прицел скачет
+      const sens = 0.0022 * (this.binoc && this.aiming ? this.camera.fov / PLAYER.fov : 1);
+      this.yaw -= Input.dx * sens;
+      this.pitch -= Input.dy * sens;
       this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch));
     }
 
@@ -260,6 +262,28 @@ const ItemMeshes = {
       const m = Drone.buildModel(-1); // дрон в руке: держим снизу, пропеллеры стоят
       m.scale.setScalar(0.55); m.position.set(0, 0.06, -0.05);
       g.add(m);
+    } else if (what.kind === 'binoc') {
+      // бинокль (v0.84): две тёмные трубы с перемычкой, спереди линзы с синим отблеском, сзади окуляры
+      const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); g.add(m); return m; };
+      for (const sx of [-1, 1]) {
+        box(0.1, 0.1, 0.22, 0x2e3329, sx * 0.07, 0.05, 0);          // труба
+        box(0.106, 0.04, 0.12, 0x23271f, sx * 0.07, 0.05, 0.01);   // резиновая накладка
+        box(0.11, 0.11, 0.05, 0x1c1e1a, sx * 0.07, 0.05, -0.12);   // объектив
+        box(0.07, 0.07, 0.004, 0x3d6a8a, sx * 0.07, 0.05, -0.147); // линза
+        box(0.075, 0.075, 0.05, 0x151714, sx * 0.07, 0.05, 0.13);  // окуляр
+      }
+      box(0.06, 0.04, 0.1, 0x1c1e1a, 0, 0.06, 0.02);                // перемычка
+      box(0.03, 0.04, 0.04, 0x55584f, 0, 0.09, 0.02);               // колёсико фокуса
+    } else if (what.kind === 'smoke') {
+      // дымовая граната (v0.84): серо-зелёный цилиндр (две коробки накрест), белая полоса, тёмная крышка, рычаг и кольцо
+      const box = (w, h, d, c, x, y, z, ry = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); m.rotation.y = ry; g.add(m); return m; };
+      box(0.09, 0.17, 0.09, 0x5b6048, 0, 0.02, 0);
+      box(0.09, 0.17, 0.09, 0x535842, 0, 0.02, 0, Math.PI / 4);
+      box(0.096, 0.025, 0.096, 0xe8e8e0, 0, 0.04, 0);               // белая полоса — «дым»
+      box(0.096, 0.025, 0.096, 0xe8e8e0, 0, 0.04, 0, Math.PI / 4);
+      box(0.06, 0.035, 0.06, 0x2a2c30, 0, 0.12, 0);                 // крышка-запал
+      box(0.02, 0.15, 0.025, 0x8a8c88, 0.05, 0.06, 0);              // рычаг вдоль корпуса
+      box(0.04, 0.04, 0.008, 0xb0b2ae, -0.04, 0.15, 0);             // кольцо чеки
     } else if (what.kind === 'medkit') {
       // аптечка: оливковая сумка-коробка, белый крест на боку, ручка сверху, застёжки
       const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); g.add(m); return m; };
@@ -415,11 +439,13 @@ const GUN_HOLD = {
   rpg: { hip: [0.28, 0.04, -0.38], ads: [0.12, -0.274, -0.36], tilt: 0, left: [-0.02, -0.04, -0.5], leftTo: [-0.5, -0.55, -0.15], keepFist: true },
 };
 
-// Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, 'f' FPV-дрон, 'm' аптечка, '' пусто
+// Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, 'f' FPV-дрон, 'm' аптечка, 'o' бинокль, 'd' дымовая граната, '' пусто
 function itemCode(what) {
   if (!what) return '';
   if (what.kind === 'fpv') return 'f';
   if (what.kind === 'medkit') return 'm';
+  if (what.kind === 'binoc') return 'o';
+  if (what.kind === 'smoke') return 'd';
   return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : what.gun === 'ak' ? 'a' : what.gun === 'rpg' ? 'r' : 'g';
 }
 function itemFromCode(code) {
@@ -431,6 +457,8 @@ function itemFromCode(code) {
   if (code[0] === 'r') return { kind: 'gun', gun: 'rpg' };
   if (code[0] === 'f') return { kind: 'fpv' };
   if (code[0] === 'm') return { kind: 'medkit' };
+  if (code[0] === 'o') return { kind: 'binoc' };
+  if (code[0] === 'd') return { kind: 'smoke' };
   return null;
 }
 

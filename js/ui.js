@@ -91,6 +91,20 @@ const UI = {
     $('crosshair').style.display = show ? '' : 'none';
   },
 
+  // Бинокль (v0.84): r — { d } (дальномер, d = null — далеко) или null — не смотрим. Крестик под маской прячем.
+  binoc(r) {
+    const on = !!r;
+    if (on !== this.binocOn) {
+      this.binocOn = on;
+      $('binoc').hidden = !on;
+      $('crosshair').style.visibility = on ? 'hidden' : '';
+    }
+    if (on) {
+      const t = r.d === null ? '— — — м' : Math.round(r.d) + ' м';
+      if (t !== this.binocTxt) { this.binocTxt = t; $('binocRange').textContent = t; }
+    }
+  },
+
   // Отметка попадания у прицела: белая — в тело, красная — в голову
   hitMarker(head) {
     const h = $('hitmark');
@@ -164,7 +178,7 @@ const UI = {
   // картинка товара: блоки — кубиком, мечи/яблоко — пиксельной иконкой
   shopIcon(it) {
     if (it.icon === 'sword') return itemIconURL('sword', it.tier);
-    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'fpv' || it.icon === 'medkit' || it.icon === 'car') return itemIconURL(it.icon, 0);
+    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'fpv' || it.icon === 'medkit' || it.icon === 'car' || it.icon === 'binoc' || it.icon === 'smoke') return itemIconURL(it.icon, 0);
     if (it.icon === 'chest') return blockIconURL('chest_top', 'chest_side');
     if (it.icon === 'soldier') return itemIconURL('soldier', Game.myTeam); // каска с полосой своей команды
     const tile = it.icon;

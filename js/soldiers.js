@@ -608,6 +608,7 @@ const Soldiers = {
         const dir = aim.clone().sub(eye).normalize();
         const wall = App.world.raycast(eye, dir, d);
         if (wall && wall.dist < d - lean) continue;
+        if (Smoke.blocks(eye, aim)) continue; // сквозь дым не видно (v0.84)
         best = t; bestD = d; bestScore = score; s.aimY = k;
         break;
       }

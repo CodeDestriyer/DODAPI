@@ -199,6 +199,7 @@ const Sound = {
     const c = this.ctx, t = c.currentTime + delay;
     const src = c.createBufferSource();
     src.buffer = this.noiseBuf;
+    src.loop = true; // буфер шума — 1 с; длинное шипение (дым, v0.84) крутит его по кругу
     src.playbackRate.value = 0.8 + Math.random() * 0.4; // каждый раз чуть по-разному
     const f = c.createBiquadFilter();
     f.type = type; f.Q.value = q;
@@ -396,7 +397,7 @@ const Sound = {
     if (!this.ensure()) return;
     const gun = name === 'shot' || name === 'pistol' || name === 'ak';
     const range = name === 'boom' ? 110 : gun || name === 'rocket' ? 70 : 28; // выстрелы и взрывы слышно издалека
-    const dur = name === 'boom' ? 1.5 : name === 'rocket' ? 1 : gun ? 0.8 : 0.3;
+    const dur = name === 'boom' ? 1.5 : name === 'rocket' ? 1 : name === 'smoke' ? 3.2 : gun ? 0.8 : 0.3;
     const k = this.bus(pos, range, name === 'boom' ? 1 : gun || name === 'rocket' ? 0.7 : 0, dur);
     if (!k) return;
     switch (name) {
@@ -489,6 +490,17 @@ const Sound = {
         this.noise(0.25, 'lowpass', 700, 1, 1.1);
         this.tone(80, 0.3, 0.7, 'sine', 40);
         this.noise(0.35, 'bandpass', 1800, 2, 0.25, 0.05, 900);
+        break;
+      case 'throw': // бросил гранату (v0.84): короткий «вжух»
+        this.noise(0.18, 'bandpass', 900, 0.8, 0.35, 0, 2200, 0.04);
+        break;
+      case 'clink': // граната стукнулась о пол: глухой металлический тук
+        this.tone(520, 0.06, 0.25, 'triangle', 300);
+        this.noise(0.04, 'bandpass', 2400, 2, 0.15);
+        break;
+      case 'smoke': // дымовая шашка шипит (v0.84): длинное шипение, затухает
+        this.noise(3.2, 'highpass', 2200, 0.6, 0.32, 0, 0, 0.15);
+        this.noise(3.0, 'bandpass', 900, 0.5, 0.18, 0.05, 0, 0.3);
         break;
       case 'deny':  // не хватает / нельзя
         this.tone(180, 0.15, 0.3, 'square', 140);

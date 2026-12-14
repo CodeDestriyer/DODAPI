@@ -220,6 +220,8 @@ const Game = {
     this.updateGenVisuals(dt);
     this.updateParticles(dt);
     this.updateRockets(dt);
+    Smoke.update(dt); // дымовые гранаты и облака (v0.84)
+    UI.binoc(P.binoc && P.aiming && this.alive ? this.rangeFind() : null); // бинокль: маска и дальномер
     Drone.update(dt); // FPV-дрон: полёт, камера, помехи; дроны соперника
     Car.update(dt);   // вездеход (v0.81): езда, свой и соперника
 
@@ -262,8 +264,10 @@ const Game = {
     this.crack.visible = false;
     this.placeCd = Math.max(0, this.placeCd - dt);
     const held = this.heldItem();
+    const binocWas = P.binoc && P.aiming; // смотрели в бинокль в прошлом кадре — руки не видно
+    P.binoc = false;                      // ниже снова включится, если бинокль в руке и ПКМ зажата
     P.hand.show(held);
-    P.hand.setVisible(this.alive && !Drone.piloting() && !Car.driving); // летим на дроне / за рулём — руки не видно
+    P.hand.setVisible(this.alive && !Drone.piloting() && !Car.driving && !binocWas); // летим на дроне / за рулём / в бинокль — руки не видно
     const isGun = held && held.kind === 'gun';
     const G = isGun ? GUNS[held.gun] : null; // числа ствола в руке (пистолет / автомат)
     this.updateGun(dt, isGun ? held.gun : null);
@@ -317,6 +321,22 @@ const Game = {
       return;
     }
     P.aiming = false;
+
+    // ---------- бинокль (v0.84): ПКМ — смотреть (приближение, дальномер), без ПКМ — как пустая рука ----------
+    if (held && held.kind === 'binoc') {
+      if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
+      P.aiming = P.binoc = Input.mouseRight; // aiming: не бежишь, идёшь медленно, камера — BINOC.fov
+      P.aimFov = BINOC.fov;
+      if (P.binoc) { this.breaking = null; return; } // смотришь — не бьёшь и не ломаешь
+    }
+
+    // ---------- дымовая граната (v0.84): ЛКМ — бросить (smoke.js), ПКМ — торговец/сундук как обычно ----------
+    if (held && held.kind === 'smoke') {
+      this.breaking = null;
+      if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
+      if (Input.mouseLeftPressed) Smoke.throw();
+      return;
+    }
 
     // ---------- FPV-дрон в руке (v0.59): ЛКМ — запуск (drone.js), ПКМ — торговец/сундук как обычно ----------
     if (held && held.kind === 'fpv') {
@@ -519,6 +539,20 @@ const Game = {
     if (this.ammo[id] === 0) this.reload();
   },
 
+  // Дальномер бинокля: сколько блоков (= метров) до того, на что смотришь; null — дальше BINOC.range
+  rangeFind() {
+    const P = App.player, eye = P.eyePos(), dir = P.lookDir();
+    const hit = App.world.raycast(eye, dir, BINOC.range);
+    let d = hit ? hit.dist : null;
+    if (this.remote && this.remoteAlive && this.remote.visible) {
+      const r = this.remote.rayHit(eye, dir, d === null ? BINOC.range : d);
+      if (r !== null) d = r;
+    }
+    const mob = Mobs.rayHit(eye, dir, d === null ? BINOC.range : d);
+    if (mob) d = mob.dist;
+    return { d };
+  },
+
   // ---------- РПГ: ракета, полёт, взрыв ----------
   // Выстрел из РПГ: труба пропадает из рук, ракета летит из глаз по прицелу (с небольшим разбросом).
   // Столкновения считает только стрелявший; сопернику шлём 'rpg' (рисует ракету) и потом 'boom' (взрыв + дыра).
@@ -572,6 +606,7 @@ const Game = {
     this.rockets = [];
     for (const s of this.smoke || []) App.scene.remove(s.m);
     this.smoke = [];
+    Smoke.clear(); // дымовые гранаты и облака (v0.84)
   },
 
   updateRockets(dt) {
@@ -1284,6 +1319,7 @@ const Game = {
     }
     if (item.sword !== undefined && this.bestSword() >= item.sword) return { why: 'owned', msg: 'Нож у тебя уже есть', line: 'sword' };
     if (item.gun && Inv.count(this.inv, item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
+    if (item.give && item.give.binoc && Inv.count(this.inv, 'binoc')) return { why: 'owned', msg: 'Бинокль у тебя уже есть', line: 'have' };
     if (item.give && item.give.chest && (MAP.chests[this.myTeam] || Inv.count(this.inv, 'chest')))
       return { why: 'owned', msg: 'Сундук у тебя уже есть', line: 'have' };
     const price = this.free ? 0 : item.cost.coin, coins = this.coins();
@@ -1340,7 +1376,7 @@ const Game = {
     // РПГ одноразовая, её заряд один и перезарядки нет — она приходит заряженной.
     if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
     // новый меч/пистолет попал в хотбар — сразу берём в руку
-    if (item.sword !== undefined || item.gun || id === 'fpv') { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
+    if (item.sword !== undefined || item.gun || id === 'fpv' || id === 'binoc' || id === 'smoke') { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
     UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
     // про стволы и РПГ у торговца отдельные напутствия
     tr.react(id === 'ammo' ? (Math.random() < 0.5 ? 'ammo' : 'buy') : id === 'rpg' ? 'rpg' : item.gun && Math.random() < 0.6 ? 'gun' : 'buy');
@@ -1438,6 +1474,9 @@ const Game = {
         break;
       case 'fpv': // где его FPV-дрон (рисуем и слышим)
         Drone.onNet(m);
+        break;
+      case 'smk': // соперник бросил дымовую гранату (p, v) или она задымила (pop) — v0.84
+        Smoke.onNet(m);
         break;
       case 'fpvHit': // соперник попал пулей в мой дрон
         Drone.shotDown(m.id);

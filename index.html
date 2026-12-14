@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v0.83';
+  var BUILD = 'v0.84';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -72,6 +72,26 @@
 
 <!-- ===== Интерфейс во время игры ===== -->
 <div id="hud" hidden>
+  <!-- v0.84: серая пелена, когда твои глаза в дыму (Smoke.fog), и вид в бинокль (UI.binoc) -->
+  <div id="smokeFog"></div>
+  <div id="binoc" hidden>
+    <svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <mask id="binocMask"><rect x="-200" y="-200" width="560" height="490" fill="#fff"/>
+          <circle cx="62" cy="45" r="36" fill="#000"/><circle cx="98" cy="45" r="36" fill="#000"/></mask>
+        <radialGradient id="binocEdge"><stop offset="0.75" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.75"/></radialGradient>
+      </defs>
+      <circle cx="62" cy="45" r="36" fill="url(#binocEdge)"/><circle cx="98" cy="45" r="36" fill="url(#binocEdge)"/>
+      <rect x="-200" y="-200" width="560" height="490" fill="#050505" mask="url(#binocMask)"/>
+      <!-- сетка: горизонтальная шкала с делениями и короткая вертикальная -->
+      <g stroke="#111" stroke-width="0.25" opacity="0.8">
+        <line x1="64" y1="45" x2="96" y2="45"/><line x1="80" y1="41" x2="80" y2="49"/>
+        <line x1="68" y1="44" x2="68" y2="46"/><line x1="72" y1="44" x2="72" y2="46"/><line x1="76" y1="44" x2="76" y2="46"/>
+        <line x1="84" y1="44" x2="84" y2="46"/><line x1="88" y1="44" x2="88" y2="46"/><line x1="92" y1="44" x2="92" y2="46"/>
+      </g>
+    </svg>
+    <div id="binocRange"></div>
+  </div>
   <!-- Камера FPV-дрона (v0.59): снег помех и надписи как на настоящем экране пилота. Лежит ПОД остальным HUD -->
   <div id="fpv" hidden>
     <canvas id="fpvNoise" width="160" height="90"></canvas>
@@ -170,7 +190,7 @@
 <script>
   // порядок важен, как в таблице файлов в CLAUDE.md
   ['config', 'inventory', 'textures', 'voices', 'sound', 'world', 'map',
-   'grass', 'forest', 'player', 'avatars', 'mobs', 'soldiers', 'drone', 'car',
+   'grass', 'forest', 'player', 'avatars', 'mobs', 'soldiers', 'drone', 'car', 'smoke',
    'net', 'game', 'ui', 'hero', 'main'
   ].forEach(function (f) { document.write('<script src="js/' + f + '.js?v=' + BUILD + '"><\/script>'); });
 </script>

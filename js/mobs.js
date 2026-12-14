@@ -337,6 +337,7 @@ const Mobs = {
         const lean = Math.min(0.8, d - 0.5);
         const wall = W.raycast(eye.clone().addScaledVector(dir, lean), dir, d - lean);
         if (wall && wall.dist < d - lean - 0.4) continue;
+        if (Smoke.blocks(eye, te)) continue; // сквозь дым не видно (v0.84)
         best = { t, te, d }; bestD = d;
       }
       if (best) {
@@ -556,6 +557,7 @@ const Mobs = {
       const lean = Math.min(0.8, d - 0.5);
       const wall = W.raycast(eye.clone().addScaledVector(dir, lean), dir, d - lean);
       if (wall && wall.dist < d - lean - 0.4) continue;
+      if (Smoke.blocks(eye, te)) continue; // сквозь дым не видно (v0.84)
       best = { t, te, d }; bestD = d;
     }
     return best;
@@ -649,7 +651,7 @@ const Mobs = {
     if (d > MOB_AK.range - 1) return false;
     const dir = p.clone().sub(eye).normalize(), lean = Math.min(0.8, d - 0.5);
     const wall = App.world.raycast(eye.clone().addScaledVector(dir, lean), dir, d - lean);
-    return !wall || wall.dist >= d - lean - 0.4;
+    return (!wall || wall.dist >= d - lean - 0.4) && !Smoke.blocks(eye, p); // и не сквозь дым (v0.84)
   },
   // Видно ли того, кто стоит в клетке, из точки p? (голова и грудь)
   exposed(x, y, z, p) {
@@ -657,7 +659,7 @@ const Mobs = {
     return [1.75, 1.1].some((hy) => {
       const q = new THREE.Vector3(x + 0.5, fy + hy, z + 0.5), d = p.distanceTo(q);
       const wall = App.world.raycast(p, q.clone().sub(p).normalize(), d);
-      return !wall || wall.dist >= d - 0.3;
+      return (!wall || wall.dist >= d - 0.3) && !Smoke.blocks(p, q); // в дыму — не на виду (v0.84)
     });
   },
   setPath(m, path, state) {

@@ -210,6 +210,12 @@ img.coin { width: 18px; height: 18px; image-rendering: pixelated; vertical-align
 /* ===== Камера FPV-дрона (v0.59): мыло, блёклые цвета, снег, надписи ===== */
 #game.fpvCam { image-rendering: pixelated; filter: saturate(0.35) contrast(1.35) brightness(1.08) sepia(0.12); }
 #fpv { position: absolute; inset: 0; overflow: hidden; }
+/* v0.84: пелена дыма (прозрачность ставит Smoke.fog) и вид в бинокль */
+#smokeFog { position: absolute; inset: 0; background: #a9aaa6; opacity: 0; pointer-events: none; }
+#binoc { position: absolute; inset: 0; pointer-events: none; }
+#binoc svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#binocRange { position: absolute; left: 50%; top: calc(50% + 12vh); transform: translateX(-50%); font: bold 18px monospace;
+  color: #e8f0d8; text-shadow: 1px 1px 0 #000, 0 0 4px #000; letter-spacing: 1px; }
 #fpvNoise { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
 #fpv .fpvScan { position: absolute; inset: 0;
   background: repeating-linear-gradient(to bottom, rgba(0,0,0,0.22) 0 2px, transparent 2px 4px),

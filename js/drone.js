@@ -399,6 +399,7 @@ const Drone = {
       const dir = t.pos.clone().sub(eye).normalize(), l = lean ? Math.min(0.8, d - 0.5) : 0;
       const wall = App.world.raycast(eye.clone().addScaledVector(dir, l), dir, d - l);
       if (wall && wall.dist < d - l - 0.3) continue;
+      if (Smoke.blocks(eye, t.pos)) continue; // дрон в дыму / за дымом не видно (v0.84)
       best = t; bd = d;
     }
     return best;
