@@ -62,11 +62,14 @@ function setupMenu() {
   $('name').value = localStorage.getItem('nk_name') || 'Игрок' + ((Math.random() * 900 + 100) | 0);
   const params = new URLSearchParams(location.search);
 
-  // Тестового режима в меню больше нет (v0.64, решение владельца). Скрытая ссылка ?test — только для проверки
-  // разработчиком: связь через вкладки этого браузера (BroadcastChannel), всё в лавке бесплатно (Game.free).
-  const isTest = params.has('test') || params.has('local');
-  const test = () => isTest;
-  const mode = () => (test() ? 'local' : 'online');
+  // «Две вкладки (без интернета)» из меню убраны (v0.72, решение владельца). Скрытая ссылка ?local (и старая ?test) —
+  // только для проверки разработчиком: связь через вкладки этого браузера (BroadcastChannel), можно одному.
+  // Тестовый режим (галочка) — отдельно: всё в лавке бесплатно, монеток нет (Game.free).
+  // Работает и онлайн: его включает ХОСТ, гость получает его в сообщении 'start' (поле free).
+  const isLocal = params.has('local') || params.has('test');
+  if (params.has('test') || params.has('free')) $('modeFree').checked = true;
+  const test = () => $('modeFree').checked;
+  const mode = () => (isLocal ? 'local' : 'online');
   const name = () => { const n = $('name').value.trim().slice(0, 14) || 'Игрок'; localStorage.setItem('nk_name', n); return n; };
   let joining = null; // ник гостя, пока ждём 'start' от хоста
   // два экрана меню: главный (Онлайн / Офлайн) и онлайн (создать / войти)
@@ -96,7 +99,7 @@ function setupMenu() {
     const n = name();
     Net.on('ready', (code) => {
       startGame(n, Hero.team, test()); // хост играет за ту команду, которую выбрал
-      const link = location.origin + location.pathname + '?join=' + code + (test() ? '&test' : '');
+      const link = location.origin + location.pathname + '?join=' + code + (mode() === 'local' ? '&local' : '');
       UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
       $('copyLink').onclick = () => { navigator.clipboard.writeText(link); UI.feed('Ссылка скопирована — отправь её другу'); };
     });
@@ -129,7 +132,8 @@ function setupMenu() {
     const team = 1 - (m.hostTeam === 1 ? 1 : 0); // старые версии не шлют hostTeam — хост красный
     const wanted = Hero.team, n = joining;
     joining = null;
-    startGame(n, team, test());
+    startGame(n, team, !!m.free); // тестовый режим решает хост
+    if (!!m.free !== test()) UI.feed(m.free ? 'Хост включил тестовый режим — всё бесплатно' : 'Хост играет без тестового режима — всё за монетки');
     const za = ['красных', 'синих'];
     if (team !== wanted) UI.feed(`За ${za[wanted]} уже играет соперник — ты за ${za[team]}`);
   }
@@ -139,7 +143,7 @@ function setupMenu() {
   Hero.init();
   Hero.setName(name());
 
-  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName, hostTeam: Game.myTeam }); Game.startMatch(); App.lock(); };
+  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName, hostTeam: Game.myTeam, free: Game.free }); Game.startMatch(); App.lock(); };
   $('fatalBtn').onclick = () => location.href = location.pathname;
   $('pause').onclick = () => App.lock();
   $('shopClose').onclick = () => UI.closeShop();
@@ -169,7 +173,7 @@ function setupKeys() {
       return;
     }
     if (Game.ordersOpen) { // окно приказов рядовому: 1–3 — этому, 4–6 — всем
-      const o = ['follow', 'stay', 'bed'];
+      const o = ['follow', 'stay', thirdOrder()];
       if (digit >= 1 && digit <= 6) Soldiers.order(o[(digit - 1) % 3], digit > 3);
       if (e.code === 'Escape') Soldiers.closeOrders();
       return;
