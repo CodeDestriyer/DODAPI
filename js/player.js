@@ -57,7 +57,13 @@ class LocalPlayer {
     this.sprinting = false;
     this.frozen = false;   // во время отсчёта и после смерти
     this.hand = new HeldItem(camera);
+    this.lean = 0;                      // наклон из-за угла (updateLean)
+    this.leanOff = new THREE.Vector3(); // на сколько сдвинута голова
+    this.leanPos = new THREE.Vector3(); // ноги + этот сдвиг — «где я» для ботов и соперника
   }
+
+  // Где моё тело для чужих глаз и пуль: с наклоном — там, куда я высунулся
+  bodyPos() { return this.lean ? this.leanPos : this.pos; }
 
   spawnAt(s) {
     this.pos.set(s.x, s.y, s.z);
@@ -198,18 +204,19 @@ class LocalPlayer {
     }
 
     // камерой сейчас управляет дрон (Drone.update ставит её сам)
-    if (this.piloting) { this.sprinting = false; return; }
+    if (this.piloting) { this.sprinting = false; this.lean = 0; return; }
 
     // ----- камера в глазах -----
     const eye = this.sneaking ? PLAYER.eyeSneak : PLAYER.eye;
     this.camera.position.set(this.pos.x, this.pos.y + eye, this.pos.z);
+    this.updateLean(dt, ctl);
     // отдача: прицел подкидывает и он плавно возвращается (recoil — добавка к наклону)
     this.recoil = (this.recoil || 0) * Math.max(0, 1 - (this.recoilBack || GUN.recoilBack) * dt);
     // тряска камеры от очереди: мелкое дрожание наклона и крена, быстро затухает
     this.shake = (this.shake || 0) * Math.max(0, 1 - 12 * dt);
     const sh = this.shake > 0.0005 ? this.shake : 0;
     this.camera.rotation.set(Math.min(1.55, this.pitch + this.recoil + (Math.random() - 0.5) * sh),
-      this.yaw + (Math.random() - 0.5) * sh * 0.6, (Math.random() - 0.5) * sh * 1.6, 'YXZ');
+      this.yaw + (Math.random() - 0.5) * sh * 0.6, (Math.random() - 0.5) * sh * 1.6 - this.lean * LEAN.roll, 'YXZ');
     if (this.frozen) this.sprinting = false;
     if (this.aiming) this.sprinting = false;
     const fov = this.aiming ? (this.aimFov || GUN.aimFov) : this.sprinting ? PLAYER.fovSprint : PLAYER.fov;
@@ -219,6 +226,30 @@ class LocalPlayer {
     }
     this.hand.aiming = this.aiming;
     this.hand.update(dt, Math.hypot(this.vel.x, this.vel.z) * (this.onGround ? 1 : 0) * (this.aiming ? 0.25 : 1));
+  }
+
+  // Наклон из-за угла (v0.80): Q — влево, E — вправо, только в прицеле со стволом, где можно (canLean ставит game.js).
+  // lean — от −1 (влево) до 1 (вправо), плавно. Голова уходит вбок, но не сквозь стену: луч вбок от глаз.
+  // leanOff — на сколько реально сдвинута голова (вектор), leanPos — «где я» для ботов и соперника (ноги + этот сдвиг).
+  updateLean(dt, ctl) {
+    let want = 0;
+    if (ctl && this.aiming && this.canLean && !this.frozen) {
+      if (Input.down('KeyQ')) want -= 1;
+      if (Input.down('KeyE')) want += 1;
+    }
+    this.lean += (want - this.lean) * Math.min(1, LEAN.speed * dt);
+    if (Math.abs(this.lean) < 0.001) this.lean = 0;
+    // вправо от взгляда: (cos yaw, 0, −sin yaw)
+    const side = Math.sign(this.lean), rx = Math.cos(this.yaw) * side, rz = -Math.sin(this.yaw) * side;
+    let off = Math.abs(this.lean) * LEAN.off;
+    if (off > 0) { // стена сбоку — высовываемся только до неё
+      const hit = this.world.raycast(this.camera.position, new THREE.Vector3(rx, 0, rz), off + LEAN.wallGap);
+      if (hit) { off = Math.max(0, hit.dist - LEAN.wallGap); this.lean = side * Math.min(Math.abs(this.lean), off / LEAN.off + 0.05); }
+    }
+    this.leanSide = side * off; // со знаком: − влево, + вправо (шлём сопернику в 'pos')
+    this.leanOff.set(rx * off, -Math.abs(this.lean) * LEAN.drop, rz * off);
+    this.camera.position.add(this.leanOff);
+    this.leanPos.set(this.pos.x + this.leanOff.x, this.pos.y, this.pos.z + this.leanOff.z);
   }
 
   eyePos() { return this.camera.position.clone(); }

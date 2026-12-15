@@ -426,7 +426,7 @@ const Mobs = {
     this.scene = scene;
     this.list.forEach((m) => m.view.dispose());
     // Боты есть только офлайн (v0.99; с другом на карте ботов нет — MAP.mobs пустой).
-    // В «Лозде» автомат у всех; в «Бахмуте» очередями бьют только пулемётчики — у их поста mg: true, остальные — стрелки с винтовками
+    // В «Большой Токмачке» автомат у всех; в «Малой Токмачке» очередями бьют только пулемётчики — у их поста mg: true, остальные — стрелки с винтовками
     const trench = Game.map === 'trench';
     const ak = (i) => (trench ? !!MAP.mobs[i].mg : true);
     const style = trench ? 'ww' : '';
@@ -434,7 +434,7 @@ const Mobs = {
     // места для атакующих — в начале все «мертвы», оживают, когда враг идёт в атаку (waves)
     if (Game.single()) for (let k = 0; k < ASSAULT.max; k++) {
       const post = { x: 0, y: 0, z: 0, yaw: 0, dx: 1, dz: 0, len: 0, assault: true };
-      this.list.push({ post, ak: !trench, assault: true, view: new MobView(scene, !trench, -1, style) }); // в «Лозде» — с АК, как вся оборона
+      this.list.push({ post, ak: !trench, assault: true, view: new MobView(scene, !trench, -1, style) }); // в «Большой Токмачке» — с АК, как вся оборона
     }
     this.tracerMat = new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9 });
     this.reset();
@@ -659,8 +659,8 @@ const Mobs = {
   },
 
   // ============================================================
-  // УМНЫЕ ТЕРРОРИСТЫ (офлайн в «Лозде», v0.69). Только у хоста. Числа — HUNT.mob в config.js.
-  // Атакующие из ангара (m.assault) думают по-своему — assaultThink, как в «Бахмуте».
+  // УМНЫЕ ТЕРРОРИСТЫ (офлайн в «Большой Токмачке», v0.69). Только у хоста. Числа — HUNT.mob в config.js.
+  // Атакующие из ангара (m.assault) думают по-своему — assaultThink, как в «Малой Токмачке».
   // Каждый живёт по простым состояниям (m.state):
   //  'post'  — ходит по посту, ничего не знает;
   //  'fight' — видит цель и бьёт очередями; отстрелял 1–2 очереди — 'hide';
