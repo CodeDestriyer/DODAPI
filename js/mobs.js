@@ -19,8 +19,8 @@
 // style 'medic' (v0.80) — медик-рядовой: всё как у рядового + белые круги с красным крестом на каске, повязки с крестом,
 // нашивка на груди и сумка с крестом за спиной.
 // style 'uav' (v1.05) — оператор БПЛА: рация с антенной за спиной, FPV-очки на каске (в полёте — на глазах, в руках пульт).
-// style 'mg' (v1.09) — боец-пулемётчик (враг офлайн в «Малой Токмачке»): как рядовой, но в руках пулемёт.
-// Офлайн (v1.09) враги — бойцы команды соперника: team = их команда, а здоровье у них своё (MOB.hp, Mobs.init ставит maxHp).
+// style 'mg' (v1.10) — боец-пулемётчик (враг офлайн в «Малой Токмачке»): как рядовой, но в руках пулемёт.
+// Офлайн (v1.10) враги — бойцы команды соперника: team = их команда, а здоровье у них своё (MOB.hp, Mobs.init ставит maxHp).
 class MobView {
   constructor(scene, ak, team = -1, style = '') {
     this.scene = scene;
@@ -473,7 +473,7 @@ const Mobs = {
     // Боты есть только офлайн (v0.99; с другом на карте ботов нет — MAP.mobs пустой).
     // В «Большой Токмачке» автомат у всех; в «Малой Токмачке» очередями бьют только пулемётчики — у их поста mg: true, остальные — стрелки с винтовками
     const trench = Game.map === 'trench';
-    // v1.09: боты — бойцы команды соперника (выбрал синих — воюешь с красными). Карта строит посты на синей половине;
+    // v1.10: боты — бойцы команды соперника (выбрал синих — воюешь с красными). Карта строит посты на синей половине;
     // играешь за синих — отражаем посты на красную (карта — зеркало по z: клетка z ↔ WORLD.Z − 1 − z)
     const team = Game.enemyTeam(), flip = Game.myTeam === 1;
     const posts = MAP.mobs.map((p) => (flip ? { ...p, z: WORLD.Z - p.z, yaw: Math.PI - p.yaw, dz: -p.dz } : p));
@@ -504,8 +504,8 @@ const Mobs = {
         respawnT: 0, tgt: null, react: 0, fireT: MOB.fireEvery, pitch: 0, burstLeft: 0, burstT: 0,
         seenAt: null, seenT: -1e9, seenKey: null, // где и когда последний раз видел цель (память)
         state: 'post', path: null, waitT: 0, searchT: 0, spot: null, spotN: 0, burnt: [], aimAt: null, peeked: false, bursts: 0, burstN: 0,
-        healing: false, healT: 0, patient: null, medicT: 0, skip: new Map(), // медик (v1.09)
-        uavD: null, uavOp: null, drones: m.role === 'uav' ? FOE.drones : 0, uavCd: 0, uavGo: false, noSkyT: 0 }); // оператор БПЛА (v1.09)
+        healing: false, healT: 0, patient: null, medicT: 0, skip: new Map(), // медик (v1.10)
+        uavD: null, uavOp: null, drones: m.role === 'uav' ? FOE.drones : 0, uavCd: 0, uavGo: false, noSkyT: 0 }); // оператор БПЛА (v1.10)
       m.view.setAlive(true);
       m.view.setBandage(false); m.view.setPilot(false);
       m.view.snap(m.x, m.y, m.z, m.yaw);
@@ -704,7 +704,7 @@ const Mobs = {
     }
     // бежит: к ближайшей цели (ты или твои рядовые). Путь — пересчёт раз в 2–3 с
     m.shootT = 0; m.burstLeft = 0; m.tgt = null; m.pitch = 0;
-    if (m.healBy > this.time) return; // ранен, к нему бежит медик / бинтует — ждёт (v1.09)
+    if (m.healBy > this.time) return; // ранен, к нему бежит медик / бинтует — ждёт (v1.10)
     if (best) m.advT -= dt; // перебежка идёт, пока видит цель; не видит — бежит, сколько нужно
     let goal = null, gd = Infinity;
     for (const t of targets) { const d = Math.hypot(t.pos.x - m.x, t.pos.z - m.z); if (d < gd) { gd = d; goal = t.pos; } }
@@ -837,7 +837,7 @@ const Mobs = {
   },
 
   // ============================================================
-  // ВРАЖЕСКИЕ МЕДИКИ И ОПЕРАТОРЫ БПЛА (офлайн, v1.09). Роль — m.role ('medic' / 'uav'), раздаёт Mobs.init. Числа — FOE.
+  // ВРАЖЕСКИЕ МЕДИКИ И ОПЕРАТОРЫ БПЛА (офлайн, v1.10). Роль — m.role ('medic' / 'uav'), раздаёт Mobs.init. Числа — FOE.
   // true — этот кадр бот занят своим делом (бинтует, идёт к раненому, ведёт дрон, идёт под открытое небо)
   // ============================================================
   roleThink(m, dt, best, targets) {
@@ -968,7 +968,7 @@ const Mobs = {
   // Дрон в воздухе (v0.78): кто его видит — бросает всё и стреляет по нему одиночными (числа — FPV.ai* в config.js).
   // true — этот кадр занят дроном. Пули — Drone.aiShoot; гостю уходит обычный 'shot' без попадания (только трассер и звук)
   antiDrone(m, dt, eye) {
-    const t = Drone.aiSpot(eye, Game.enemyTeam(), true); // боты — команда соперника (v1.09): свои дроны не сбивают
+    const t = Drone.aiSpot(eye, Game.enemyTeam(), true); // боты — команда соперника (v1.10): свои дроны не сбивают
     if (!t) { m.drone = null; return false; }
     if (m.drone !== t.id) { m.drone = t.id; m.droneReact = FPV.aiReaction; m.droneAim = 0; m.droneFireT = 0; }
     m.tgt = null; m.burstLeft = 0;
@@ -1190,7 +1190,7 @@ const Mobs = {
   patrol(m, dt, W) {
     const p = m.post;
     if (m.y !== p.y) return; // упал со своего этажа — стоит, где упал
-    if (m.healBy > this.time) return; // ждёт медика / его бинтуют (v1.09)
+    if (m.healBy > this.time) return; // ждёт медика / его бинтуют (v1.10)
     if (!p.len) { m.yaw = p.yaw; return; } // пост без обхода (пулемёт в гнезде) — смотрит, куда смотрит пост
     let s = m.s + m.dirSign * MOB.walk * dt;
     if (s > p.len || s < 0) { m.dirSign *= -1; s = Math.max(0, Math.min(p.len, s)); }
