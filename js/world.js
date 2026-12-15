@@ -90,6 +90,7 @@ class World {
     if (!this.inside(x, y, z)) return;
     this.data[this.idx(x, y, z)] = type;
     this.markDirty(x, y, z);
+    if (this.onSet) this.onSet(x, z); // миникарта: перерисовать этот столбец (minimap.js)
   }
 
   markDirty(x, y, z) {

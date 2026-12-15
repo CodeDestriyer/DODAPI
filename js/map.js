@@ -19,7 +19,7 @@ const MAP = {
 
 // v0.99 (решение владельца): карт ровно две, и они ОДИНАКОВЫЕ для игры с другом и офлайна — у обеих два ангара,
 // синяя половина — зеркало красной.
-//  map 'field'  — «Лозд» (96×192, v1.00): ангары у торцов, за пустырём — полуразрушенный город, в центре площадь с многоэтажкой;
+//  map 'field'  — «Лозд» (96×352, v1.00–1.01): ангары у торцов, за длинным пустырём — полуразрушенный город, в центре площадь с многоэтажкой;
 //  map 'trench' — «Бахмут» (бывшие «Окопы», 48×288): у каждого тыл 96 с ангаром, посередине две траншеи друг против друга.
 // bots = true — офлайн: на синей половине ставятся посты ботов (MAP.mobs), генераторов нет (бюджет вместо фарма).
 // С другом ботов на карте нет — ни нейтральных, ни чьих-то.
@@ -29,13 +29,15 @@ function buildMap(world, map = 'field', bots = false) {
   const REAR = duel ? TRENCH.rear : 0;
   // «Лозд»: ангары, площадка базы и многоэтажка в центре строятся в «кадре» прежней карты 48×96: он сдвинут на OX вправо
   // и на SHIFT вперёд (многоэтажка — посередине длинной карты). Город вокруг — city(), уже в настоящих координатах.
-  const SHIFT = duel ? 0 : BEDS_REAR;    // на сколько сдвинута многоэтажка
+  const GAP = duel ? 0 : CITY.gap;       // v1.01: лишний пустырь между ангаром и городом (с каждой стороны)
+  const SHIFT = duel ? 0 : BEDS_REAR + GAP; // на сколько сдвинута многоэтажка
   // «Бахмут» — прежней ширины 48, «Лозд» — 96.
   const XL = FIELD_X, OX = duel ? 0 : FLANK;
-  world.resize(FIELD_Z + 2 * REAR + 2 * SHIFT, XL + 2 * OX); // «Бахмут»: 96 + 96 + 96 = 288; «Лозд» 96 × 192
+  world.resize(FIELD_Z + 2 * REAR + 2 * SHIFT, XL + 2 * OX); // «Бахмут»: 96 + 96 + 96 = 288; «Лозд» 96 × 352
   // генераторы «Лозда» в павильонах по краям площади; z 96 и 95 — один чуть ближе к синим, другой к красным (честно)
   const FLANK_GEN = [[11, WORLD.Z / 2], [OX + XL + 11, WORLD.Z / 2 - 1]];
   world.clear();
+  Minimap.need = true; // миникарта: пока строим, отдельные блоки не отмечаем — потом перерисуем целиком
   const rnd = mulberry32(MAP_SEED);
   const MX = 24, TOP = 20;               // центр карты по x и высота поверхности
   let zLen = WORLD.Z;                     // длина «кадра», в котором строим (центр «Кроватей» строится в кадре длиной FIELD_Z)
@@ -517,7 +519,13 @@ function buildMap(world, map = 'field', bots = false) {
   // Возвращает посты ботов (офлайн): в синих домах у окон, которые смотрят на площадь и красную половину.
   // ============================================================
   function city() {
-    const HALF = WORLD.Z / 2 - 1;                 // 95 — последняя клетка красной половины
+    // v1.01: город строится в «кадре», сдвинутом на GAP от ангара (между ними — длинный пустырь, wasteland()).
+    // Внутри city() координаты прежние (город — z 17..95 и зеркально), синяя половина — зеркало и в кадре.
+    const real = world;
+    world = { set: (x, y, z, t) => real.set(x, y, z + GAP, t), get: (x, y, z) => real.get(x, y, z + GAP),
+      block: (x, y, z) => real.block(x, y, z + GAP) };
+    zLen = WORLD.Z - 2 * GAP;
+    const HALF = zLen / 2 - 1;                    // 95 — последняя клетка красной половины (в кадре)
     const C0 = 38;                                // первая улица города; от ворот ангара (z 16) до неё — пустырь
     const COLS = [[2, 16], [22, 42], [53, 73], [79, 93]]; // кварталы по x; между ними улицы, x 43..52 — проспект
     const ROWS = [[42, 59], [65, 83]];            // кварталы по z; между ними улица z 60..64; z 38..41 — первая улица
@@ -768,8 +776,8 @@ function buildMap(world, map = 'field', bots = false) {
     barricade(30, 38, 86); barricade(57, 65, 86);
     for (const [x, z] of [[35, 93], [60, 94], [5, 89], [90, 90]]) if (open(x, z)) setBoth(x, TOP + 1, z, B.BARREL);
     // генераторы монеток в павильонах: z 96 и 95 — один чуть ближе к синим, другой к красным (честно)
-    world.set(FLANK_GEN[0][0], TOP, FLANK_GEN[0][1], B.GOLD_PAD);
-    world.set(FLANK_GEN[1][0], TOP, FLANK_GEN[1][1], B.GOLD_PAD);
+    real.set(FLANK_GEN[0][0], TOP, FLANK_GEN[0][1], B.GOLD_PAD); // FLANK_GEN — в настоящих координатах
+    real.set(FLANK_GEN[1][0], TOP, FLANK_GEN[1][1], B.GOLD_PAD);
 
     // ============ Пустырь между ангаром и городом ============
     // Гаражи: ряд боксов 4×5 (ворота к городу), у некоторых провалилась крыша
@@ -806,9 +814,78 @@ function buildMap(world, map = 'field', bots = false) {
     for (const b of cand.slice(0, 10)) {
       const k = b.floors >= 4 ? 2 : 1, x1 = b.x0 + b.w - 1, z1 = b.z0 + b.d - 1;
       const px = b.cHigh && k >= b.ruinK ? b.x0 + b.cw : b.x0 + 1;
-      posts.push({ x: px + 0.5, y: F(k) + 1, z: mirrorZ(z1 - 1) + 0.5, yaw: 0, dx: 1, dz: 0, len: Math.max(1, x1 - 3 - px) });
+      posts.push({ x: px + 0.5, y: F(k) + 1, z: mirrorZ(z1 - 1) + GAP + 0.5, yaw: 0, dx: 1, dz: 0, len: Math.max(1, x1 - 3 - px) });
     }
+    world = real; zLen = WORLD.Z;
+    wasteland();
     return posts;
+  }
+
+  // ============ «Лозд», v1.01: длинный пустырь от ворот ангара (z 17) до гаражей перед городом (z GAP + 17) ============
+  // Настоящие координаты, синяя сторона — зеркально (setBoth). Грунтовка с плавным изгибом, по сторонам — поле:
+  // проплешины, холмы, рощицы, воронки, сгоревшие машины, столбы старой ЛЭП, ящики и мешки — укрытия.
+  function wasteland() {
+    const Z0 = 17, Z1 = GAP + 17;                 // от ворот до начала прежней дороги у гаражей
+    const free = (x, z) => x >= 2 && x <= WORLD.X - 3 && z >= Z0 && z < Z1 &&
+      world.get(x, TOP, z) === B.GRASS && world.get(x, TOP + 1, z) === B.AIR && world.get(x, TOP + 2, z) === B.AIR;
+    const roadX = (z) => 46 + Math.round(5 * Math.sin(Math.PI * (z - Z0) / (Z1 - Z0))); // изгиб: в начале и в конце x 46
+    const onRoad = (x, z) => x >= roadX(z) - 2 && x <= roadX(z) + 5;
+    // проплешины
+    for (let x = 1; x <= WORLD.X - 2; x++) for (let z = Z0; z < Z1; z++) if (free(x, z) && rnd() < 0.08) setBoth(x, TOP, z, B.DIRT);
+    // дорога шириной 4
+    for (let z = Z0; z < Z1; z++) for (let x = roadX(z); x <= roadX(z) + 3; x++) setBoth(x, TOP, z, rnd() < 0.2 ? B.DIRT : B.PATH);
+    // холмы — не на дороге
+    for (let n = 0; n < 9; n++) {
+      const x = 6 + Math.floor(rnd() * (WORLD.X - 12)), z = Z0 + 6 + Math.floor(rnd() * (Z1 - Z0 - 12)), r = 3 + Math.floor(rnd() * 3);
+      if (Math.abs(x - roadX(z) - 1.5) > r + 3) hill(x, z, r);
+    }
+    // рощицы по 2–4 дерева
+    for (let n = 0; n < 10; n++) {
+      const cx = 5 + Math.floor(rnd() * (WORLD.X - 10)), cz = Z0 + 4 + Math.floor(rnd() * (Z1 - Z0 - 8));
+      for (let k = 2 + Math.floor(rnd() * 3); k > 0; k--) {
+        const x = cx + Math.floor(rnd() * 9) - 4, z = cz + Math.floor(rnd() * 9) - 4;
+        if (free(x, z) && !onRoad(x, z) && x > 3 && x < WORLD.X - 4) tree(x, TOP + 1, z);
+      }
+    }
+    // воронки: яма 1–2 блока, на дне грязь
+    for (let n = 0; n < 14; n++) {
+      const cx = 3 + rnd() * (WORLD.X - 6), cz = Z0 + 3 + rnd() * (Z1 - Z0 - 6), r = 1.4 + rnd() * 1.4;
+      for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) for (let z = Math.floor(cz - r); z <= Math.ceil(cz + r); z++) {
+        if (!free(x, z) || onRoad(x, z)) continue;
+        const dd = Math.hypot(x + 0.5 - cx, z + 0.5 - cz);
+        if (dd >= r) continue;
+        const depth = dd < r * 0.5 ? 2 : 1;
+        for (let k = 0; k < depth; k++) setBoth(x, TOP - k, z, B.AIR);
+        setBoth(x, TOP - depth, z, rnd() < 0.5 ? B.DIRT : B.MUD);
+      }
+    }
+    // сгоревшая машина 2×4
+    const wreck = (x0, z0) => {
+      for (let x = x0; x <= x0 + 1; x++) for (let z = z0; z <= z0 + 3; z++) if (!free(x, z)) return;
+      for (let x = x0; x <= x0 + 1; x++) for (let z = z0; z <= z0 + 3; z++) {
+        setBoth(x, TOP + 1, z, rnd() < 0.3 ? B.CONCRETE_D : B.METAL);
+        if (z === z0 + 1 || z === z0 + 2) setBoth(x, TOP + 2, z, rnd() < 0.5 ? B.CONCRETE_D : B.METAL);
+      }
+    };
+    for (const t of [0.22, 0.48, 0.71]) { const z = Math.floor(Z0 + t * (Z1 - Z0)); wreck(t < 0.5 ? roadX(z) - 4 : roadX(z) + 6, z); }
+    wreck(20, Z0 + 30); wreck(74, Z0 + 55);
+    // старая ЛЭП вдоль дороги: столбы через 12 блоков, у части обломан верх
+    for (let z = Z0 + 6; z < Z1 - 4; z += 12) {
+      const x = roadX(z) + 8;
+      if (!free(x, z)) continue;
+      const h = rnd() < 0.3 ? 2 + Math.floor(rnd() * 2) : 6;
+      for (let y = TOP + 1; y <= TOP + h; y++) setBoth(x, y, z, B.LOG);
+      if (h === 6) { setBoth(x - 1, TOP + 6, z, B.LOG); setBoth(x + 1, TOP + 6, z, B.LOG); }
+    }
+    // ящики, бочки, мешки — укрытия на поле
+    for (let n = 0; n < 14; n++) {
+      const x = 4 + Math.floor(rnd() * (WORLD.X - 8)), z = Z0 + 4 + Math.floor(rnd() * (Z1 - Z0 - 8));
+      if (!free(x, z) || onRoad(x, z)) continue;
+      const r = rnd(), t = r < 0.4 ? B.CRATE : r < 0.75 ? B.SANDBAG : B.BARREL;
+      setBoth(x, TOP + 1, z, t);
+      if (free(x + 1, z)) setBoth(x + 1, TOP + 1, z, t);
+      if (t === B.CRATE && rnd() < 0.5) setBoth(x, TOP + 2, z, t);
+    }
   }
 
   if (duel) rear();  // тыл «Бахмута»: ангар, дорога к своей траншее (с обеих сторон)
@@ -869,5 +946,6 @@ function buildMap(world, map = 'field', bots = false) {
 
   // живая трава на травяных блоках (grass.js) и лес вокруг (forest.js)
   Grass.build(world);
+  Minimap.build(world); // миникарта справа снизу (minimap.js) — местность перерисуется заново
   Forest.build(world.scene, TOP, duel); // в «Бахмуте» — мёртвый лес
 }

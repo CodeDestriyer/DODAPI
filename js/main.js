@@ -298,6 +298,7 @@ function loop(now) {
   App.world.update();
   Grass.update(dt);
   Ash.update(dt);
+  Minimap.update(dt);
   Input.endFrame();
   App.renderer.render(App.scene, App.camera);
   // рука с предметом — поверх мира (стираем глубину), чтобы не проваливалась в блоки (v0.52)
