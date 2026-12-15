@@ -400,15 +400,15 @@ const UI = {
     if (s) t.textContent = ITEMS[s.id].name + (s.n > 1 ? ' ×' + s.n : '');
   },
 
-  // Строка сверху справа: онлайн — чьи кровати стоят; «Зачистка» — сколько террористов осталось и время
+  // Строка сверху справа: онлайн — чьи кровати стоят; офлайн — кровати, сколько ботов осталось и время
   top() {
     let h;
     if (Game.single()) {
       const sec = Game.phase === 'play' || Game.phase === 'end' ? Math.floor(Game.time - Game.huntStart) : 0;
-      const bed = MAP.beds[Game.myTeam] ? '🛏️ стоит' : '✋ не стоит!';
-      const who = Game.mode === 'trench' ? 'Врагов в окопах' : 'Террористов';
-      const att = Game.mode === 'trench' ? Mobs.attackersLeft() : 0; // «Окопы» v0.84: сколько врагов сейчас бежит в атаку
-      h = `<span>🎯 ${who}: ${Mobs.defendersLeft()}/${Mobs.defenders()}</span>${att ? `<span style="color:#ff8a6a">⚔ Атакуют: ${att}</span>` : ''}<span>⏱ ${clockText(sec)}</span><span>Кровать: ${bed}</span>`;
+      const bed = !Game.beds[Game.myTeam] ? '❌ сломана' : MAP.beds[Game.myTeam] ? '🛏️ стоит' : '✋ не стоит!';
+      const theirs = Game.bedStanding(Game.enemyTeam()) ? '🛏️ стоит' : '❌ сломана';
+      const att = Mobs.attackersLeft(); // сколько ботов сейчас бежит в атаку
+      h = `<span>🎯 Оборона: ${Mobs.defendersLeft()}/${Mobs.defenders()}</span>${att ? `<span style="color:#ff8a6a">⚔ Атакуют: ${att}</span>` : ''}<span>⏱ ${clockText(sec)}</span><span>Твоя кровать: ${bed}</span><span style="color:${TEAMS[Game.enemyTeam()].css}">Их кровать: ${theirs}</span>`;
     } else {
       const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${!Game.beds[t] ? '❌ сломана' : MAP.beds[t] ? '🛏️ стоит' : '✋ не стоит!'}</span>`;
       h = bed(0) + bed(1);
@@ -424,11 +424,11 @@ const UI = {
     $('endTitle').style.color = won ? '#ffd84a' : '#ff6a6a';
     $('endText').textContent = `Победили «${TEAMS[winner].name}».`;
     if (Game.single()) {
-      const sec = Math.floor(Game.time - Game.huntStart), n = Mobs.defenders(), tr = Game.mode === 'trench';
-      $('endTitle').textContent = won ? (tr ? '🏆 ТРАНШЕИ ВЗЯТЫ!' : '🏆 ЗАЧИСТКА ЗАВЕРШЕНА!') : 'Поражение';
+      const sec = Math.floor(Game.time - Game.huntStart), tr = Game.map === 'trench';
+      $('endTitle').textContent = won ? (tr ? '🏆 БАХМУТ ВЗЯТ!' : '🏆 ПОЛЕ ЗА ТОБОЙ!') : 'Поражение';
       $('endText').textContent = won
-        ? `Все ${n} ${tr ? 'вражеских солдат' : 'террористов'} уничтожены за ${clockText(sec)}. Смертей: ${Game.deaths}.`
-        : `Ты погиб, а кровать не стояла. ${tr ? 'Врагов' : 'Террористов'} убито: ${n - Mobs.defendersLeft()} из ${n}.`;
+        ? `Кровать врага сломана, все добиты за ${clockText(sec)}. Убито врагов: ${Game.kills}. Смертей: ${Game.deaths}.`
+        : `Ты погиб, а кровать не стояла. Убито врагов: ${Game.kills}.`;
       $('again').textContent = 'Ещё раз';
     }
     $('again').hidden = !Net.isHost;

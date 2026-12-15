@@ -425,16 +425,16 @@ const Mobs = {
   init(scene) {
     this.scene = scene;
     this.list.forEach((m) => m.view.dispose());
-    // каждый второй (нечётный номер) — с АК-47; у обоих игроков одинаково, потому что MAP.mobs одинаковый
-    // в «Зачистке» автомат у всех
-    // в «Окопах» (v0.64) очередями бьют только пулемётчики — у их поста mg: true, остальные — стрелки с винтовками
-    const ak = (i) => Game.mode === 'hunt' || (Game.mode === 'trench' ? !!MAP.mobs[i].mg : i % 2 === 1);
-    const style = Game.mode === 'trench' ? 'ww' : '';
+    // Боты есть только офлайн (v0.99; с другом на карте ботов нет — MAP.mobs пустой).
+    // На «Поле» автомат у всех; в «Бахмуте» очередями бьют только пулемётчики — у их поста mg: true, остальные — стрелки с винтовками
+    const trench = Game.map === 'trench';
+    const ak = (i) => (trench ? !!MAP.mobs[i].mg : true);
+    const style = trench ? 'ww' : '';
     this.list = MAP.mobs.map((post, i) => ({ post, ak: ak(i), view: new MobView(scene, ak(i), -1, style) }));
-    // «Окопы» (v0.84): места для атакующих — в начале все «мертвы», оживают, когда враг идёт в атаку (wave)
-    if (Game.mode === 'trench') for (let k = 0; k < TRENCH.assault.max; k++) {
+    // места для атакующих — в начале все «мертвы», оживают, когда враг идёт в атаку (waves)
+    if (Game.single()) for (let k = 0; k < ASSAULT.max; k++) {
       const post = { x: 0, y: 0, z: 0, yaw: 0, dx: 1, dz: 0, len: 0, assault: true };
-      this.list.push({ post, ak: false, assault: true, view: new MobView(scene, false, -1, style) });
+      this.list.push({ post, ak: !trench, assault: true, view: new MobView(scene, !trench, -1, style) }); // на «Поле» — с АК, как вся оборона
     }
     this.tracerMat = new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9 });
     this.reset();
@@ -454,7 +454,7 @@ const Mobs = {
       if (m.assault) { m.alive = false; m.view.setAlive(false); } // атакующие появятся в атаке
     }
     this.time = 0;
-    if (Game.mode === 'trench') this.waveT = this.rand(TRENCH.assault.first); // когда первая атака
+    if (Game.single()) this.waveT = this.rand(ASSAULT.first); // когда первая атака
     this.alertT = -1e9; // до какого времени тревога (все начеку)
     this.ground = undefined; // уровень земли (считается в thinkSmart)
     this.intel = null;  // v0.69: где тебя видели последний раз — знают все {p, t, key}
@@ -469,7 +469,7 @@ const Mobs = {
     if (MOB.smart) return this.thinkSmart(dt, targets); // «Зачистка» (v0.69) — умные террористы, см. ниже
     const W = App.world;
     this.time += dt;
-    if (Game.mode === 'trench') this.waves(dt); // враг идёт в атаку (v0.84)
+    if (Game.single()) this.waves(dt); // враг идёт в атаку из своего ангара
     for (const m of this.list) {
       if (!m.alive) {
         m.respawnT -= dt;
@@ -574,28 +574,30 @@ const Mobs = {
   rand([a, b]) { return a + Math.random() * (b - a); },
 
   // ============================================================
-  // АТАКА ВРАГА («Окопы», v0.84, просьба владельца). Числа — TRENCH.assault в config.js.
-  // Раз в случайное время (every) из вражеского тыла (дальний край карты) выходят 3–4 солдата и идут на ближайшего
+  // АТАКА ВРАГА (офлайн, обе карты; v0.84 в «Окопах», v0.99 — везде). Числа — ASSAULT в config.js.
+  // Раз в случайное время (every) из вражеского ангара выходят 3–4 солдата и идут на ближайшего
   // из вас (ты или твои рядовые) перебежками: advance секунд бегут по пути (поиск пути рядовых — обходят проволоку),
   // увидели цель — залегают и shoot секунд стреляют, потом снова бегут. Ближе close — стреляют без перебежек.
-  // Атака бывает, пока в окопах врага кто-то жив. Атакующие считаются врагами: для победы их тоже надо перебить.
+  // Подкрепление идёт, пока их кровать стоит. Атакующие считаются врагами: для победы их тоже надо перебить.
   // ============================================================
   waves(dt) {
-    const A = TRENCH.assault;
-    if (Game.phase !== 'play' || this.defendersLeft() === 0) return;
+    const A = ASSAULT, e = Game.enemyTeam();
+    if (Game.phase !== 'play' || !Game.bedStanding(e)) return;
     if ((this.waveT -= dt) > 0) return;
     this.waveT = this.rand(A.every);
     const free = this.list.filter((m) => m.assault && !m.alive);
     const n = Math.min(free.length, this.randInt(A.size));
     if (!n) return;
-    const W = App.world, z = WORLD.Z - 3, cx = 8 + Math.floor(Math.random() * (WORLD.X - 16));
-    // где встать в колонке x: первая свободная клетка над землёй, и над ней тоже свободно (не в стволе дерева)
-    // (ищем сверху вниз: под картой пусто; стоит на дереве — выше 24 — не годится, берём соседнюю колонку)
-    const ground = (x) => { let y = WORLD.Y - 3; while (y > 1 && !W.block(x, y - 1, z)) y--; return y > 1 && y <= 24 ? y : -1; };
+    // выходят из ворот своего ангара (у точки возрождения синих), цепью поперёк
+    const W = App.world, sp = MAP.spawns[e], z = Math.floor(sp.z), cx = Math.floor(sp.x);
+    // где встать в колонке x: первая свободная клетка над полом (ищем от пола ангара вниз — над головой крыша),
+    // и над ней тоже свободно (не в ящике)
+    const ground = (x) => { let y = Math.floor(sp.y) + 2; while (y > 1 && !W.block(x, y - 1, z)) y--;
+      return y > 1 && !W.block(x, y, z) && !W.block(x, y + 1, z) ? y : -1; };
     for (let k = 0; k < n; k++) {
       const m = free[k];
-      let x = Math.max(2, Math.min(WORLD.X - 3, Math.round(cx + (k - (n - 1) / 2) * 2.5))), y = ground(x);
-      for (let t = 0; y < 0 && t < 6; t++) { x = x < WORLD.X - 3 ? x + 1 : 2; y = ground(x); }
+      let x = Math.round(cx + (k - (n - 1) / 2) * 2), y = ground(x);
+      for (let t = 0; y < 0 && t < 6; t++) { x++; y = ground(x); }
       if (y < 0) continue;
       Object.assign(m, { x: x + 0.5, y, z: z + 0.5, vy: 0, yaw: 0, hp: MOB.hp, alive: true, tgt: null, react: 0, pitch: 0,
         fireT: 0, burstLeft: 0, seenAt: null, seenT: -1e9, seenKey: null, path: null, repathT: 0,
@@ -605,7 +607,7 @@ const Mobs = {
       m.view.setAlive(true); m.view.snap(m.x, m.y, m.z, 0); m.view.setHp(m.hp);
     }
     Sound.play('whistle');
-    UI.feed(`⚠ Свисток! Враг пошёл в атаку — ${n} солдата бегут на твои окопы`);
+    UI.feed(`⚠ Свисток! Враг пошёл в атаку — ${n} ${n > 4 ? 'солдат' : 'солдата'} выбежали из их ангара`);
     this.sendT = 0;
   },
   // Штрафы для поиска пути: клетки на путях других атакующих и вокруг них дороже — каждый ищет свою дорожку
@@ -626,7 +628,7 @@ const Mobs = {
   defenders() { return this.list.filter((m) => !m.assault).length; },
 
   assaultThink(m, dt, eye, targets) {
-    const A = TRENCH.assault;
+    const A = ASSAULT;
     const best = this.see(m, eye, targets, A.range);
     // видит цель: залёг и стреляет (или она совсем близко — стреляет без перебежек)
     if (best && (m.shootT > 0 || m.advT <= 0 || best.d < A.close)) {
@@ -657,7 +659,8 @@ const Mobs = {
   },
 
   // ============================================================
-  // УМНЫЕ ТЕРРОРИСТЫ («Зачистка», v0.69). Только у хоста. Числа — HUNT.mob в config.js.
+  // УМНЫЕ ТЕРРОРИСТЫ (офлайн на «Поле», v0.69). Только у хоста. Числа — HUNT.mob в config.js.
+  // Атакующие из ангара (m.assault) думают по-своему — assaultThink, как в «Бахмуте».
   // Каждый живёт по простым состояниям (m.state):
   //  'post'  — ходит по посту, ничего не знает;
   //  'fight' — видит цель и бьёт очередями; отстрелял 1–2 очереди — 'hide';
@@ -672,11 +675,12 @@ const Mobs = {
     const W = App.world;
     this.time += dt;
     this.trackTargets(dt, targets);
-    // где стоят ноги на земле (поле): самый низкий пост — это холл, он на земле
-    if (this.ground === undefined) this.ground = Math.min(...this.list.map((m) => Math.floor(m.post.y)));
+    this.waves(dt); // подкрепление из их ангара, пока их кровать стоит
+    // где стоят ноги на земле (поле): самый низкий пост — это холл, он на земле (места атакующих не в счёт — у них поста нет)
+    if (this.ground === undefined) this.ground = Math.min(...this.list.filter((m) => !m.assault).map((m) => Math.floor(m.post.y)));
     const intel = this.intel && this.time - this.intel.t < MOB.intelTime ? this.intel : null;
     for (const m of this.list) {
-      if (!m.alive) continue; // в «Зачистке» убитые не возвращаются
+      if (!m.alive) continue; // офлайн убитые не возвращаются
       // выломали пол — падает (пока не бежит по пути: на пути пол есть)
       if (!m.path && !W.solid(Math.floor(m.x), Math.floor(m.y - 0.01), Math.floor(m.z))) {
         m.vy = (m.vy || 0) - PLAYER.gravity * dt;
@@ -688,6 +692,7 @@ const Mobs = {
 
       const eye = new THREE.Vector3(m.x, m.y + 1.55, m.z);
       if (this.antiDrone(m, dt, eye)) { m.view.setTarget(m.x, m.y, m.z, m.yaw); m.view.aimPitch = m.pitch; continue; } // дрон — важнее всего
+      if (m.assault) { this.assaultThink(m, dt, eye, targets); m.view.setTarget(m.x, m.y, m.z, m.yaw); m.view.aimPitch = m.pitch; continue; }
       // что он знает о тебе: своё (видел сам) свежее общего
       const own = m.seenAt && this.time - m.seenT < MOB.memory ? m.seenAt : null;
       const threat = own || (intel ? intel.p : null);

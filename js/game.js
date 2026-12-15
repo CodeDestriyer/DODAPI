@@ -6,21 +6,23 @@
 // Кто что решает:
 //  • каждый игрок сам двигает себя, сам ставит/ломает блоки и сам
 //    считает своё здоровье (а сопернику сообщает, что случилось);
-//  • хост (создатель комнаты) считает генераторы, ведёт боевиков (mobs.js) и объявляет победу.
+//  • хост (создатель комнаты) считает генераторы и объявляет победу.
 //
-// Одиночные миссии — «Зачистка» (mode = 'hunt') и «Окопы» (mode = 'trench', v0.77): сети нет, игрок сам себе
-// хост (Net.isHost = true), поэтому генераторы и боевики работают как обычно. Цель — перебить всех врагов.
-// Числа миссии — MISSIONS[mode] в config.js (HUNT, TRENCH).
+// Две карты — «Поле» (map = 'field') и «Бахмут» (map = 'trench'), одинаковые для обоих режимов (v0.99):
+//  • mode 'beds' — с другом по сети, ботов на карте нет;
+//  • mode 'bots' — офлайн: сети нет, игрок сам себе хост (Net.isHost = true). Вместо соперника — боты (mobs.js):
+//    держат оборону на своей половине, из их ангара идут атаки, пока их кровать стоит. Победа — сломать кровать
+//    и добить оставшихся. Бюджет вместо фарма. Числа ботов — MISSIONS[map] в config.js (HUNT для «Поля», TRENCH для «Бахмута»).
 // ============================================================
 
 const Game = {
   free: false,        // тестовый режим: лавка бесплатная, монеток нет вообще
   phase: 'solo',      // 'solo' — один в комнате (тренировка), 'countdown', 'play', 'end'
-  mode: 'beds',       // 'beds' — онлайн с кроватями, 'hunt' — одиночная «Зачистка», 'trench' — одиночная «Окопы»
-  map: 'field',       // карта «Кроватей» (v0.94): 'field' — «Поле», 'trench' — «Окопы» на двоих (выбирает хост)
-  kills: 0,           // «Зачистка»: сколько террористов убил (ты и твои рядовые)
-  deaths: 0,          // «Зачистка»: сколько раз умер
-  huntStart: 0,       // «Зачистка»: когда начался бой (для времени на экране победы)
+  mode: 'beds',       // 'beds' — с другом по сети, 'bots' — офлайн против ботов (v0.99)
+  map: 'field',       // карта: 'field' — «Поле», 'trench' — «Бахмут» (онлайн выбирает хост)
+  kills: 0,           // офлайн: сколько ботов убил (ты и твои рядовые)
+  deaths: 0,          // офлайн: сколько раз умер
+  huntStart: 0,       // офлайн: когда начался бой (для времени на экране победы)
   topT: 0,            // когда обновить строку сверху
   myTeam: 0,
   myName: 'Игрок',
@@ -57,18 +59,18 @@ const Game = {
   init(name, team, mode, map) {
     this.myName = name;
     this.myTeam = team;
-    this.mode = MISSIONS[mode] ? mode : 'beds';
-    this.map = this.mode === 'beds' && map === 'trench' ? 'trench' : 'field';
-    // враги одиночных миссий сильнее обычных боевиков — их числа накладываем поверх (config.js, HUNT / TRENCH)
+    this.mode = mode === 'bots' ? 'bots' : 'beds';
+    this.map = map === 'trench' ? 'trench' : 'field';
+    // числа ботов офлайна накладываем поверх обычных (config.js, HUNT — «Поле», TRENCH — «Бахмут»)
     const M = this.mission();
     Object.assign(MOB, MOB_DEFAULT, M ? M.mob : {});
     Object.assign(MOB_AK, MOB_AK_DEFAULT, M ? M.ak : {});
     Object.assign(SOLDIER, SOLDIER_DEFAULT, M ? M.soldier : {});
-    setAtmosphere(this.map === 'trench' ? 'trench' : this.mode); // небо, туман, пепел (main.js); «Окопы» на двоих — та же погода
-    buildMap(App.world, this.mode, this.map); // карта режима нужна сразу: по ней расставляются торговцы, боевики, генераторы
+    setAtmosphere(this.map); // небо, туман, пепел (main.js)
+    buildMap(App.world, this.map, this.single()); // карта нужна сразу: по ней расставляются торговцы, боты, генераторы
     App.player.hand.setTeam(team);
     this.traders = [];
-    MAP.shops.forEach((s, i) => { if (s) this.traders[i] = new Trader(App.scene, s, i); }); // в «Зачистке» торговец только твой
+    MAP.shops.forEach((s, i) => { if (s) this.traders[i] = new Trader(App.scene, s, i); });
     Mobs.init(App.scene);
     Soldiers.init(App.scene);
     this.makeGenVisuals();
@@ -91,14 +93,8 @@ const Game = {
   },
 
   resetRound() {
-    buildMap(App.world, this.mode, this.map);
-    this.beds = [true, true];
-    if (this.single()) { // одиночная миссия: вражеской кровати нет (своя стоит — на ней возрождаешься)
-      const e = this.enemyTeam();
-      if (MAP.beds[e]) for (const c of MAP.beds[e]) App.world.set(...c, B.AIR);
-      MAP.beds[e] = null;
-      this.beds[e] = false;
-    }
+    buildMap(App.world, this.map, this.single());
+    this.beds = [true, true]; // офлайн у ботов тоже есть кровать — в их ангаре (v0.99)
     this.kills = 0; this.deaths = 0; this.huntStart = this.time;
     this.gens = MAP.gens.map((g) => ({ ...g, ...GEN_TYPES[g.type], count: 0, t: 0 }));
     this.pickT = this.gens.map(() => 0);
@@ -117,7 +113,7 @@ const Game = {
     Soldiers.clear(); // рядовые — только на один матч
     App.player.spawnAt(MAP.spawns[this.myTeam]);
     if (this.remote) { this.remote.setVisible(true); this.remote.lastPos.set(0, 0, 0); }
-    this.cash = this.single() ? this.mission().budget : 0; // одиночные миссии: бюджет на весь штурм, не в ячейках
+    this.cash = this.single() ? this.mission().budget : 0; // офлайн: бюджет на весь бой, не в ячейках
   },
 
   // Хост и гость вызывают это одновременно по сообщению 'start'
@@ -130,20 +126,20 @@ const Game = {
     UI.closeChest();
     UI.hideEnd();
     UI.lobby('');
-    if (this.mode === 'hunt') UI.feed('Зачистка: убей всех террористов в многоэтажке. Они не возвращаются.');
-    if (this.mode === 'trench') UI.feed('Окопы: выбей врага из обеих линий траншей. Колючая проволока режет — обходи или режь.');
-    if (this.map === 'trench') UI.feed('Карта «Окопы»: ангар соперника на другом конце. Посреди полосы — генератор монеток, проволока режет.');
+    if (this.single()) UI.feed(`Против ботов: их кровать — в синем ангаре. Пока она стоит, к ним идёт подкрепление. Сломай её и добей всех.`);
+    if (this.map === 'trench') UI.feed(this.single() ? 'Бахмут: враг в своей траншее, колючая проволока режет — обходи или режь.'
+      : 'Бахмут: ангар соперника на другом конце. Посреди полосы — генератор монеток, проволока режет.');
     UI.hud();
   },
 
-  // ---------- Одиночные миссии («Зачистка», «Окопы») ----------
-  single() { return !!MISSIONS[this.mode]; },
-  mission() { return MISSIONS[this.mode] || null; },
-  enemyName() { return this.mode === 'trench' ? 'Вражеский солдат' : this.mode === 'hunt' ? 'Террорист' : 'Боевик'; },
+  // ---------- Офлайн против ботов (v0.99) ----------
+  single() { return this.mode === 'bots'; },
+  mission() { return this.single() ? MISSIONS[this.map] : null; },
+  enemyName() { return this.map === 'trench' ? 'Вражеский солдат' : 'Террорист'; },
   mobsLeft() { return Mobs.list.filter((m) => m.alive).length; },
-  // Всех перебил — победа (проверяем часто: террорист может и сам упасть с крыши)
+  // Их кровать сломана и все добиты — победа (проверяем часто: бот может и сам упасть с крыши)
   checkHunt() {
-    if (this.phase === 'play' && this.mobsLeft() === 0) this.endMatch(this.myTeam);
+    if (this.phase === 'play' && !this.bedStanding(this.enemyTeam()) && this.mobsLeft() === 0) this.endMatch(this.myTeam);
   },
 
   endMatch(winner) {
@@ -190,7 +186,7 @@ const Game = {
         }
       }
     }
-    // «Зачистка»: строка сверху (сколько осталось, время) и проверка победы
+    // офлайн: строка сверху (сколько осталось, время) и проверка победы
     if (this.single() && (this.topT -= dt) <= 0) { this.topT = 0.25; UI.top(); this.checkHunt(); }
     this.wireUpdate(dt);
 

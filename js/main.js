@@ -59,9 +59,9 @@ function setupScene() {
 }
 
 // ---------- Погода карты (v0.64) ----------
-// Обычная карта — голубое небо; «Окопы» — свинцовое небо, низкие тучи, густой туман, блёклый мир и пепел в воздухе.
-function setAtmosphere(mode) {
-  const M = mode === 'trench' ? TRENCH : null;
+// «Поле» — голубое небо; «Бахмут» — свинцовое небо, низкие тучи, густой туман, блёклый мир и пепел в воздухе.
+function setAtmosphere(map) {
+  const M = map === 'trench' ? TRENCH : null;
   const sky = M ? M.sky : 0x8cc4f0;
   App.scene.background = new THREE.Color(sky);
   App.scene.fog.color.setHex(sky);
@@ -138,7 +138,7 @@ function setupMenu() {
   };
   $('goOnline').onclick = () => showScreen('online');
   $('goOffline').onclick = () => showScreen('offline');
-  // карта для игры с другом (v0.94): выбирает тот, кто создаёт комнату; гость получает её в 'start'
+  // карта (v0.99 — общая для онлайна и офлайна): онлайн выбирает тот, кто создаёт комнату; гость получает её в 'start'
   let mapPick = localStorage.getItem('nk_map') === 'trench' ? 'trench' : 'field';
   const mapBtns = document.querySelectorAll('#mapPick button');
   const showMap = () => mapBtns.forEach((b) => b.classList.toggle('on', b.dataset.map === mapPick));
@@ -189,17 +189,11 @@ function setupMenu() {
     Net.join(mode(), code);
   };
 
-  // «Офлайн» = одиночная «Зачистка»: без комнаты и без сети — сам себе хост (генераторы и террористы работают)
+  // «Офлайн» (v0.99): та же карта, что онлайн, но вместо соперника — боты. Без комнаты и без сети — сам себе хост
+  // (боты работают). Ты всегда за красных — боты на синей половине и в синем ангаре.
   $('solo').onclick = () => {
     Net.isHost = true;
-    startGame(name(), 0, test(), 'hunt'); // в «Зачистке» ты всегда на красной базе — застройка террористов на синей стороне
-    Game.startMatch();
-  };
-
-  // Одиночная миссия «Окопы» (v0.64): так же без сети, ты на красной стороне, враг в траншеях у дальнего края
-  $('trench').onclick = () => {
-    Net.isHost = true;
-    startGame(name(), 0, test(), 'trench');
+    startGame(name(), 0, test(), 'bots', mapPick);
     Game.startMatch();
   };
 
@@ -234,7 +228,7 @@ function startGame(name, team, free, mode, map) {
   Hero.stop();
   UI.init();
   Game.free = !!free; // тестовый режим — всё бесплатно
-  Game.init(name, team, mode, map); // mode 'hunt' — «Зачистка», 'trench' — «Окопы», иначе обычная онлайн-игра; map — карта онлайна
+  Game.init(name, team, mode, map); // mode 'bots' — офлайн против ботов, иначе игра с другом; map — 'field' «Поле» / 'trench' «Бахмут»
   App.lock();
 }
 
