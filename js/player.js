@@ -94,6 +94,12 @@ class LocalPlayer {
             }
           }
         }
+    // вездеходы тоже твёрдые (v0.86, car.js): сквозь них не пройти, на них можно стоять
+    const car = Car.bodyHit(px, py, pz, hw, H);
+    if (car) {
+      if (!res) res = car;
+      else { res.top = Math.max(res.top, car.top); res.bottom = Math.min(res.bottom, car.bottom); res.x0 = Math.min(res.x0, car.x0); res.x1 = Math.max(res.x1, car.x1); res.z0 = Math.min(res.z0, car.z0); res.z1 = Math.max(res.z1, car.z1); }
+    }
     return res;
   }
 
@@ -144,12 +150,16 @@ class LocalPlayer {
     // piloting — летим на FPV-дроне (drone.js): мышь и клавиши у дрона, тело просто стоит
     const ctl = Input.locked && !this.piloting;
     if (ctl) {
-      this.yaw -= Input.dx * 0.0022;
-      this.pitch -= Input.dy * 0.0022;
+      // в бинокль (v0.84) мышь медленнее — во столько раз, во сколько приблизили, иначе прицел скачет
+      const sens = 0.0022 * (this.binoc && this.aiming ? this.camera.fov / PLAYER.fov : 1);
+      this.yaw -= Input.dx * sens;
+      this.pitch -= Input.dy * sens;
       this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch));
     }
 
-    if (!this.frozen) {
+    // driving — сидим в вездеходе (car.js): тело ставит машина, мышь смотрит по сторонам
+    if (!this.frozen && !this.driving) {
+      Car.pushOut(this.pos, PLAYER.width / 2); // машина наехала — вытолкнуло вбок
       // ----- куда хотим идти -----
       let fx = 0, fz = 0;
       if (ctl) {
@@ -284,14 +294,34 @@ const ItemMeshes = {
       box(0.065, 0.025, 0.065, 0x1e1f22, 0, -0.02);                   // насечки на рукояти
       box(0.065, 0.025, 0.065, 0x1e1f22, 0, -0.08);
       box(0.07, 0.03, 0.07, 0x1e1f22, 0, -0.145);                     // навершие
-    } else if (what.kind === 'sledge') {
-      this.buildSledge(g, basic);
     } else if (what.kind === 'gun' && what.gun === 'ak') {
       this.buildAK(g, basic);
     } else if (what.kind === 'fpv') {
       const m = Drone.buildModel(-1); // дрон в руке: держим снизу, пропеллеры стоят
       m.scale.setScalar(0.55); m.position.set(0, 0.06, -0.05);
       g.add(m);
+    } else if (what.kind === 'binoc') {
+      // бинокль (v0.84): две тёмные трубы с перемычкой, спереди линзы с синим отблеском, сзади окуляры
+      const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); g.add(m); return m; };
+      for (const sx of [-1, 1]) {
+        box(0.1, 0.1, 0.22, 0x2e3329, sx * 0.07, 0.05, 0);          // труба
+        box(0.106, 0.04, 0.12, 0x23271f, sx * 0.07, 0.05, 0.01);   // резиновая накладка
+        box(0.11, 0.11, 0.05, 0x1c1e1a, sx * 0.07, 0.05, -0.12);   // объектив
+        box(0.07, 0.07, 0.004, 0x3d6a8a, sx * 0.07, 0.05, -0.147); // линза
+        box(0.075, 0.075, 0.05, 0x151714, sx * 0.07, 0.05, 0.13);  // окуляр
+      }
+      box(0.06, 0.04, 0.1, 0x1c1e1a, 0, 0.06, 0.02);                // перемычка
+      box(0.03, 0.04, 0.04, 0x55584f, 0, 0.09, 0.02);               // колёсико фокуса
+    } else if (what.kind === 'smoke') {
+      // дымовая граната (v0.84): серо-зелёный цилиндр (две коробки накрест), белая полоса, тёмная крышка, рычаг и кольцо
+      const box = (w, h, d, c, x, y, z, ry = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); m.rotation.y = ry; g.add(m); return m; };
+      box(0.09, 0.17, 0.09, 0x5b6048, 0, 0.02, 0);
+      box(0.09, 0.17, 0.09, 0x535842, 0, 0.02, 0, Math.PI / 4);
+      box(0.096, 0.025, 0.096, 0xe8e8e0, 0, 0.04, 0);               // белая полоса — «дым»
+      box(0.096, 0.025, 0.096, 0xe8e8e0, 0, 0.04, 0, Math.PI / 4);
+      box(0.06, 0.035, 0.06, 0x2a2c30, 0, 0.12, 0);                 // крышка-запал
+      box(0.02, 0.15, 0.025, 0x8a8c88, 0.05, 0.06, 0);              // рычаг вдоль корпуса
+      box(0.04, 0.04, 0.008, 0xb0b2ae, -0.04, 0.15, 0);             // кольцо чеки
     } else if (what.kind === 'medkit') {
       // аптечка: оливковая сумка-коробка, белый крест на боку, ручка сверху, застёжки
       const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); g.add(m); return m; };
@@ -387,23 +417,6 @@ const ItemMeshes = {
   },
 };
 
-// Кувалда (v0.55): деревянная рукоять вверх (+y) из правого кулака (начало координат), сверху — тяжёлый стальной боёк поперёк.
-ItemMeshes.buildSledge = function (g, basic) {
-  const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); g.add(m); return m; };
-  const WOOD = 0xa0703c, WOOD_D = 0x76502a, STEEL = 0x50555c, STEEL_L = 0x7a8088, STEEL_D = 0x2c2f33;
-  const L = SLEDGE_HOLD.len; // длина рукояти
-  box(0.05, L, 0.05, WOOD, 0, L / 2 - 0.15, 0);        // рукоять: от -0.15 (под кулаком) вверх
-  box(0.054, 0.012, 0.054, WOOD_D, 0, 0.0, 0);         // обмотка снизу (тёмные полоски)
-  box(0.054, 0.012, 0.054, WOOD_D, 0, -0.06, 0);
-  box(0.058, 0.03, 0.058, WOOD_D, 0, -0.14, 0);        // утолщение на конце рукояти
-  const top = L - 0.15;                                // где кончается рукоять
-  box(0.11, 0.12, 0.3, STEEL, 0, top + 0.02, 0);       // боёк
-  box(0.114, 0.02, 0.3, STEEL_L, 0, top + 0.075, 0);   // светлая кромка сверху
-  box(0.12, 0.13, 0.03, STEEL_D, 0, top + 0.02, 0.155); // торцы бойка (потемнее)
-  box(0.12, 0.13, 0.03, STEEL_D, 0, top + 0.02, -0.155);
-  box(0.07, 0.05, 0.07, STEEL_D, 0, top - 0.055, 0);   // клин, где рукоять входит в боёк
-};
-
 ItemMeshes.buildRPG = function (g, basic) {
   // РПГ (v0.40): восьмигранная оливковая труба, деревянная накладка посередине, сзади раструб,
   // спереди ракета с тёмной боеголовкой. Снизу две рукояти: задняя — для правой руки (здесь начало координат),
@@ -464,22 +477,13 @@ const GUN_HOLD = {
   rpg: { hip: [0.28, 0.04, -0.38], ads: [0.12, -0.274, -0.36], tilt: 0, left: [-0.02, -0.04, -0.5], leftTo: [-0.5, -0.55, -0.15], keepFist: true },
 };
 
-// Кувалда от первого лица (v0.55): лежит на правом плече, по ЛКМ — замах назад и удар сверху вниз через центр экрана.
-// Позы: pos/rot — где и как повёрнута рука (root), item — как кувалда повёрнута в кулаке (машет «кистью»,
-// чтобы рукав не залезал в кадр). Между позами — плавный переход. len — длина рукояти.
-const SLEDGE_HOLD = {
-  len: 0.95,
-  rest: { pos: [0.38, -0.45, -0.7], rot: [0.05, 0.3, -0.5], item: [0, 0, 0] },      // на плече: боёк справа вверху
-  up:   { pos: [0.42, -0.38, -0.62], rot: [0.05, 0.3, -0.5], item: [0.75, 0, 0] },  // замах: боёк уходит за плечо
-  hit:  { pos: [0.16, -0.3, -0.6], rot: [0.05, 0.15, -0.1], item: [-1.35, 0, 0.35] }, // удар: боёк внизу перед тобой
-};
-
-// Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, 'h' кувалда, 'f' FPV-дрон, 'm' аптечка, '' пусто
+// Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, 'f' FPV-дрон, 'm' аптечка, 'o' бинокль, 'd' дымовая граната, '' пусто
 function itemCode(what) {
   if (!what) return '';
-  if (what.kind === 'sledge') return 'h';
   if (what.kind === 'fpv') return 'f';
   if (what.kind === 'medkit') return 'm';
+  if (what.kind === 'binoc') return 'o';
+  if (what.kind === 'smoke') return 'd';
   return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : what.gun === 'ak' ? 'a' : what.gun === 'rpg' ? 'r' : 'g';
 }
 function itemFromCode(code) {
@@ -489,9 +493,10 @@ function itemFromCode(code) {
   if (code[0] === 'g') return { kind: 'gun', gun: 'gun' };
   if (code[0] === 'a') return { kind: 'gun', gun: 'ak' };
   if (code[0] === 'r') return { kind: 'gun', gun: 'rpg' };
-  if (code[0] === 'h') return { kind: 'sledge' };
   if (code[0] === 'f') return { kind: 'fpv' };
   if (code[0] === 'm') return { kind: 'medkit' };
+  if (code[0] === 'o') return { kind: 'binoc' };
+  if (code[0] === 'd') return { kind: 'smoke' };
   return null;
 }
 
@@ -529,25 +534,6 @@ class HeldItem {
     this.bob = 0;
   }
 
-  // Кувалда: поза по времени удара this.strike (null — лежит на плече). Game.sledgeUpdate пишет strike каждый кадр.
-  poseSledge(bobX, bobY) {
-    const H = SLEDGE_HOLD, W = SLEDGE.windup, t = this.strike;
-    const ease = (k) => k * k * (3 - 2 * k);
-    let a = H.rest, b = H.rest, k = 0;
-    if (t != null) {
-      const up = W * 0.7;                     // 70% замаха — поднимаем, остальное — резко вниз
-      if (t < up) { a = H.rest; b = H.up; k = ease(t / up); }
-      else if (t < W) { a = H.up; b = H.hit; k = ((t - up) / (W - up)) ** 2; } // разгоняется к удару
-      else if (t < W + 0.08) { a = b = H.hit; } // чуть задержались в точке удара
-      else { a = H.hit; b = H.rest; k = ease(Math.min(1, (t - W - 0.08) / (SLEDGE.recover - 0.08))); }
-    }
-    const L = (i, key) => a[key][i] + (b[key][i] - a[key][i]) * k;
-    this.root.position.set(L(0, 'pos') + bobX, L(1, 'pos') + bobY, L(2, 'pos'));
-    this.root.rotation.set(L(0, 'rot'), L(1, 'rot'), L(2, 'rot'));
-    this.arm.rotation.set(0, 0, 0);
-    if (this.current) this.current.rotation.set(L(0, 'item'), L(1, 'item'), L(2, 'item'));
-  }
-
   // Поставить руку туда же, где камера (перед рисованием и перед расчётом дула)
   sync() {
     this.camera.updateMatrixWorld();
@@ -566,7 +552,6 @@ class HeldItem {
     if (what && what.kind === 'sword') this.current.rotation.set(-0.6, 0, 0.15);
     if (what && what.kind === 'block') this.current.rotation.set(0, 0.6, 0);
     if (what && what.kind === 'medkit') this.current.rotation.set(0, -1.1, 0); // крестом к тебе
-    this.sledge = !!(what && what.kind === 'sledge');
     this.gun = what && what.kind === 'gun';
     this.hold = this.gun ? GUN_HOLD[what.gun] || GUN_HOLD.gun : null;
     // у автомата левая рука держит цевьё. Делаем её как правую (та же толщина, кулак + рукав),
@@ -635,7 +620,6 @@ class HeldItem {
     this.fist.visible = !(stock && ak > 0.6) || !!(this.hold && this.hold.keepFist); // у автомата в прицеле правый кулак у самого лица — тоже прячем
     this.fist.scale.set(1 - 0.45 * gk, 1, 1 - 0.3 * gk); // с пистолетом кулак уже — обхватывает рукоять
     this.root.rotation.x += ((this.hold && this.hold.tilt) || 0) * ak; // у пистолета в прицеле чуть видно затвор сверху
-    if (this.sledge) this.poseSledge(bobX, bobY);
     // аптечка: пока держишь ЛКМ — рука подносит её к центру экрана, к концу крышка «щёлкает» (дрожь)
     const hk = this.heal || 0;
     if (hk > 0) {

@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v0.80';
+  var BUILD = 'v1.01';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -28,13 +28,19 @@
         <b>Онлайн</b><span>Кровати 1 на 1 с другом — по коду комнаты</span>
       </button>
       <button id="goOffline" class="mode">
-        <b>Офлайн</b><span>«Зачистка»: ты один против террористов в многоэтажке</span>
+        <b>Офлайн</b><span>Ты и твои рядовые против ботов — на тех же картах</span>
       </button>
     </div>
 
     <!-- Второй экран: после выбора режима (галочка «Тестовый режим» видна только здесь) -->
     <div id="menuSub" hidden>
       <!-- Онлайн: создать комнату или войти по коду -->
+      <!-- карта (v0.99): две общие карты для онлайна и офлайна; онлайн её выбирает тот, кто создаёт комнату -->
+      <div id="mapPick" class="mapPick" title="Онлайн карту выбирает тот, кто создаёт комнату">
+        <span>Карта:</span>
+        <button data-map="field">Лозд</button>
+        <button data-map="trench">Бахмут</button>
+      </div>
       <div id="menuOnline" hidden>
         <button id="create" class="big">Создать комнату</button>
         <div class="or">или</div>
@@ -43,12 +49,10 @@
           <button id="join">Войти по коду</button>
         </div>
       </div>
-      <!-- Офлайн: одиночные миссии -->
+      <!-- Офлайн (v0.99): та же карта, что онлайн, но вместо живого соперника — боты -->
       <div id="menuOffline" hidden>
-        <button id="solo" class="big">Начать «Зачистку»</button>
-        <div class="soloDesc">Ты один против террористов в многоэтажке.</div>
-        <button id="trench" class="big">Начать «Окопы»</button>
-        <div class="soloDesc">Серое поле, мёртвый лес, колючая проволока. Выбей врага из двух линий траншей.</div>
+        <button id="solo" class="big">В бой против ботов</button>
+        <div class="soloDesc">Враги держат оборону на своей половине, из их ангара идут атаки. Сломай их кровать — подкрепления кончатся, — и добей оставшихся.</div>
       </div>
       <!-- Тестовый режим: онлайн его включает тот, кто создаёт комнату, — у друга тоже станет бесплатно -->
       <label class="freeMode" title="Онлайн включает тот, кто создаёт комнату, — у друга тоже станет бесплатно"><input type="checkbox" id="modeFree"> Тестовый режим (всё бесплатно)</label>
@@ -72,6 +76,26 @@
 
 <!-- ===== Интерфейс во время игры ===== -->
 <div id="hud" hidden>
+  <!-- v0.84: серая пелена, когда твои глаза в дыму (Smoke.fog), и вид в бинокль (UI.binoc) -->
+  <div id="smokeFog"></div>
+  <div id="binoc" hidden>
+    <svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <mask id="binocMask"><rect x="-200" y="-200" width="560" height="490" fill="#fff"/>
+          <circle cx="62" cy="45" r="36" fill="#000"/><circle cx="98" cy="45" r="36" fill="#000"/></mask>
+        <radialGradient id="binocEdge"><stop offset="0.75" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.75"/></radialGradient>
+      </defs>
+      <circle cx="62" cy="45" r="36" fill="url(#binocEdge)"/><circle cx="98" cy="45" r="36" fill="url(#binocEdge)"/>
+      <rect x="-200" y="-200" width="560" height="490" fill="#050505" mask="url(#binocMask)"/>
+      <!-- сетка: горизонтальная шкала с делениями и короткая вертикальная -->
+      <g stroke="#111" stroke-width="0.25" opacity="0.8">
+        <line x1="64" y1="45" x2="96" y2="45"/><line x1="80" y1="41" x2="80" y2="49"/>
+        <line x1="68" y1="44" x2="68" y2="46"/><line x1="72" y1="44" x2="72" y2="46"/><line x1="76" y1="44" x2="76" y2="46"/>
+        <line x1="84" y1="44" x2="84" y2="46"/><line x1="88" y1="44" x2="88" y2="46"/><line x1="92" y1="44" x2="92" y2="46"/>
+      </g>
+    </svg>
+    <div id="binocRange"></div>
+  </div>
   <!-- Камера FPV-дрона (v0.59): снег помех и надписи как на настоящем экране пилота. Лежит ПОД остальным HUD -->
   <div id="fpv" hidden>
     <canvas id="fpvNoise" width="160" height="90"></canvas>
@@ -101,6 +125,7 @@
   </div>
 </div>
 
+<div id="fps" hidden></div>
 <div id="pause" hidden>
   <div class="panel">
     <h2>Нажми, чтобы играть</h2>
@@ -113,6 +138,7 @@
       <h2 id="shopTitle">Лавка</h2>
       <div id="shopCoins"></div>
     </div>
+    <div id="shopTabs"></div>
     <div id="shopList"></div>
     <div class="shopKeys"><div id="shopMsg"></div><button id="shopClose">Закрыть</button></div>
   </div>
@@ -121,9 +147,9 @@
 <!-- Приказы рядовому (ПКМ по своему рядовому) -->
 <div id="orders" hidden>
   <div class="panel ordersPanel">
-    <h2>Приказ рядовому</h2>
+    <h2 id="ordersTitle">Приказ огневой группе</h2>
     <p class="onow">Сейчас: <b id="ordersNow"></b></p>
-    <div class="orow"><span class="olabel">Этому</span>
+    <div class="orow"><span class="olabel">Группе (<span id="ordersGroup"></span>)</span>
       <button data-o="follow">1 · За мной</button><button data-o="stay">2 · Стоять здесь</button><button data-o="bed" id="ordAtk1">3 · В атаку на кровать</button></div>
     <div class="orow"><span class="olabel">Всем (<span id="ordersAll"></span>)</span>
       <button data-o="follow" data-all="1">4 · За мной</button><button data-o="stay" data-all="1">5 · Стоять</button><button data-o="bed" data-all="1" id="ordAtk2">6 · В атаку</button></div>
@@ -169,7 +195,7 @@
 <script>
   // порядок важен, как в таблице файлов в CLAUDE.md
   ['config', 'inventory', 'textures', 'voices', 'sound', 'world', 'map',
-   'grass', 'forest', 'player', 'avatars', 'mobs', 'soldiers', 'drone',
+   'grass', 'forest', 'player', 'avatars', 'mobs', 'soldiers', 'drone', 'car', 'smoke',
    'net', 'game', 'ui', 'hero', 'main'
   ].forEach(function (f) { document.write('<script src="js/' + f + '.js?v=' + BUILD + '"><\/script>'); });
 </script>

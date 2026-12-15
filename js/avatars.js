@@ -162,6 +162,8 @@ class Avatar {
     this.head.rotation.x = st.pitch * 0.8;
     this.sneak = st.sneak;
     this.leanTarget = st.ln || 0; // наклон из-за угла (v0.80): сдвиг головы вбок, − влево, + вправо
+    this.sit = !!st.car;          // v0.81: в вездеходе — сидит
+    this.sitDrive = st.car === 1; // v0.86: 1 — за рулём (руки на руле), 2 — пассажир (руки свободны, может стрелять)
     this.setHeld(st.held || '');
     if (this.lastPos.lengthSq() === 0) { this.root.position.copy(this.target); this.lastPos.copy(this.target); }
   }
@@ -176,7 +178,6 @@ class Avatar {
     if (what && what.kind === 'gun') { // рука поднята — ствол вперёд (автомат длиннее — его не увеличиваем так сильно)
       m.rotation.x = -Math.PI / 2; m.position.set(0, 0.05, 0); m.scale.setScalar(what.gun === 'ak' || what.gun === 'rpg' ? 0.95 : 1.3);
     }
-    if (what && what.kind === 'sledge') { m.rotation.x = -0.6; m.position.z = -0.1; } // кувалда: рукоять из кулака вверх-вперёд
     this.hasGun = !!(what && what.kind === 'gun');
     this.gunMesh = this.hasGun ? m : null;
     this.heldSlot.add(m);
@@ -232,6 +233,11 @@ class Avatar {
     }
     this.body.position.y = this.sneak ? 1.02 : 1.1;
     this.body.rotation.x = this.sneak ? 0.35 : 0;
+    if (this.sit) { // сидит в машине: ноги вперёд, руки на руле
+      this.legL.rotation.x = this.legR.rotation.x = Math.PI / 2;
+      if (this.sitDrive) { this.armL.rotation.x = this.armR.rotation.x = 1.1; this.armL.rotation.y = this.armR.rotation.y = 0; }
+      this.body.rotation.x = 0;
+    }
 
     // красная вспышка при ударе
     this.hurtT = Math.max(0, this.hurtT - dt);

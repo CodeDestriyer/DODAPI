@@ -91,6 +91,20 @@ const UI = {
     $('crosshair').style.display = show ? '' : 'none';
   },
 
+  // Бинокль (v0.84): r — { d } (дальномер, d = null — далеко) или null — не смотрим. Крестик под маской прячем.
+  binoc(r) {
+    const on = !!r;
+    if (on !== this.binocOn) {
+      this.binocOn = on;
+      $('binoc').hidden = !on;
+      $('crosshair').style.visibility = on ? 'hidden' : '';
+    }
+    if (on) {
+      const t = r.d === null ? '— — — м' : Math.round(r.d) + ' м';
+      if (t !== this.binocTxt) { this.binocTxt = t; $('binocRange').textContent = t; }
+    }
+  },
+
   // Отметка попадания у прицела: белая — в тело, красная — в голову
   hitMarker(head) {
     const h = $('hitmark');
@@ -164,22 +178,38 @@ const UI = {
   // картинка товара: блоки — кубиком, мечи/яблоко — пиксельной иконкой
   shopIcon(it) {
     if (it.icon === 'sword') return itemIconURL('sword', it.tier);
-    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'sledge' || it.icon === 'fpv' || it.icon === 'medkit') return itemIconURL(it.icon, 0);
+    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'fpv' || it.icon === 'medkit' || it.icon === 'car' || it.icon === 'binoc' || it.icon === 'smoke') return itemIconURL(it.icon, 0);
     if (it.icon === 'chest') return blockIconURL('chest_top', 'chest_side');
     if (it.icon === 'soldier') return itemIconURL('soldier', Game.myTeam); // каска с полосой своей команды
+    if (it.icon === 'medic') return itemIconURL('medic', Game.myTeam);     // то же + белый крест
     const tile = it.icon;
     return blockIconURL(tile, tile);
   },
 
-  // Плитки лавки (строим при каждом открытии)
+  // Плитки лавки (строим при каждом открытии и при смене вкладки)
+  // Сверху — вкладки-разделы (SHOP_TABS), ниже — товары только этого раздела.
+  // У плитки data-i — номер товара в SHOP (по нему покупаем), клавиши товаров общие на всю лавку.
+  shopTab: 0, // открытая вкладка — помнится между открытиями лавки
   buildShop() {
     $('shopTitle').textContent = 'Лавка: ' + TRADERS[Game.myTeam].name;
+    const tabs = $('shopTabs');
+    tabs.innerHTML = '';
+    SHOP_TABS.forEach((t, k) => {
+      const b = document.createElement('button');
+      b.className = 'stab' + (k === this.shopTab ? ' on' : '');
+      b.textContent = t.name;
+      b.onpointerdown = (e) => { if (e.button === 0) this.setShopTab(k); };
+      tabs.appendChild(b);
+    });
     const list = $('shopList');
     list.innerHTML = '';
+    const tab = SHOP_TABS[this.shopTab].id;
     SHOP.forEach((it, i) => {
+      if (it.tab !== tab) return;
       const b = document.createElement('button');
       b.className = 'tile';
-      b.innerHTML = (SHOP_KEYS[i] ? `<span class="num">${SHOP_KEYS[i]}</span>` : '') + `<img class="tico" src="${this.shopIcon(it)}">` + // нет клавиши — нет и значка
+      b.dataset.i = i;
+      b.innerHTML = (it.key ? `<span class="num">${it.key}</span>` : '') + `<img class="tico" src="${this.shopIcon(it)}">` + // нет клавиши — нет и значка
         (it.count ? `<span class="tcnt">${it.count}</span>` : '') +
         `<span class="tname">${it.name}</span><span class="tprice"></span>`;
       // покупаем сразу при нажатии (не ждём, пока кнопку отпустят) — так быстрее
@@ -190,13 +220,23 @@ const UI = {
     this.updateShop();
   },
 
+  // Переключить вкладку лавки: k — номер вкладки, step — на сколько сдвинуть (Q/E — ±1, по кругу)
+  setShopTab(k, step) {
+    const n = SHOP_TABS.length;
+    k = step ? (this.shopTab + step + n) % n : k;
+    if (k === this.shopTab) return;
+    this.shopTab = k;
+    Sound.play('click');
+    this.buildShop();
+  },
+
   // Что по карману, что уже есть — перекрашиваем плитки
   updateShop() {
     if (!Game.shopOpen) return;
     const coins = Game.coins(), coinImg = `<img src="${itemIconURL('coin', 0)}">`;
     $('shopCoins').innerHTML = Game.free ? 'всё бесплатно' : `${coinImg} ${coins}`;
-    [...$('shopList').children].forEach((b, i) => {
-      const it = SHOP[i];
+    [...$('shopList').children].forEach((b) => {
+      const i = +b.dataset.i, it = SHOP[i];
       // нельзя купить (уже есть / не хватает монеток / нет места) — плитка серая
       const why = Game.planBuy(i).why;
       b.classList.toggle('owned', why === 'owned');
@@ -208,9 +248,12 @@ const UI = {
     });
   },
 
-  // Отклик плитки на покупку: ok — вспышка и «+16», иначе — тряска
+  // Отклик плитки на покупку: ok — вспышка и «+16», иначе — тряска.
+  // Купил клавишей товар из другой вкладки — открываем его вкладку, чтобы было видно, что купилось.
   shopResult(i, ok) {
-    const b = $('shopList').children[i];
+    const k = SHOP_TABS.findIndex(t => t.id === SHOP[i].tab);
+    if (k >= 0 && k !== this.shopTab) { this.shopTab = k; this.buildShop(); }
+    const b = $('shopList').querySelector(`[data-i="${i}"]`);
     if (!b) return;
     b.classList.remove('okFlash', 'noFlash');
     void b.offsetWidth; // перезапуск анимации
@@ -233,6 +276,7 @@ const UI = {
   //   цифра 1–4 над ячейкой — поменять её с ячейкой игрока. E или Esc — закрыть.
   cursor: null,  // стопка, которую держим мышкой
   hover: null,   // над какой ячейкой мышка: { box: 'inv' | 'chest', i }
+  chestCells: null, // ячейки открытого сундука: армейский (Game.chest) или в вездеходе (v0.89)
 
   initInvWindow() {
     const grid = (id, box, from, to) => {
@@ -263,8 +307,11 @@ const UI = {
     win.onmousedown = (e) => { if (e.target === win) this.closeChest(); };
   },
 
-  openChest() {
+  // cells — чьи ячейки показать (по умолчанию армейский сундук), title — заголовок окна
+  openChest(cells, title) {
     if (!Game.alive || Game.panelOpen()) return;
+    this.chestCells = cells || Game.chest;
+    document.querySelector('#chestPart h3').textContent = title || 'Армейский сундук';
     Game.chestOpen = true;
     this.cursor = null;
     $('chest').hidden = false;
@@ -288,10 +335,10 @@ const UI = {
     this.cursor = null;
     if (!c) return;
     const left = Inv.add(Game.inv, c.id, c.n);
-    if (left) Inv.add(Game.chest, c.id, left);
+    if (left) Inv.add(this.chestCells || Game.chest, c.id, left);
   },
 
-  boxOf(box) { return box === 'chest' ? Game.chest : Game.inv; },
+  boxOf(box) { return box === 'chest' ? this.chestCells || Game.chest : Game.inv; },
 
   slotClick(box, i, e) {
     const arr = this.boxOf(box), s = arr[i], c = this.cursor;
@@ -319,7 +366,7 @@ const UI = {
   // Shift + клик: стопку — в другую часть окна
   quickMove(box, i) {
     const arr = this.boxOf(box), s = arr[i];
-    const left = Inv.add(box === 'chest' ? Game.inv : Game.chest, s.id, s.n);
+    const left = Inv.add(box === 'chest' ? Game.inv : this.boxOf('chest'), s.id, s.n);
     if (left) s.n = left; else arr[i] = null;
   },
 
@@ -353,14 +400,15 @@ const UI = {
     if (s) t.textContent = ITEMS[s.id].name + (s.n > 1 ? ' ×' + s.n : '');
   },
 
-  // Строка сверху справа: онлайн — чьи кровати стоят; «Зачистка» — сколько террористов осталось и время
+  // Строка сверху справа: онлайн — чьи кровати стоят; офлайн — кровати, сколько ботов осталось и время
   top() {
     let h;
     if (Game.single()) {
       const sec = Game.phase === 'play' || Game.phase === 'end' ? Math.floor(Game.time - Game.huntStart) : 0;
-      const bed = MAP.beds[Game.myTeam] ? '🛏️ стоит' : '✋ не стоит!';
-      const who = Game.mode === 'trench' ? 'Врагов в окопах' : 'Террористов';
-      h = `<span>🎯 ${who}: ${Game.mobsLeft()}/${Mobs.list.length}</span><span>⏱ ${clockText(sec)}</span><span>Кровать: ${bed}</span>`;
+      const bed = !Game.beds[Game.myTeam] ? '❌ сломана' : MAP.beds[Game.myTeam] ? '🛏️ стоит' : '✋ не стоит!';
+      const theirs = Game.bedStanding(Game.enemyTeam()) ? '🛏️ стоит' : '❌ сломана';
+      const att = Mobs.attackersLeft(); // сколько ботов сейчас бежит в атаку
+      h = `<span>🎯 Оборона: ${Mobs.defendersLeft()}/${Mobs.defenders()}</span>${att ? `<span style="color:#ff8a6a">⚔ Атакуют: ${att}</span>` : ''}<span>⏱ ${clockText(sec)}</span><span>Твоя кровать: ${bed}</span><span style="color:${TEAMS[Game.enemyTeam()].css}">Их кровать: ${theirs}</span>`;
     } else {
       const bed = (t) => `<span style="color:${TEAMS[t].css}">${TEAMS[t].name}${t === Game.myTeam ? ' (ты)' : ''}: ${!Game.beds[t] ? '❌ сломана' : MAP.beds[t] ? '🛏️ стоит' : '✋ не стоит!'}</span>`;
       h = bed(0) + bed(1);
@@ -376,11 +424,11 @@ const UI = {
     $('endTitle').style.color = won ? '#ffd84a' : '#ff6a6a';
     $('endText').textContent = `Победили «${TEAMS[winner].name}».`;
     if (Game.single()) {
-      const sec = Math.floor(Game.time - Game.huntStart), n = Mobs.list.length, tr = Game.mode === 'trench';
-      $('endTitle').textContent = won ? (tr ? '🏆 ТРАНШЕИ ВЗЯТЫ!' : '🏆 ЗАЧИСТКА ЗАВЕРШЕНА!') : 'Поражение';
+      const sec = Math.floor(Game.time - Game.huntStart), tr = Game.map === 'trench';
+      $('endTitle').textContent = won ? (tr ? '🏆 БАХМУТ ВЗЯТ!' : '🏆 ЛОЗД ВЗЯТ!') : 'Поражение';
       $('endText').textContent = won
-        ? `Все ${n} ${tr ? 'вражеских солдат' : 'террористов'} уничтожены за ${clockText(sec)}. Смертей: ${Game.deaths}.`
-        : `Ты погиб, а кровать не стояла. ${tr ? 'Врагов' : 'Террористов'} убито: ${n - Game.mobsLeft()} из ${n}.`;
+        ? `Кровать врага сломана, все добиты за ${clockText(sec)}. Убито врагов: ${Game.kills}. Смертей: ${Game.deaths}.`
+        : `Ты погиб, а кровать не стояла. Убито врагов: ${Game.kills}.`;
       $('again').textContent = 'Ещё раз';
     }
     $('again').hidden = !Net.isHost;

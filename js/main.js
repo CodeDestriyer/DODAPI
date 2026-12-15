@@ -36,9 +36,9 @@ function setupScene() {
   const rnd = mulberry32(7);
   const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, fog: false });
   App.cloudMat = cloudMat;
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 56; i++) { // облака и над тылами «Окопов» на двоих (карта до z 288, v0.94) и над «Лоздом» (x до 96)
     const c = new THREE.Mesh(new THREE.BoxGeometry(6 + rnd() * 12, 1.5, 4 + rnd() * 10), cloudMat);
-    c.position.set(-40 + rnd() * 130, 46 + rnd() * 6, -30 + rnd() * 160);
+    c.position.set(-40 + rnd() * 180, 46 + rnd() * 6, -30 + rnd() * 350);
     scene.add(c);
   }
 
@@ -59,9 +59,10 @@ function setupScene() {
 }
 
 // ---------- Погода карты (v0.64) ----------
-// Обычная карта — голубое небо; «Окопы» — свинцовое небо, низкие тучи, густой туман, блёклый мир и пепел в воздухе.
-function setAtmosphere(mode) {
-  const M = mode === 'trench' ? TRENCH : null;
+// «Лозд» — пасмурно (CITY); «Бахмут» — свинцовое небо, низкие тучи, густой туман, блёклый мир и пепел в воздухе.
+// Без карты (null) — голубое небо (облёт в меню).
+function setAtmosphere(map) {
+  const M = map === 'trench' ? TRENCH : map === 'field' ? CITY : null;
   const sky = M ? M.sky : 0x8cc4f0;
   App.scene.background = new THREE.Color(sky);
   App.scene.fog.color.setHex(sky);
@@ -138,6 +139,12 @@ function setupMenu() {
   };
   $('goOnline').onclick = () => showScreen('online');
   $('goOffline').onclick = () => showScreen('offline');
+  // карта (v0.99 — общая для онлайна и офлайна): онлайн выбирает тот, кто создаёт комнату; гость получает её в 'start'
+  let mapPick = localStorage.getItem('nk_map') === 'trench' ? 'trench' : 'field';
+  const mapBtns = document.querySelectorAll('#mapPick button');
+  const showMap = () => mapBtns.forEach((b) => b.classList.toggle('on', b.dataset.map === mapPick));
+  mapBtns.forEach((b) => (b.onclick = () => { mapPick = b.dataset.map; localStorage.setItem('nk_map', mapPick); showMap(); }));
+  showMap();
   $('back').onclick = () => showScreen(null);
   if (params.get('join')) { $('code').value = params.get('join').toUpperCase(); showScreen('online'); } // пришёл по ссылке друга
   const busy = (text) => { $('status').textContent = text; $('create').disabled = $('join').disabled = $('back').disabled = !!text; };
@@ -161,7 +168,7 @@ function setupMenu() {
     busy('Создаю комнату…');
     const n = name();
     Net.on('ready', (code) => {
-      startGame(n, Hero.team, test()); // хост играет за ту команду, которую выбрал
+      startGame(n, Hero.team, test(), 'beds', mapPick); // хост играет за ту команду, которую выбрал, на выбранной карте
       const link = location.origin + location.pathname + '?join=' + code + (mode() === 'local' ? '&local' : '');
       UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
       $('copyLink').onclick = () => { navigator.clipboard.writeText(link); UI.feed('Ссылка скопирована — отправь её другу'); };
@@ -183,17 +190,11 @@ function setupMenu() {
     Net.join(mode(), code);
   };
 
-  // «Офлайн» = одиночная «Зачистка»: без комнаты и без сети — сам себе хост (генераторы и террористы работают)
+  // «Офлайн» (v0.99): та же карта, что онлайн, но вместо соперника — боты. Без комнаты и без сети — сам себе хост
+  // (боты работают). Ты всегда за красных — боты на синей половине и в синем ангаре.
   $('solo').onclick = () => {
     Net.isHost = true;
-    startGame(name(), 0, test(), 'hunt'); // в «Зачистке» ты всегда на красной базе — застройка террористов на синей стороне
-    Game.startMatch();
-  };
-
-  // Одиночная миссия «Окопы» (v0.64): так же без сети, ты на красной стороне, враг в траншеях у дальнего края
-  $('trench').onclick = () => {
-    Net.isHost = true;
-    startGame(name(), 0, test(), 'trench');
+    startGame(name(), 0, test(), 'bots', mapPick);
     Game.startMatch();
   };
 
@@ -202,7 +203,7 @@ function setupMenu() {
     const team = 1 - (m.hostTeam === 1 ? 1 : 0); // старые версии не шлют hostTeam — хост красный
     const wanted = Hero.team, n = joining;
     joining = null;
-    startGame(n, team, !!m.free); // тестовый режим решает хост
+    startGame(n, team, !!m.free, 'beds', m.map); // тестовый режим и карту решает хост
     if (!!m.free !== test()) UI.feed(m.free ? 'Хост включил тестовый режим — всё бесплатно' : 'Хост играет без тестового режима — всё за монетки');
     const za = ['красных', 'синих'];
     if (team !== wanted) UI.feed(`За ${za[wanted]} уже играет соперник — ты за ${za[team]}`);
@@ -213,7 +214,7 @@ function setupMenu() {
   Hero.init();
   Hero.setName(name());
 
-  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName, hostTeam: Game.myTeam, free: Game.free }); Game.startMatch(); App.lock(); };
+  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName, hostTeam: Game.myTeam, free: Game.free, map: Game.map }); Game.startMatch(); App.lock(); };
   $('fatalBtn').onclick = () => location.href = location.pathname;
   $('pause').onclick = () => App.lock();
   $('shopClose').onclick = () => UI.closeShop();
@@ -221,14 +222,14 @@ function setupMenu() {
   document.querySelectorAll('#orders [data-o]').forEach((b) => (b.onclick = () => Soldiers.order(b.dataset.o, !!b.dataset.all)));
 }
 
-function startGame(name, team, free, mode) {
+function startGame(name, team, free, mode, map) {
   $('menu').hidden = true;
   $('hud').hidden = false;
   App.started = true;
   Hero.stop();
   UI.init();
   Game.free = !!free; // тестовый режим — всё бесплатно
-  Game.init(name, team, mode); // mode 'hunt' — «Зачистка», 'trench' — «Окопы», иначе обычная онлайн-игра
+  Game.init(name, team, mode, map); // mode 'bots' — офлайн против ботов, иначе игра с другом; map — 'field' «Лозд» / 'trench' «Бахмут»
   App.lock();
 }
 
@@ -249,12 +250,21 @@ function setupKeys() {
       return;
     }
     if (Game.shopOpen) {
-      if (e.code.startsWith('Digit') || e.code === 'Minus' || e.code === 'Equal') { const i = SHOP_KEYS.indexOf(e.code === 'Minus' ? '-' : e.code === 'Equal' ? '=' : String(digit)); if (i >= 0 && i < SHOP.length) Game.buy(i); } // 1…9, 0, минус, «=» — по SHOP_KEYS
+      if (e.code.startsWith('Digit') || e.code === 'Minus' || e.code === 'Equal') { // клавиша товара — поле key в SHOP (1…9, 0, минус, «=»)
+        const k = e.code === 'Minus' ? '-' : e.code === 'Equal' ? '=' : String(digit), i = SHOP.findIndex((it) => it.key === k);
+        if (i >= 0) Game.buy(i);
+      }
+      if (e.code === 'KeyQ') UI.setShopTab(0, -1); // Q / E — вкладка левее / правее (v0.82)
+      if (e.code === 'KeyE') UI.setShopTab(0, 1);
       if (e.code === 'KeyB' || e.code === 'Escape') UI.closeShop();
       return;
     }
     if (e.code === 'KeyM') { UI.feed(Sound.toggleMute() ? 'Звук выключен (M — включить)' : 'Звук включён'); return; }
     if (Drone.piloting()) return; // летим на дроне — клавиши управляют им (drone.js), а не игроком
+    // вездеход (v0.81): сесть/выйти. В прицеле со стволом E — наклон вправо (v1.01): не садимся в машину случайно
+    const leaning = App.player.aiming && App.player.canLean && !Car.inCar();
+    if (e.code === 'KeyE' && Input.locked && Game.alive && Game.fighting() && !leaning) { Car.toggle(); return; }
+    if (Car.driving) return;      // за рулём W/A/S/D и Пробел — у машины (car.js), лавку и ячейки не трогаем
     if (digit >= 1 && digit <= INV_HOTBAR) { Game.slot = digit - 1; UI.hud(); }
     if (e.code === 'KeyB' && Input.locked) UI.openShop();
     if (e.code === 'KeyR' && Input.locked && Game.heldItem() && Game.heldItem().kind === 'gun') Game.reload();
@@ -272,6 +282,7 @@ let menuAngle = 0;
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (now - lastT) / 1000);
+  fpsMeter(now - lastT);
   lastT = now;
 
   if (App.started) {
@@ -282,8 +293,9 @@ function loop(now) {
     // облёт карты за меню
     menuAngle += dt * 0.08;
     // камера выше ограды (стена до y=40), иначе в меню видно только стену
-    App.camera.position.set(24 + Math.sin(menuAngle) * 40, 62, 48 + Math.cos(menuAngle) * 55);
-    App.camera.lookAt(24, 20, 48);
+    const cz = WORLD.Z / 2, cx = WORLD.X / 2; // середина карты (у «Кроватей» с v0.85 она длиннее, у «Лозда» шире)
+    App.camera.position.set(cx + Math.sin(menuAngle) * (cx + 16), 62, cz + Math.cos(menuAngle) * cz * 1.15);
+    App.camera.lookAt(cx, 20, cz);
   }
   App.world.update();
   Grass.update(dt);
@@ -308,5 +320,37 @@ setupKeys();
 requestAnimationFrame(loop);
 console.log(`${GAME_TITLE} ${VERSION} загружена`);
 
+// Счётчик кадров (v0.97) — только в тестовом режиме, в левом верхнем углу: кадров в секунду и самый долгий кадр за полсекунды
+let fpsN = 0, fpsT = 0, fpsMax = 0;
+function fpsMeter(ms) {
+  const el = $('fps');
+  el.hidden = !(App.started && Game.free);
+  if (el.hidden) return;
+  fpsN++; fpsT += ms; fpsMax = Math.max(fpsMax, ms);
+  if (fpsT < 500) return;
+  const n = Soldiers.list.filter((s) => s.alive).length;
+  el.textContent = `${Math.round(fpsN * 1000 / fpsT)} кадр/с · худший ${Math.round(fpsMax)} мс · бойцов ${n}`;
+  fpsN = fpsT = fpsMax = 0;
+}
+
+// Проверка «потянет ли мой компьютер» (v0.97): в тестовом режиме в консоли (F12) набери DBG.stress(25) —
+// у каждой кровати появится по 25 бойцов, и обе толпы пойдут в атаку на кровати друг друга. Смотри на счётчик кадров.
+// Синие бойцы тоже «твои» (ими управляет твой компьютер) — только для проверки, в настоящей игре так не бывает.
+function stress(n = 25) {
+  if (!App.started || !Game.free) return 'Только в тестовом режиме, во время игры';
+  for (let team = 0; team < 2; team++) {
+    const sp = MAP.spawns[team], f = team ? -1 : 1, ctx = { ban: new Map(), dig: false, team };
+    let made = 0;
+    for (let r = 0; made < n && r < 60; r++) for (let c = -6; c <= 6 && made < n; c++) {
+      const x = Math.floor(sp.x) + Math.round(c * 1.5), z = Math.floor(sp.z) + f * Math.round(5 + r * 1.5), y = Math.floor(sp.y);
+      if (Soldiers.stand(x, y, z, ctx) !== 0) continue;
+      const s = Soldiers.make(team * 100000 + (++Soldiers.seq), team, true, x + 0.5, Soldiers.floorY(x, y, z), z + 0.5);
+      Soldiers.setMode(s, Game.bedStanding(1 - team) ? 'bed' : 'stay');
+      made++;
+    }
+  }
+  return `Готово: по ${n} бойцов за каждую сторону`;
+}
+
 // для отладки из консоли браузера (F12): DBG.Game, DBG.App …
-window.DBG = { App, Game, Net, Input, Soldiers, Drone };
+window.DBG = { App, Game, Net, Input, Soldiers, Drone, Car, stress };

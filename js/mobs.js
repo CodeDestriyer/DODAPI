@@ -16,6 +16,8 @@
 // ak = true — у него АК-47 (деревянные приклад и цевьё, изогнутый магазин), иначе — простая чёрная винтовка.
 // team (0/1) — это РЯДОВОЙ команды (soldiers.js): камуфляж команды, каска с полосой, лицо открыто, повязка на рукаве.
 // style 'ww' — враг миссии «Окопы» (v0.64): серо-зелёная шинель, круглая каска, противогаз; ak — пулемёт, иначе винтовка со штыком.
+// style 'medic' (v0.80) — медик-рядовой: всё как у рядового + белые круги с красным крестом на каске, повязки с крестом,
+// нашивка на груди и сумка с крестом за спиной.
 class MobView {
   constructor(scene, ak, team = -1, style = '') {
     this.scene = scene;
@@ -33,7 +35,8 @@ class MobView {
         : new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
       m.position.set(x, y, z); m.rotation.x = rx; parent.add(m); return m;
     };
-    const soldier = team >= 0, ww = style === 'ww';
+    const soldier = team >= 0, ww = style === 'ww', medic = soldier && style === 'medic';
+    const WHITE = 0xf2f2ee, RED = 0xd02020;
     const CAMO = soldier ? 'camo' : ww ? 0x5f6455 : 0x5b6040, CAMO_D = soldier ? 'camoDark' : ww ? 0x4a4e42 : 0x434731;
     const VEST = soldier ? 0x3c4226 : ww ? 0x5a6050 : 0x2f3324, BOOT = 0x1d1b18, MASK = 0x1a1a1c, SKIN = 0xc99a74, GUN = 0x232325;
 
@@ -60,6 +63,18 @@ class MobView {
       for (const x of [-0.14, 0, 0.14]) box(this.torso, 0.11, 0.13, 0.06, CAMO_D, x, 0.3, -0.17); // подсумки
       box(this.torso, 0.54, 0.06, 0.3, BOOT, 0, 0.02, 0); // ремень
     }
+    if (medic) {
+      // нашивка с крестом на груди слева
+      box(this.torso, 0.11, 0.11, 0.02, WHITE, -0.13, 0.55, -0.158);
+      box(this.torso, 0.03, 0.08, 0.008, RED, -0.13, 0.55, -0.172);
+      box(this.torso, 0.08, 0.03, 0.008, RED, -0.13, 0.55, -0.172);
+      // санитарная сумка за спиной: хаки, белый круг, красный крест, клапан
+      box(this.torso, 0.34, 0.32, 0.14, 0x55603a, 0, 0.4, 0.22);
+      box(this.torso, 0.35, 0.08, 0.15, 0x48512f, 0, 0.53, 0.22);
+      box(this.torso, 0.17, 0.17, 0.02, WHITE, 0, 0.38, 0.298);
+      box(this.torso, 0.05, 0.13, 0.01, RED, 0, 0.38, 0.311);
+      box(this.torso, 0.13, 0.05, 0.01, RED, 0, 0.38, 0.311);
+    }
 
     this.head = new THREE.Group(); this.head.position.y = 0.7; this.torso.add(this.head);
     if (soldier) {
@@ -77,6 +92,16 @@ class MobView {
       box(this.head, 0.51, 0.05, 0.51, TEAM, 0, 0.42, 0);                // полоса команды
       box(this.head, 0.03, 0.14, 0.02, 0x2a2a22, -0.2, 0.25, -0.2);     // ремешок каски
       box(this.head, 0.03, 0.14, 0.02, 0x2a2a22, 0.2, 0.25, -0.2);
+      if (medic) { // белые круги с красным крестом спереди и по бокам каски (чуть выдвинуты — без мерцания)
+        box(this.head, 0.16, 0.13, 0.02, WHITE, 0, 0.47, -0.262);
+        box(this.head, 0.04, 0.1, 0.01, RED, 0, 0.47, -0.275);
+        box(this.head, 0.1, 0.035, 0.01, RED, 0, 0.47, -0.275);
+        for (const sx of [-1, 1]) {
+          box(this.head, 0.02, 0.13, 0.16, WHITE, sx * 0.262, 0.47, 0);
+          box(this.head, 0.01, 0.1, 0.04, RED, sx * 0.275, 0.47, 0);
+          box(this.head, 0.01, 0.035, 0.1, RED, sx * 0.275, 0.47, 0);
+        }
+      }
     } else if (ww) {
       // противогаз (лица не видно): резиновая маска, два круглых стекла, коробка фильтра; сверху круглая каска с полями
       const HELM = 0x474c42;
@@ -149,7 +174,13 @@ class MobView {
       pivot.rotation.order = 'YXZ';
       pivot.rotation.set(rx, ry, 0);
       box(pivot, 0.2, 0.42, 0.2, CAMO, 0, -0.21, 0);
-      if (soldier) box(pivot, 0.215, 0.07, 0.215, TEAMS[team].color, 0, -0.12, 0); // повязка команды
+      if (soldier) box(pivot, 0.215, 0.07, 0.215, TEAMS[team].color, 0, medic ? -0.03 : -0.12, 0); // повязка команды (у медика — выше)
+      if (medic) { // белая повязка с красным крестом снаружи руки
+        const sx = Math.sign(x);
+        box(pivot, 0.215, 0.09, 0.215, WHITE, 0, -0.14, 0);
+        box(pivot, 0.01, 0.07, 0.02, RED, sx * 0.113, -0.14, 0);
+        box(pivot, 0.01, 0.02, 0.07, RED, sx * 0.113, -0.14, 0);
+      }
       box(pivot, 0.18, 0.16, 0.18, 0x2a2a26, 0, -0.5, 0); // перчатка
       this.torso.add(pivot); return pivot;
     };
@@ -169,7 +200,39 @@ class MobView {
     this.walk = 0; this.hurtT = 0; this.flashT = 0;
     this.alive = true; this.deadT = 0;
     this.lastPos = new THREE.Vector3();
+    this.bake([this.legL, this.legR, this.torso, this.head, this.gun, this.armR, this.armL]);
     scene.add(this.root);
+  }
+
+  // Склеить коробки каждой части тела в одну сетку (камуфляж — во вторую) (v0.96). Было ~50 отдельных коробок на бойца —
+  // 50 «рисований» за кадр на каждого, с сотней бойцов видеокарта захлёбывалась. Вид тот же: цвет каждой коробки
+  // теперь записан в цвет её вершин. Части тела (ноги, руки, голова, автомат) по-прежнему двигаются отдельно.
+  bake(parts) {
+    const plain = new THREE.MeshLambertMaterial({ vertexColors: true }), byMap = new Map();
+    for (const part of parts) {
+      const groups = new Map(); // текстура (или 'plain') → коробки
+      for (const m of [...part.children]) {
+        if (!m.isMesh) continue;
+        const key = m.material.map || 'plain';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(m);
+      }
+      for (const [key, list] of groups) {
+        if (key !== 'plain' && !byMap.has(key)) byMap.set(key, new THREE.MeshLambertMaterial({ map: key, vertexColors: true }));
+        const mesh = new THREE.Mesh(mergeBoxes(list), key === 'plain' ? plain : byMap.get(key));
+        for (const m of list) { part.remove(m); m.geometry.dispose(); m.material.dispose(); }
+        part.add(mesh);
+      }
+    }
+  }
+
+  // Убрать со сцены насовсем и освободить память видеокарты (текстуры общие — их не трогаем)
+  dispose() {
+    this.scene.remove(this.root);
+    this.root.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) { if (o.isSprite && o.material.map) o.material.map.dispose(); o.material.dispose(); } // у табличек и полоски здоровья — свой холст
+    });
   }
 
   // Сразу поставить на место (без плавного подхода)
@@ -202,6 +265,57 @@ class MobView {
   hurt() { this.hurtT = 0.25; }
   flash() { this.flashT = 0.06; }
 
+  // Медик перевязывает (v0.89): автомат за спиной (прячем), в правой руке — рулон бинта, в левой — размотанный конец,
+  // руки опущены вперёд и «наматывают» (анимация в update)
+  setBandage(on) {
+    on = !!on;
+    if (on === !!this.bandaging) return;
+    this.bandaging = on;
+    if (on && !this.roll) {
+      const white = new THREE.MeshLambertMaterial({ color: 0xf4f2ea }), grey = new THREE.MeshLambertMaterial({ color: 0xd8d4c8 });
+      this.roll = new THREE.Group();
+      const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.13), white);            // рулон
+      const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.09, 0.09), grey); r2.rotation.x = Math.PI / 4; // скруглим углы
+      const r3 = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.05, 0.05), new THREE.MeshLambertMaterial({ color: 0xb8b2a2 })); // дырка посередине
+      this.roll.add(r1, r2, r3);
+      this.roll.position.set(0, -0.64, -0.03);
+      this.armR.add(this.roll);
+      this.strip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.26, 0.015), white);         // размотанный конец в левой руке
+      this.strip.position.set(0.02, -0.68, -0.08);
+      this.armL.add(this.strip);
+      this.armBase = [this.armR.rotation.clone(), this.armL.rotation.clone()];
+    }
+    if (this.roll) { this.roll.visible = on; this.strip.visible = on; }
+    this.gun.visible = !on;
+    if (!on && this.armBase) { this.armR.rotation.copy(this.armBase[0]); this.armL.rotation.copy(this.armBase[1]); }
+  }
+
+  // Лычки сержанта (v0.97, огневые группы): золотые полоски на каске спереди и на рукавах снаружи. Делаются один раз,
+  // потом только показываем/прячем (у рядовых их нет — лишних «рисований» нет)
+  setSergeant(on) {
+    on = !!on;
+    if (on === !!this.sgtOn) return;
+    this.sgtOn = on;
+    if (on && !this.sgtMarks) {
+      const mk = (parent, boxes) => {
+        const list = boxes.map(([w, h, d, x, y, z, rz]) => {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: 0xe8b830 }));
+          m.position.set(x, y, z); m.rotation.z = rz || 0; return m;
+        });
+        const mesh = new THREE.Mesh(mergeBoxes(list), new THREE.MeshLambertMaterial({ vertexColors: true }));
+        for (const m of list) { m.geometry.dispose(); m.material.dispose(); }
+        parent.add(mesh);
+        return mesh;
+      };
+      // на каске спереди — две «галочки» над полосой команды (чуть выдвинуты — без мерцания)
+      const chev = [];
+      for (const y of [0.485, 0.525]) for (const sx of [-1, 1]) chev.push([0.08, 0.022, 0.012, sx * 0.032, y, -0.258, sx * 0.45]);
+      const arm = (sx) => [[0.012, 0.025, 0.17, sx * 0.107, -0.25, 0], [0.012, 0.025, 0.17, sx * 0.107, -0.29, 0]];
+      this.sgtMarks = [mk(this.head, chev), mk(this.armR, arm(1)), mk(this.armL, arm(-1))];
+    }
+    if (this.sgtMarks) for (const m of this.sgtMarks) m.visible = on;
+  }
+
   // Откуда вылетает пуля (в координатах мира)
   muzzlePos() { this.root.updateMatrixWorld(true); return this.muzzle.getWorldPosition(new THREE.Vector3()); }
 
@@ -221,6 +335,11 @@ class MobView {
     this.yaw += dy * Math.min(1, dt * 8);
     this.root.rotation.y = this.yaw;
     this.gun.rotation.x = this.aimPitch;
+    if (this.bandaging) { // руки вперёд-вниз, по кругу — бинтует
+      this.bandT = (this.bandT || 0) + dt * 5;
+      this.armR.rotation.set(0.75 + Math.sin(this.bandT) * 0.18, 0.28 + Math.cos(this.bandT) * 0.12, 0);
+      this.armL.rotation.set(0.7 - Math.sin(this.bandT) * 0.12, -0.3, 0);
+    }
 
     const moved = Math.hypot(p.x - this.lastPos.x, p.z - this.lastPos.z) / Math.max(dt, 0.001);
     this.lastPos.copy(p);
@@ -228,6 +347,13 @@ class MobView {
     const amp = Math.min(1, moved / 2) * 0.6;
     this.legL.rotation.x = Math.sin(this.walk) * amp;
     this.legR.rotation.x = -Math.sin(this.walk) * amp;
+    // сидит в вездеходе (рядовой, v0.93): ноги вперёд по ходу машины, поворачивается только верх (голова, руки, автомат)
+    if (this.sit) {
+      this.legL.rotation.x = this.legR.rotation.x = Math.PI / 2;
+      this.root.rotation.y = this.seatYaw;
+      const t = this.yaw - this.seatYaw;
+      this.torso.rotation.y = Math.atan2(Math.sin(t), Math.cos(t));
+    } else this.torso.rotation.y = 0;
 
     this.flashT -= dt;
     this.flashMesh.visible = this.flashT > 0;
@@ -258,6 +384,38 @@ class MobView {
   }
 }
 
+// Склеить коробки (Mesh с BoxGeometry/camoBox, у каждой свой цвет) в одну геометрию — для MobView.bake.
+// Положение и поворот каждой коробки «впекаются» в вершины, цвет материала — в цвет вершин.
+function mergeBoxes(list) {
+  let nv = 0, ni = 0;
+  for (const m of list) { nv += m.geometry.attributes.position.count; ni += m.geometry.index.count; }
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3);
+  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  const v3 = new THREE.Vector3(), nm = new THREE.Matrix3();
+  let v = 0, i = 0;
+  for (const m of list) {
+    m.updateMatrix();
+    nm.getNormalMatrix(m.matrix);
+    const g = m.geometry, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, c = m.material.color;
+    for (let k = 0; k < P.count; k++) {
+      v3.fromBufferAttribute(P, k).applyMatrix4(m.matrix); pos[(v + k) * 3] = v3.x; pos[(v + k) * 3 + 1] = v3.y; pos[(v + k) * 3 + 2] = v3.z;
+      v3.fromBufferAttribute(N, k).applyMatrix3(nm).normalize(); nor[(v + k) * 3] = v3.x; nor[(v + k) * 3 + 1] = v3.y; nor[(v + k) * 3 + 2] = v3.z;
+      uv[(v + k) * 2] = U.getX(k); uv[(v + k) * 2 + 1] = U.getY(k);
+      col[(v + k) * 3] = c.r; col[(v + k) * 3 + 1] = c.g; col[(v + k) * 3 + 2] = c.b;
+    }
+    const I = g.index.array;
+    for (let k = 0; k < I.length; k++) idx[i++] = I[k] + v;
+    v += P.count;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  return geo;
+}
+
 // ---------- Все боевики: мозги (у хоста) и картинка (у обоих) ----------
 const Mobs = {
   list: [],
@@ -266,13 +424,18 @@ const Mobs = {
 
   init(scene) {
     this.scene = scene;
-    this.list.forEach((m) => scene.remove(m.view.root));
-    // каждый второй (нечётный номер) — с АК-47; у обоих игроков одинаково, потому что MAP.mobs одинаковый
-    // в «Зачистке» автомат у всех
-    // в «Окопах» (v0.64) очередями бьют только пулемётчики — у их поста mg: true, остальные — стрелки с винтовками
-    const ak = (i) => Game.mode === 'hunt' || (Game.mode === 'trench' ? !!MAP.mobs[i].mg : i % 2 === 1);
-    const style = Game.mode === 'trench' ? 'ww' : '';
+    this.list.forEach((m) => m.view.dispose());
+    // Боты есть только офлайн (v0.99; с другом на карте ботов нет — MAP.mobs пустой).
+    // В «Лозде» автомат у всех; в «Бахмуте» очередями бьют только пулемётчики — у их поста mg: true, остальные — стрелки с винтовками
+    const trench = Game.map === 'trench';
+    const ak = (i) => (trench ? !!MAP.mobs[i].mg : true);
+    const style = trench ? 'ww' : '';
     this.list = MAP.mobs.map((post, i) => ({ post, ak: ak(i), view: new MobView(scene, ak(i), -1, style) }));
+    // места для атакующих — в начале все «мертвы», оживают, когда враг идёт в атаку (waves)
+    if (Game.single()) for (let k = 0; k < ASSAULT.max; k++) {
+      const post = { x: 0, y: 0, z: 0, yaw: 0, dx: 1, dz: 0, len: 0, assault: true };
+      this.list.push({ post, ak: !trench, assault: true, view: new MobView(scene, !trench, -1, style) }); // в «Лозде» — с АК, как вся оборона
+    }
     this.tracerMat = new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9 });
     this.reset();
   },
@@ -288,8 +451,10 @@ const Mobs = {
       m.view.setAlive(true);
       m.view.snap(m.x, m.y, m.z, m.yaw);
       m.view.setHp(m.hp);
+      if (m.assault) { m.alive = false; m.view.setAlive(false); } // атакующие появятся в атаке
     }
     this.time = 0;
+    if (Game.single()) this.waveT = this.rand(ASSAULT.first); // когда первая атака
     this.alertT = -1e9; // до какого времени тревога (все начеку)
     this.ground = undefined; // уровень земли (считается в thinkSmart)
     this.intel = null;  // v0.69: где тебя видели последний раз — знают все {p, t, key}
@@ -304,6 +469,7 @@ const Mobs = {
     if (MOB.smart) return this.thinkSmart(dt, targets); // «Зачистка» (v0.69) — умные террористы, см. ниже
     const W = App.world;
     this.time += dt;
+    if (Game.single()) this.waves(dt); // враг идёт в атаку из своего ангара
     for (const m of this.list) {
       if (!m.alive) {
         m.respawnT -= dt;
@@ -316,7 +482,8 @@ const Mobs = {
         continue;
       }
       // под ногами выломали пол — падает (как игрок, с ускорением). Упал в пустоту — погиб, без награды
-      if (!W.solid(Math.floor(m.x), Math.floor(m.y - 0.01), Math.floor(m.z))) {
+      // (атакующий на бегу по пути не падает: высоту — подъём на ступеньку, спуск в траншею — ведёт сам путь, walk)
+      if (!(m.assault && m.path) && !W.solid(Math.floor(m.x), Math.floor(m.y - 0.01), Math.floor(m.z))) {
         m.vy = (m.vy || 0) - PLAYER.gravity * dt;
         let ny = m.y + m.vy * dt;
         if (W.solid(Math.floor(m.x), Math.floor(ny), Math.floor(m.z))) { ny = Math.floor(ny) + 1; m.vy = 0; }
@@ -326,47 +493,10 @@ const Mobs = {
       // кого видно: ближайший в пределах дальности, если луч от глаз до глаз не упирается в блок
       const eye = new THREE.Vector3(m.x, m.y + 1.55, m.z);
       if (this.antiDrone(m, dt, eye)) { m.view.setTarget(m.x, m.y, m.z, m.yaw); m.view.aimPitch = m.pitch; continue; } // дрон — важнее всего
-      let best = null, bestD = m.ak ? MOB_AK.range : MOB.range;
-      for (const t of targets) {
-        const te = new THREE.Vector3(t.pos.x, t.pos.y + t.eye, t.pos.z);
-        const d = eye.distanceTo(te);
-        if (d >= bestD) continue;
-        // луч проверяем не от глаз, а чуть впереди — боевик высовывается с автоматом из окна
-        // (иначе у окна подоконник закрывает всё, что ниже). Стена вплотную всё равно закроет.
-        const dir = te.clone().sub(eye).normalize();
-        const lean = Math.min(0.8, d - 0.5);
-        const wall = W.raycast(eye.clone().addScaledVector(dir, lean), dir, d - lean);
-        if (wall && wall.dist < d - lean - 0.4) continue;
-        best = { t, te, d }; bestD = d;
-      }
+      if (m.assault) { this.assaultThink(m, dt, eye, targets); m.view.setTarget(m.x, m.y, m.z, m.yaw); m.view.aimPitch = m.pitch; continue; }
+      const best = this.see(m, eye, targets, m.ak ? MOB_AK.range : MOB.range);
       if (best) {
-        // новая цель — сначала прицелиться (сравниваем с номером команды: 0 — это красные, а не «никого»)
-        // (цель узнаём по ключу: игрок — 'P'+команда, рядовой — 'S'+номер)
-        const key = best.t.key || 'P' + best.t.team;
-        if (m.tgt !== key) {
-          // помнит, что ты тут был, — огонь без задержки; тревога — почти без задержки; иначе — обычная реакция
-          const remembered = key === m.seenKey && this.time - m.seenT < MOB.memory;
-          m.tgt = key;
-          m.react = remembered ? 0 : this.time < this.alertT ? MOB.alertReaction : MOB.reaction;
-          if (MOB.instantFire && m.burstLeft <= 0) m.fireT = Math.min(m.fireT, 0); // очередь — сразу, как прицелится
-        }
-        m.seenAt = best.te.clone(); m.seenT = this.time; m.seenKey = key;
-        this.alarm();
-        m.yaw = Math.atan2(-(best.te.x - m.x), -(best.te.z - m.z));
-        m.pitch = Math.atan2(best.te.y - 0.4 - eye.y, Math.hypot(best.te.x - m.x, best.te.z - m.z));
-        m.react -= dt;
-        if (m.react <= 0) {
-          if (m.burstLeft > 0) {
-            // идёт очередь из АК — следующая пуля через burstDelay
-            if ((m.burstT -= dt) <= 0) { m.burstT = MOB_AK.burstDelay; m.burstLeft--; this.fire(m, best); }
-          } else if ((m.fireT -= dt) <= 0) {
-            if (m.ak) {
-              m.fireT = MOB_AK.fireEvery * (0.8 + Math.random() * 0.4);
-              m.burstLeft = MOB_AK.burst - 1; m.burstT = MOB_AK.burstDelay; // первая пуля — сейчас, остальные следом
-            } else m.fireT = MOB.fireEvery * (0.8 + Math.random() * 0.4);
-            this.fire(m, best);
-          }
-        }
+        this.engage(m, best, dt, eye);
       } else if (m.seenAt && this.time - m.seenT < MOB.memory) {
         // цель спряталась: держит прицел там, где её видел, и первые секунды лупит по укрытию
         m.tgt = null;
@@ -392,8 +522,145 @@ const Mobs = {
     this.broadcast(dt);
   },
 
+  // Кого видно: ближайший в пределах range, луч от глаз (высунувшись на lean — у окна подоконник закрывает всё, что ниже)
+  see(m, eye, targets, range) {
+    const W = App.world;
+    let best = null, bestD = range;
+    for (const t of targets) {
+      const te = new THREE.Vector3(t.pos.x, t.pos.y + t.eye, t.pos.z);
+      const d = eye.distanceTo(te);
+      if (d >= bestD) continue;
+      const dir = te.clone().sub(eye).normalize();
+      const lean = Math.min(0.8, d - 0.5);
+      const wall = W.raycast(eye.clone().addScaledVector(dir, lean), dir, d - lean);
+      if (wall && wall.dist < d - lean - 0.4) continue;
+      if (Smoke.blocks(eye, te)) continue; // сквозь дым не видно (v0.84)
+      best = { t, te, d }; bestD = d;
+    }
+    return best;
+  },
+
+  // Цель видна: прицелиться (реакция) и стрелять — одиночными или очередями
+  engage(m, best, dt, eye, acc = 1) {
+    // новая цель — сначала прицелиться (сравниваем с номером команды: 0 — это красные, а не «никого»)
+    // (цель узнаём по ключу: игрок — 'P'+команда, рядовой — 'S'+номер)
+    const key = best.t.key || 'P' + best.t.team;
+    if (m.tgt !== key) {
+      // помнит, что ты тут был, — огонь без задержки; тревога — почти без задержки; иначе — обычная реакция
+      const remembered = key === m.seenKey && this.time - m.seenT < MOB.memory;
+      m.tgt = key;
+      m.react = remembered ? 0 : this.time < this.alertT ? MOB.alertReaction : MOB.reaction;
+      if (MOB.instantFire && m.burstLeft <= 0) m.fireT = Math.min(m.fireT, 0); // очередь — сразу, как прицелится
+    }
+    m.seenAt = best.te.clone(); m.seenT = this.time; m.seenKey = key;
+    this.alarm();
+    m.yaw = Math.atan2(-(best.te.x - m.x), -(best.te.z - m.z));
+    m.pitch = Math.atan2(best.te.y - 0.4 - eye.y, Math.hypot(best.te.x - m.x, best.te.z - m.z));
+    m.react -= dt;
+    if (m.react <= 0) {
+      if (m.burstLeft > 0) {
+        // идёт очередь из АК — следующая пуля через burstDelay
+        if ((m.burstT -= dt) <= 0) { m.burstT = MOB_AK.burstDelay; m.burstLeft--; this.fire(m, best, acc); }
+      } else if ((m.fireT -= dt) <= 0) {
+        if (m.ak) {
+          m.fireT = MOB_AK.fireEvery * (0.8 + Math.random() * 0.4);
+          m.burstLeft = MOB_AK.burst - 1; m.burstT = MOB_AK.burstDelay; // первая пуля — сейчас, остальные следом
+        } else m.fireT = MOB.fireEvery * (0.8 + Math.random() * 0.4);
+        this.fire(m, best, acc);
+      }
+    }
+  },
+
+  rand([a, b]) { return a + Math.random() * (b - a); },
+
   // ============================================================
-  // УМНЫЕ ТЕРРОРИСТЫ («Зачистка», v0.69). Только у хоста. Числа — HUNT.mob в config.js.
+  // АТАКА ВРАГА (офлайн, обе карты; v0.84 в «Окопах», v0.99 — везде). Числа — ASSAULT в config.js.
+  // Раз в случайное время (every) из вражеского ангара выходят 3–4 солдата и идут на ближайшего
+  // из вас (ты или твои рядовые) перебежками: advance секунд бегут по пути (поиск пути рядовых — обходят проволоку),
+  // увидели цель — залегают и shoot секунд стреляют, потом снова бегут. Ближе close — стреляют без перебежек.
+  // Подкрепление идёт, пока их кровать стоит. Атакующие считаются врагами: для победы их тоже надо перебить.
+  // ============================================================
+  waves(dt) {
+    const A = ASSAULT, e = Game.enemyTeam();
+    if (Game.phase !== 'play' || !Game.bedStanding(e)) return;
+    if ((this.waveT -= dt) > 0) return;
+    this.waveT = this.rand(A.every);
+    const free = this.list.filter((m) => m.assault && !m.alive);
+    const n = Math.min(free.length, this.randInt(A.size));
+    if (!n) return;
+    // выходят из ворот своего ангара (у точки возрождения синих), цепью поперёк
+    const W = App.world, sp = MAP.spawns[e], z = Math.floor(sp.z), cx = Math.floor(sp.x);
+    // где встать в колонке x: первая свободная клетка над полом (ищем от пола ангара вниз — над головой крыша),
+    // и над ней тоже свободно (не в ящике)
+    const ground = (x) => { let y = Math.floor(sp.y) + 2; while (y > 1 && !W.block(x, y - 1, z)) y--;
+      return y > 1 && !W.block(x, y, z) && !W.block(x, y + 1, z) ? y : -1; };
+    for (let k = 0; k < n; k++) {
+      const m = free[k];
+      let x = Math.round(cx + (k - (n - 1) / 2) * 2), y = ground(x);
+      for (let t = 0; y < 0 && t < 6; t++) { x++; y = ground(x); }
+      if (y < 0) continue;
+      Object.assign(m, { x: x + 0.5, y, z: z + 0.5, vy: 0, yaw: 0, hp: MOB.hp, alive: true, tgt: null, react: 0, pitch: 0,
+        fireT: 0, burstLeft: 0, seenAt: null, seenT: -1e9, seenKey: null, path: null, repathT: 0,
+        shootT: 0, advT: this.rand(A.advance), state: 'post',
+        lane: (k - (n - 1) / 2) * A.lane }); // своя полоса: идут цепью, а не гуськом
+      m.post.x = m.x; m.post.y = m.y; m.post.z = m.z;
+      m.view.setAlive(true); m.view.snap(m.x, m.y, m.z, 0); m.view.setHp(m.hp);
+    }
+    Sound.play('whistle');
+    UI.feed(`⚠ Свисток! Враг пошёл в атаку — ${n} ${n > 4 ? 'солдат' : 'солдата'} выбежали из их ангара`);
+    this.sendT = 0;
+  },
+  // Штрафы для поиска пути: клетки на путях других атакующих и вокруг них дороже — каждый ищет свою дорожку
+  // (как боевая группа рядовых, SQUAD в config.js). Иначе проходы в проволоке и кратчайший путь сводят всех гуськом
+  laneMap(m) {
+    const map = new Map(), R = 2;
+    const mark = (c) => {
+      for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
+        const pen = 1.5 * (1 - Math.max(Math.abs(dx), Math.abs(dz)) / (R + 1)), k = Soldiers.key(c.x + dx, c.y, c.z + dz);
+        if (pen > (map.get(k) || 0)) map.set(k, pen);
+      }
+    };
+    for (const o of this.list) if (o !== m && o.assault && o.alive) { mark(this.cell(o)); if (o.path) for (const c of o.path) mark(c); }
+    return map;
+  },
+  defendersLeft() { return this.list.filter((m) => !m.assault && m.alive).length; },
+  attackersLeft() { return this.list.filter((m) => m.assault && m.alive).length; },
+  defenders() { return this.list.filter((m) => !m.assault).length; },
+
+  assaultThink(m, dt, eye, targets) {
+    const A = ASSAULT;
+    const best = this.see(m, eye, targets, A.range);
+    // видит цель: залёг и стреляет (или она совсем близко — стреляет без перебежек)
+    if (best && (m.shootT > 0 || m.advT <= 0 || best.d < A.close)) {
+      if (m.shootT <= 0) m.shootT = this.rand(A.shoot);
+      m.shootT -= dt;
+      if (m.shootT <= 0 && best.d >= A.close) m.advT = this.rand(A.advance); // отстрелялся — снова бежать
+      this.engage(m, best, dt, eye, A.acc);
+      return;
+    }
+    // бежит: к ближайшей цели (ты или твои рядовые). Путь — пересчёт раз в 2–3 с
+    m.shootT = 0; m.burstLeft = 0; m.tgt = null; m.pitch = 0;
+    if (best) m.advT -= dt; // перебежка идёт, пока видит цель; не видит — бежит, сколько нужно
+    let goal = null, gd = Infinity;
+    for (const t of targets) { const d = Math.hypot(t.pos.x - m.x, t.pos.z - m.z); if (d < gd) { gd = d; goal = t.pos; } }
+    if ((m.repathT -= dt) <= 0 || !m.path) {
+      m.repathT = 2 + Math.random();
+      if (goal) {
+        const g = Soldiers.cellOf(goal), from = this.cell(m);
+        if (gd > A.close + 5) g.x = Math.max(2, Math.min(WORLD.X - 3, g.x + Math.round(m.lane))); // цепь: пока далеко — каждый в своей полосе
+        const res = Soldiers.findPath(from, (x, y, z) => Math.abs(x - g.x) <= 1 && Math.abs(z - g.z) <= 1 && Math.abs(y - g.y) <= 1,
+          (x, y, z) => Math.hypot(x - g.x, z - g.z) + Math.abs(y - g.y), { ban: new Map(), dig: false, team: -1, limit: 6000, avoid: this.laneMap(m) });
+        m.path = res.path.length ? res.path : null; m.moveT = 0;
+      }
+    }
+    if (!m.path) return;
+    const wire = App.world.get(Math.floor(m.x), Math.floor(m.y + 0.1), Math.floor(m.z)) === B.WIRE; // в проволоке — медленно
+    this.walk(m, dt, A.move * (wire ? WIRE.slow : 1));
+  },
+
+  // ============================================================
+  // УМНЫЕ ТЕРРОРИСТЫ (офлайн в «Лозде», v0.69). Только у хоста. Числа — HUNT.mob в config.js.
+  // Атакующие из ангара (m.assault) думают по-своему — assaultThink, как в «Бахмуте».
   // Каждый живёт по простым состояниям (m.state):
   //  'post'  — ходит по посту, ничего не знает;
   //  'fight' — видит цель и бьёт очередями; отстрелял 1–2 очереди — 'hide';
@@ -408,11 +675,12 @@ const Mobs = {
     const W = App.world;
     this.time += dt;
     this.trackTargets(dt, targets);
-    // где стоят ноги на земле (поле): самый низкий пост — это холл, он на земле
-    if (this.ground === undefined) this.ground = Math.min(...this.list.map((m) => Math.floor(m.post.y)));
+    this.waves(dt); // подкрепление из их ангара, пока их кровать стоит
+    // где стоят ноги на земле (поле): самый низкий пост — это холл, он на земле (места атакующих не в счёт — у них поста нет)
+    if (this.ground === undefined) this.ground = Math.min(...this.list.filter((m) => !m.assault).map((m) => Math.floor(m.post.y)));
     const intel = this.intel && this.time - this.intel.t < MOB.intelTime ? this.intel : null;
     for (const m of this.list) {
-      if (!m.alive) continue; // в «Зачистке» убитые не возвращаются
+      if (!m.alive) continue; // офлайн убитые не возвращаются
       // выломали пол — падает (пока не бежит по пути: на пути пол есть)
       if (!m.path && !W.solid(Math.floor(m.x), Math.floor(m.y - 0.01), Math.floor(m.z))) {
         m.vy = (m.vy || 0) - PLAYER.gravity * dt;
@@ -424,6 +692,7 @@ const Mobs = {
 
       const eye = new THREE.Vector3(m.x, m.y + 1.55, m.z);
       if (this.antiDrone(m, dt, eye)) { m.view.setTarget(m.x, m.y, m.z, m.yaw); m.view.aimPitch = m.pitch; continue; } // дрон — важнее всего
+      if (m.assault) { this.assaultThink(m, dt, eye, targets); m.view.setTarget(m.x, m.y, m.z, m.yaw); m.view.aimPitch = m.pitch; continue; }
       // что он знает о тебе: своё (видел сам) свежее общего
       const own = m.seenAt && this.time - m.seenT < MOB.memory ? m.seenAt : null;
       const threat = own || (intel ? intel.p : null);
@@ -556,6 +825,7 @@ const Mobs = {
       const lean = Math.min(0.8, d - 0.5);
       const wall = W.raycast(eye.clone().addScaledVector(dir, lean), dir, d - lean);
       if (wall && wall.dist < d - lean - 0.4) continue;
+      if (Smoke.blocks(eye, te)) continue; // сквозь дым не видно (v0.84)
       best = { t, te, d }; bestD = d;
     }
     return best;
@@ -649,7 +919,7 @@ const Mobs = {
     if (d > MOB_AK.range - 1) return false;
     const dir = p.clone().sub(eye).normalize(), lean = Math.min(0.8, d - 0.5);
     const wall = App.world.raycast(eye.clone().addScaledVector(dir, lean), dir, d - lean);
-    return !wall || wall.dist >= d - lean - 0.4;
+    return (!wall || wall.dist >= d - lean - 0.4) && !Smoke.blocks(eye, p); // и не сквозь дым (v0.84)
   },
   // Видно ли того, кто стоит в клетке, из точки p? (голова и грудь)
   exposed(x, y, z, p) {
@@ -657,7 +927,7 @@ const Mobs = {
     return [1.75, 1.1].some((hy) => {
       const q = new THREE.Vector3(x + 0.5, fy + hy, z + 0.5), d = p.distanceTo(q);
       const wall = App.world.raycast(p, q.clone().sub(p).normalize(), d);
-      return !wall || wall.dist >= d - 0.3;
+      return (!wall || wall.dist >= d - 0.3) && !Smoke.blocks(p, q); // в дыму — не на виду (v0.84)
     });
   },
   setPath(m, path, state) {
@@ -705,13 +975,13 @@ const Mobs = {
   },
 
   // Идёт по пути: по клеткам, на подъём — сначала вверх, на спуск — сначала вперёд
-  walk(m, dt) {
+  walk(m, dt, speed = MOB.move) {
     const c = m.path[0];
     const tx = c.x + 0.5, tz = c.z + 0.5, ty = Soldiers.floorY(c.x, c.y, c.z);
     const dx = tx - m.x, dz = tz - m.z, dist = Math.hypot(dx, dz), dy = ty - m.y;
     if (dy > 0.02) m.y = Math.min(ty, m.y + 5 * dt);
     else {
-      const step = MOB.move * dt;
+      const step = speed * dt;
       if (dist > step) { m.x += dx / dist * step; m.z += dz / dist * step; }
       else { m.x = tx; m.z = tz; }
       if (dist > 0.05 && m.state !== 'fight') m.yaw = Math.atan2(-dx, -dz);
@@ -737,9 +1007,9 @@ const Mobs = {
   },
 
   // Выстрел: решаем, попал ли, рисуем и сообщаем
-  fire(m, best) {
+  fire(m, best, acc = 1) {
     const i = this.list.indexOf(m);
-    let chance = Math.max(MOB.accMin, MOB.accNear - best.d * MOB.accPerBlock);
+    let chance = Math.max(MOB.accMin, MOB.accNear - best.d * MOB.accPerBlock) * acc; // acc — у атакующих с ходу хуже
     if (m.ak) chance *= MOB_AK.accMul;
     const hit = Math.random() < chance;
     const head = hit && Math.random() < MOB.headChance; // попал — в голову или в корпус («Зачистка»; в онлайне шанс 0)

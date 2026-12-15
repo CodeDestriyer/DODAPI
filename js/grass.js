@@ -83,6 +83,11 @@ const Grass = {
           });
         }
     const n = this.tufts.length;
+    // какие пучки в какой клетке (x, z) — ноги ищут траву только в своей и соседних клетках (v0.96: с сотней бойцов
+    // перебор «каждый пучок × каждые ноги» съедал заметную часть кадра)
+    this.cells = new Map();
+    this.tufts.forEach((t, i) => { const k = t.cx + t.cz * 4096; if (!this.cells.has(k)) this.cells.set(k, []); this.cells.get(k).push(i); });
+    this.push = new Float32Array(n * 2);
     const geo = this.makeGeometry();
     this.bend = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2);
     this.bend.setUsage(THREE.DynamicDrawUsage);
@@ -124,21 +129,28 @@ const Grass = {
     if (!this.mesh) return;
     this.time += dt;
     if (this.uniforms) this.uniforms.uTime.value = this.time;
-    const W = App.world, feet = this.pushers(), arr = this.bend.array;
+    const W = App.world, feet = this.pushers(), arr = this.bend.array, push = this.push;
+    // куда ноги отгибают траву: прочь от ног, сильнее — чем ближе (считаем от ног к пучкам рядом с ними)
+    push.fill(0);
+    for (const p of feet) {
+      const fx = Math.floor(p.x), fz = Math.floor(p.z);
+      for (let cx = fx - 1; cx <= fx + 1; cx++) for (let cz = fz - 1; cz <= fz + 1; cz++) {
+        const ids = this.cells.get(cx + cz * 4096);
+        if (ids) for (const i of ids) {
+          const t = this.tufts[i], dx = t.x - p.x, dz = t.z - p.z, d = Math.hypot(dx, dz);
+          if (d > GRASS.radius || Math.abs(p.y - t.y) > 0.8) continue;
+          const f = (1 - d / GRASS.radius) * GRASS.push / Math.max(d, 0.05);
+          push[i * 2] += dx * f; push[i * 2 + 1] += dz * f;
+        }
+      }
+    }
     for (let i = 0; i < this.tufts.length; i++) {
       const t = this.tufts[i];
       // на пучок поставили блок — прячем; блок убрали — трава снова видна
       const free = W.get(t.cx, t.cy + 1, t.cz) === B.AIR && W.get(t.cx, t.cy, t.cz) === t.block;
       if (free !== t.shown) this.place(i, free);
       if (!free) continue;
-      // куда ноги отгибают траву: прочь от игрока, сильнее — чем ближе
-      let tx = 0, tz = 0;
-      for (const p of feet) {
-        const dx = t.x - p.x, dz = t.z - p.z, d = Math.hypot(dx, dz);
-        if (d > GRASS.radius || Math.abs(p.y - t.y) > 0.8) continue;
-        const f = (1 - d / GRASS.radius) * GRASS.push / Math.max(d, 0.05);
-        tx += dx * f; tz += dz * f;
-      }
+      const tx = push[i * 2], tz = push[i * 2 + 1];
       // пружина: тянется к цели, с затуханием — после того как прошли, качается и выпрямляется
       t.vx += ((tx - t.bx) * GRASS.stiff - t.vx * GRASS.damp) * dt;
       t.vz += ((tz - t.bz) * GRASS.stiff - t.vz * GRASS.damp) * dt;

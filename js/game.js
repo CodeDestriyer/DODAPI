@@ -6,20 +6,23 @@
 // Кто что решает:
 //  • каждый игрок сам двигает себя, сам ставит/ломает блоки и сам
 //    считает своё здоровье (а сопернику сообщает, что случилось);
-//  • хост (создатель комнаты) считает генераторы, ведёт боевиков (mobs.js) и объявляет победу.
+//  • хост (создатель комнаты) считает генераторы и объявляет победу.
 //
-// Одиночные миссии — «Зачистка» (mode = 'hunt') и «Окопы» (mode = 'trench', v0.77): сети нет, игрок сам себе
-// хост (Net.isHost = true), поэтому генераторы и боевики работают как обычно. Цель — перебить всех врагов.
-// Числа миссии — MISSIONS[mode] в config.js (HUNT, TRENCH).
+// Две карты — «Лозд» (map = 'field') и «Бахмут» (map = 'trench'), одинаковые для обоих режимов (v0.99):
+//  • mode 'beds' — с другом по сети, ботов на карте нет;
+//  • mode 'bots' — офлайн: сети нет, игрок сам себе хост (Net.isHost = true). Вместо соперника — боты (mobs.js):
+//    держат оборону на своей половине, из их ангара идут атаки, пока их кровать стоит. Победа — сломать кровать
+//    и добить оставшихся. Бюджет вместо фарма. Числа ботов — MISSIONS[map] в config.js (HUNT для «Лозда», TRENCH для «Бахмута»).
 // ============================================================
 
 const Game = {
   free: false,        // тестовый режим: лавка бесплатная, монеток нет вообще
   phase: 'solo',      // 'solo' — один в комнате (тренировка), 'countdown', 'play', 'end'
-  mode: 'beds',       // 'beds' — онлайн с кроватями, 'hunt' — одиночная «Зачистка», 'trench' — одиночная «Окопы»
-  kills: 0,           // «Зачистка»: сколько террористов убил (ты и твои рядовые)
-  deaths: 0,          // «Зачистка»: сколько раз умер
-  huntStart: 0,       // «Зачистка»: когда начался бой (для времени на экране победы)
+  mode: 'beds',       // 'beds' — с другом по сети, 'bots' — офлайн против ботов (v0.99)
+  map: 'field',       // карта: 'field' — «Лозд», 'trench' — «Бахмут» (онлайн выбирает хост)
+  kills: 0,           // офлайн: сколько ботов убил (ты и твои рядовые)
+  deaths: 0,          // офлайн: сколько раз умер
+  huntStart: 0,       // офлайн: когда начался бой (для времени на экране победы)
   topT: 0,            // когда обновить строку сверху
   myTeam: 0,
   myName: 'Игрок',
@@ -53,20 +56,21 @@ const Game = {
   time: 0,
 
   // ---------- Запуск ----------
-  init(name, team, mode) {
+  init(name, team, mode, map) {
     this.myName = name;
     this.myTeam = team;
-    this.mode = MISSIONS[mode] ? mode : 'beds';
-    // враги одиночных миссий сильнее обычных боевиков — их числа накладываем поверх (config.js, HUNT / TRENCH)
+    this.mode = mode === 'bots' ? 'bots' : 'beds';
+    this.map = map === 'trench' ? 'trench' : 'field';
+    // числа ботов офлайна накладываем поверх обычных (config.js, HUNT — «Лозд», TRENCH — «Бахмут»)
     const M = this.mission();
     Object.assign(MOB, MOB_DEFAULT, M ? M.mob : {});
     Object.assign(MOB_AK, MOB_AK_DEFAULT, M ? M.ak : {});
     Object.assign(SOLDIER, SOLDIER_DEFAULT, M ? M.soldier : {});
-    setAtmosphere(this.mode); // небо, туман, пепел (main.js)
-    buildMap(App.world, this.mode); // карта режима нужна сразу: по ней расставляются торговцы, боевики, генераторы
+    setAtmosphere(this.map); // небо, туман, пепел (main.js)
+    buildMap(App.world, this.map, this.single()); // карта нужна сразу: по ней расставляются торговцы, боты, генераторы
     App.player.hand.setTeam(team);
     this.traders = [];
-    MAP.shops.forEach((s, i) => { if (s) this.traders[i] = new Trader(App.scene, s, i); }); // в «Зачистке» торговец только твой
+    MAP.shops.forEach((s, i) => { if (s) this.traders[i] = new Trader(App.scene, s, i); });
     Mobs.init(App.scene);
     Soldiers.init(App.scene);
     this.makeGenVisuals();
@@ -89,14 +93,8 @@ const Game = {
   },
 
   resetRound() {
-    buildMap(App.world, this.mode);
-    this.beds = [true, true];
-    if (this.single()) { // одиночная миссия: вражеской кровати нет (своя стоит — на ней возрождаешься)
-      const e = this.enemyTeam();
-      if (MAP.beds[e]) for (const c of MAP.beds[e]) App.world.set(...c, B.AIR);
-      MAP.beds[e] = null;
-      this.beds[e] = false;
-    }
+    buildMap(App.world, this.map, this.single());
+    this.beds = [true, true]; // офлайн у ботов тоже есть кровать — в их ангаре (v0.99)
     this.kills = 0; this.deaths = 0; this.huntStart = this.time;
     this.gens = MAP.gens.map((g) => ({ ...g, ...GEN_TYPES[g.type], count: 0, t: 0 }));
     this.pickT = this.gens.map(() => 0);
@@ -110,11 +108,12 @@ const Game = {
     this.breaking = null;
     this.clearRockets();
     Drone.clear(); // FPV-дроны — тоже
+    Car.clear();   // вездеходы — тоже (v0.81)
     Mobs.reset();
     Soldiers.clear(); // рядовые — только на один матч
     App.player.spawnAt(MAP.spawns[this.myTeam]);
     if (this.remote) { this.remote.setVisible(true); this.remote.lastPos.set(0, 0, 0); }
-    this.cash = this.single() ? this.mission().budget : 0; // одиночные миссии: бюджет на весь штурм, не в ячейках
+    this.cash = this.single() ? this.mission().budget : 0; // офлайн: бюджет на весь бой, не в ячейках
   },
 
   // Хост и гость вызывают это одновременно по сообщению 'start'
@@ -127,19 +126,22 @@ const Game = {
     UI.closeChest();
     UI.hideEnd();
     UI.lobby('');
-    if (this.mode === 'hunt') UI.feed('Зачистка: убей всех террористов в многоэтажке. Они не возвращаются.');
-    if (this.mode === 'trench') UI.feed('Окопы: выбей врага из обеих линий траншей. Колючая проволока режет — обходи или режь.');
+    if (this.single()) UI.feed(`Против ботов: их кровать — в синем ангаре. Пока она стоит, к ним идёт подкрепление. Сломай её и добей всех.`);
+    if (this.map === 'trench') UI.feed(this.single() ? 'Бахмут: враг в своей траншее, колючая проволока режет — обходи или режь.'
+      : 'Бахмут: ангар соперника на другом конце. Посреди полосы — генератор монеток, проволока режет.');
+    else UI.feed(this.single() ? 'Лозд: враги засели в домах на их половине города, у окон на площадь.'
+      : 'Лозд: ангар соперника за городом на другом конце. Генераторы — на крыше многоэтажки и в павильонах на площади.');
     UI.hud();
   },
 
-  // ---------- Одиночные миссии («Зачистка», «Окопы») ----------
-  single() { return !!MISSIONS[this.mode]; },
-  mission() { return MISSIONS[this.mode] || null; },
-  enemyName() { return this.mode === 'trench' ? 'Вражеский солдат' : this.mode === 'hunt' ? 'Террорист' : 'Боевик'; },
+  // ---------- Офлайн против ботов (v0.99) ----------
+  single() { return this.mode === 'bots'; },
+  mission() { return this.single() ? MISSIONS[this.map] : null; },
+  enemyName() { return this.map === 'trench' ? 'Вражеский солдат' : 'Террорист'; },
   mobsLeft() { return Mobs.list.filter((m) => m.alive).length; },
-  // Всех перебил — победа (проверяем часто: террорист может и сам упасть с крыши)
+  // Их кровать сломана и все добиты — победа (проверяем часто: бот может и сам упасть с крыши)
   checkHunt() {
-    if (this.phase === 'play' && this.mobsLeft() === 0) this.endMatch(this.myTeam);
+    if (this.phase === 'play' && !this.bedStanding(this.enemyTeam()) && this.mobsLeft() === 0) this.endMatch(this.myTeam);
   },
 
   endMatch(winner) {
@@ -186,7 +188,7 @@ const Game = {
         }
       }
     }
-    // «Зачистка»: строка сверху (сколько осталось, время) и проверка победы
+    // офлайн: строка сверху (сколько осталось, время) и проверка победы
     if (this.single() && (this.topT -= dt) <= 0) { this.topT = 0.25; UI.top(); this.checkHunt(); }
     this.wireUpdate(dt);
 
@@ -219,14 +221,17 @@ const Game = {
     this.updateGenVisuals(dt);
     this.updateParticles(dt);
     this.updateRockets(dt);
+    Smoke.update(dt); // дымовые гранаты и облака (v0.84)
+    UI.binoc(P.binoc && P.aiming && this.alive ? this.rangeFind() : null); // бинокль: маска и дальномер
     Drone.update(dt); // FPV-дрон: полёт, камера, помехи; дроны соперника
+    Car.update(dt);   // вездеход (v0.81): езда, свой и соперника
 
     // сеть: шлём свою позицию
     this.sendT -= dt;
     if (this.sendT <= 0 && Net.peers.size) {
       this.sendT = 1 / NET_SEND_RATE;
       const r = (v) => Math.round(v * 100) / 100;
-      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, ln: r(P.lean ? P.leanSide : 0), held: itemCode(this.heldItem()) });
+      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, ln: r(P.lean ? P.leanSide : 0), held: Car.driving ? '' : itemCode(this.heldItem()), car: Car.driving ? 1 : Car.passenger ? 2 : 0 }); // 1 — за рулём, 2 — сзади
     }
     if (Net.isHost && this.gensChanged && (this.gensSendT -= dt) <= 0) {
       this.gensSendT = 0.25; this.gensChanged = false;
@@ -246,7 +251,7 @@ const Game = {
   },
 
   // ---------- Удары, стройка, поломка ----------
-  canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.panelOpen() && !Drone.piloting(); },
+  canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.panelOpen() && !Drone.piloting() && !Car.driving; }, // за рулём — не стреляем и не строим
   panelOpen() { return this.shopOpen || this.chestOpen || this.ordersOpen; },
 
   // Как в Майнкрафте:
@@ -260,16 +265,20 @@ const Game = {
     this.crack.visible = false;
     this.placeCd = Math.max(0, this.placeCd - dt);
     const held = this.heldItem();
+    const binocWas = P.binoc && P.aiming; // смотрели в бинокль в прошлом кадре — руки не видно
+    P.binoc = false;                      // ниже снова включится, если бинокль в руке и ПКМ зажата
     P.hand.show(held);
-    P.hand.setVisible(this.alive && !Drone.piloting()); // летим на дроне — руки не видно
+    P.hand.setVisible(this.alive && !Drone.piloting() && !Car.driving && !binocWas); // летим на дроне / за рулём / в бинокль — руки не видно
     const isGun = held && held.kind === 'gun';
     const G = isGun ? GUNS[held.gun] : null; // числа ствола в руке (пистолет / автомат)
     this.updateGun(dt, isGun ? held.gun : null);
     // прицел-крестик (v0.65, решение владельца): со стволом в руке его НЕТ — целишься мушкой (ПКМ) или на глаз с бедра.
-    // С ножом, кувалдой, блоком и пустой рукой — есть (ставить/ломать/бить без него неудобно).
+    // С ножом, блоком и пустой рукой — есть (ставить/ломать/бить без него неудобно).
     UI.crosshair(!isGun);
-    if (!held || held.kind !== 'sledge' || !this.alive) { this.sledgeT = null; P.hand.strike = null; } // кувалду убрали — замах сорвался
     if (!held || held.kind !== 'medkit' || !this.alive || !this.canAct()) this.stopHeal();       // аптечку убрали — лечение сорвалось
+    // за рулём действовать нельзя, но ПКМ по другому месту в машине — пересесть (v0.91)
+    if (Car.driving && Input.mouseRightPressed && Input.locked && this.alive && !this.panelOpen()) Car.click(P.eyePos(), P.lookDir(), Infinity);
+    P.canLean = false; // наклон Q/E — только со стволом в прицеле (ниже, v1.01)
     if (!this.canAct()) { this.breaking = null; P.aiming = false; return; }
 
     const eye = P.eyePos(), dir = P.lookDir();
@@ -294,6 +303,8 @@ const Game = {
       const d = tr.rayHit(eye, dir, PLAYER.reach);
       if (d !== null && (!hit || d < hit.dist)) trader = i;
     });
+    // ПКМ по своему вездеходу (v0.81) — сесть; по сундуку в нём (v0.89) — открыть (и с заднего сиденья); сидя — по другому месту пересесть (v0.91); по чужому — нельзя
+    if (Input.mouseRightPressed && !fight && trader < 0 && !Car.driving && Car.click(eye, dir, hit ? hit.dist : Infinity)) return;
     const block = hit && !fight && trader < 0 ? hit : null; // блок под прицелом (ничто его не загораживает)
     if (block) { this.highlight.visible = true; this.highlight.position.set(block.x + 0.5, block.y + 0.5, block.z + 0.5); }
 
@@ -302,12 +313,28 @@ const Game = {
       if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
       P.aiming = Input.mouseRight;
       P.aimFov = G.aimFov;
-      P.canLean = !!G.lean; // Q/E — выглянуть из-за угла (пистолет, АК; v0.80)
+      P.canLean = !!G.lean && !Car.inCar(); // Q/E — выглянуть из-за угла (пистолет, АК; v1.01), в вездеходе — нет
       if (Input.mouseLeftPressed || (G.auto && Input.mouseLeft)) this.shoot(held.gun, Input.mouseLeftPressed);
       this.breaking = null;
       return;
     }
     P.aiming = false;
+
+    // ---------- бинокль (v0.84): ПКМ — смотреть (приближение, дальномер), без ПКМ — как пустая рука ----------
+    if (held && held.kind === 'binoc') {
+      if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
+      P.aiming = P.binoc = Input.mouseRight; // aiming: не бежишь, идёшь медленно, камера — BINOC.fov
+      P.aimFov = BINOC.fov;
+      if (P.binoc) { this.breaking = null; return; } // смотришь — не бьёшь и не ломаешь
+    }
+
+    // ---------- дымовая граната (v0.84): ЛКМ — бросить (smoke.js), ПКМ — торговец/сундук как обычно ----------
+    if (held && held.kind === 'smoke') {
+      this.breaking = null;
+      if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
+      if (Input.mouseLeftPressed) Smoke.throw();
+      return;
+    }
 
     // ---------- FPV-дрон в руке (v0.59): ЛКМ — запуск (drone.js), ПКМ — торговец/сундук как обычно ----------
     if (held && held.kind === 'fpv') {
@@ -325,10 +352,8 @@ const Game = {
       return;
     }
 
-    // ---------- кувалда (v0.55): ЛКМ — тяжёлый удар с замахом, а не «держать и ломать» ----------
-    if (held && held.kind === 'sledge') this.sledgeUpdate(dt, block, enemyDist, mob, dir);
     // ---------- ЛКМ: удар ----------
-    else if (Input.mouseLeftPressed) {
+    if (Input.mouseLeftPressed) {
       P.hand.swing();
       Net.send({ t: 'swing' });
       if (enemyDist !== null) { if (this.hitCd <= 0) this.attack(dir); }
@@ -339,7 +364,7 @@ const Game = {
 
     // ---------- зажатая ЛКМ: ломаем блок ----------
     this.breakCd -= dt;
-    if (!(held && held.kind === 'sledge') && Input.mouseLeft && block && this.canBreak(block.x, block.y, block.z, Input.mouseLeftPressed)) {
+    if (Input.mouseLeft && block && this.canBreak(block.x, block.y, block.z, Input.mouseLeftPressed)) {
       const b = this.breaking;
       if (!b || b.x !== block.x || b.y !== block.y || b.z !== block.z) this.breaking = { x: block.x, y: block.y, z: block.z, f: 0, tick: 0 };
       const type = W.get(block.x, block.y, block.z), def = BLOCKS[type];
@@ -371,42 +396,6 @@ const Game = {
     // ---------- ПКМ: поставить блок к грани под прицелом ----------
     if (isBlock && block && Input.mouseRight && (Input.mouseRightPressed || this.placeCd <= 0))
       if (this.placeAt(block.x + block.nx, block.y + block.ny, block.z + block.nz)) this.placeCd = PLACE_REPEAT;
-  },
-
-  // ---------- Кувалда (v0.55, выбор владельца «тяжёлый удар») ----------
-  // ЛКМ (или зажатая ЛКМ — раз за разом) запускает удар: замах SLEDGE.windup секунд → удар → отход SLEDGE.recover.
-  // В момент удара бьём то, что под прицелом СЕЙЧАС: соперника/боевика (SLEDGE.dmg) или блок — блок получает
-  // SLEDGE.power «секунд ломания рукой» (дерево — с одного удара, крепкий камень — с трёх). Трещины копятся,
-  // пока бьёшь в тот же блок; перевёл прицел на другой — начинается заново.
-  sledgeUpdate(dt, block, enemyDist, mob, dir) {
-    const P = App.player, W = App.world;
-    const s = this.sledgeHit; // сколько уже набито в блок: {x, y, z, f}
-    const same = s && block && s.x === block.x && s.y === block.y && s.z === block.z;
-    if (same) this.showCrack(s.x, s.y, s.z, s.f); // трещины видно, пока смотришь на этот блок
-    if (this.sledgeT == null) {
-      if (!Input.mouseLeft) return;
-      this.sledgeT = 0; this.sledgeDone = false;
-      Net.send({ t: 'swing' });
-      Sound.play('swing');
-    }
-    this.sledgeT += dt;
-    P.hand.strike = this.sledgeT; // рука рисует замах по этому времени
-    if (!this.sledgeDone && this.sledgeT >= SLEDGE.windup) {
-      this.sledgeDone = true;
-      P.shake = Math.max(P.shake || 0, 0.012);
-      if (enemyDist !== null) this.attack(dir);
-      else if (mob) this.attackMob(mob.i, this.hitDamage().dmg);
-      else if (block && this.canBreak(block.x, block.y, block.z, true)) {
-        if (!same) this.sledgeHit = { x: block.x, y: block.y, z: block.z, f: 0 };
-        const h = this.sledgeHit, type = W.get(h.x, h.y, h.z);
-        h.f += SLEDGE.power / BLOCKS[type].time / (P.onGround ? 1 : AIR_BREAK_SLOW); // в воздухе — слабее, как и рукой
-        Sound.block('dig', type, block);
-        this.spawnDebris(h.x, h.y, h.z, type, 6, block);
-        if (h.f >= 1) { this.breakBlock(h.x, h.y, h.z); this.sledgeHit = null; this.crack.visible = false; }
-        else this.showCrack(h.x, h.y, h.z, h.f);
-      }
-    }
-    if (this.sledgeT >= SLEDGE.windup + SLEDGE.recover) { this.sledgeT = null; P.hand.strike = null; }
   },
 
   // ---------- Стволы (пистолет, автомат) ----------
@@ -548,6 +537,20 @@ const Game = {
     if (this.ammo[id] === 0) this.reload();
   },
 
+  // Дальномер бинокля: сколько блоков (= метров) до того, на что смотришь; null — дальше BINOC.range
+  rangeFind() {
+    const P = App.player, eye = P.eyePos(), dir = P.lookDir();
+    const hit = App.world.raycast(eye, dir, BINOC.range);
+    let d = hit ? hit.dist : null;
+    if (this.remote && this.remoteAlive && this.remote.visible) {
+      const r = this.remote.rayHit(eye, dir, d === null ? BINOC.range : d);
+      if (r !== null) d = r;
+    }
+    const mob = Mobs.rayHit(eye, dir, d === null ? BINOC.range : d);
+    if (mob) d = mob.dist;
+    return { d };
+  },
+
   // ---------- РПГ: ракета, полёт, взрыв ----------
   // Выстрел из РПГ: труба пропадает из рук, ракета летит из глаз по прицелу (с небольшим разбросом).
   // Столкновения считает только стрелявший; сопернику шлём 'rpg' (рисует ракету) и потом 'boom' (взрыв + дыра).
@@ -601,6 +604,7 @@ const Game = {
     this.rockets = [];
     for (const s of this.smoke || []) App.scene.remove(s.m);
     this.smoke = [];
+    Smoke.clear(); // дымовые гранаты и облака (v0.84)
   },
 
   updateRockets(dt) {
@@ -619,10 +623,17 @@ const Game = {
         if (mob && mob.dist < dist) { dist = mob.dist; hitWall = null; direct = mob.i; }
         const sol = Soldiers.rayHit(r.pos, r.dir, Math.min(dist, step));
         if (sol && sol.dist < dist) { dist = sol.dist; hitWall = null; direct = 'S' + sol.s.id; }
+        // вездеход (v0.86): прямое попадание — экипаж погибает, машина горит. Водитель торчит из машины —
+        // попали в него, а не в кузов, — тоже считается попаданием в машину
+        let carHit = null;
+        const car = Car.rayHitAny(r.pos, r.dir, Math.min(dist + 0.3, step));
+        if (car && car.dist <= dist + 0.3) { carHit = car; if (car.dist < dist) { dist = car.dist; hitWall = null; direct = null; } }
+        if (direct === 'remote' && this.remote.sit && Car.others.has(this.enemyTeam())) carHit = { team: this.enemyTeam() };
         if (dist <= step || (r.life -= dt) <= 0) {
           const at = r.pos.clone().addScaledVector(r.dir, Math.min(dist, step));
           App.scene.remove(r.m);
           this.rocketBoom(r.id, at, hitWall, r.dir, dist <= step ? direct : null);
+          if (carHit && dist <= step) Car.directHit(carHit.team);
           return false;
         }
       } else if ((r.life -= dt) <= 0) { App.scene.remove(r.m); return false; } // чужая — ждём 'boom', но не вечно
@@ -807,7 +818,7 @@ const Game = {
     const s = this.inv[this.slot], it = s && ITEMS[s.id];
     if (!it) return null;
     if (it.sword !== undefined) return { kind: 'sword', tier: it.sword };
-    if (it.tool) return { kind: it.tool }; // кувалда: { kind: 'sledge' }
+    if (it.tool) return { kind: it.tool }; // дрон, аптечка: { kind: 'fpv' | 'medkit' }
     if (it.gun) return { kind: 'gun', gun: it.gun };
     if (it.block) return { kind: 'block', type: this.blockOf(s.id) };
     return null;
@@ -1061,7 +1072,7 @@ const Game = {
   // Сила нашего удара: меч в руке или кулак (как в Майнкрафте — важно, что держишь), в падении — критический (×1.5)
   hitDamage() {
     const P = App.player, held = this.heldItem();
-    const dmg = held && held.kind === 'sword' ? SWORDS[held.tier].dmg : held && held.kind === 'sledge' ? SLEDGE.dmg : PLAYER.fistDmg;
+    const dmg = held && held.kind === 'sword' ? SWORDS[held.tier].dmg : PLAYER.fistDmg;
     const crit = !P.onGround && P.vel.y < -1;
     return { dmg: crit ? Math.round(dmg * 1.5) : dmg, crit };
   },
@@ -1188,6 +1199,7 @@ const Game = {
     if (!this.alive) return;
     this.alive = false;
     Drone.lostLink(); // летал на дроне — он остаётся без пилота и падает
+    Car.exit(true);   // сидел в машине — она остаётся стоять (катится, пока не встанет)
     if (this.single()) this.deaths++;
     UI.closeShop();
     UI.closeChest(); // то, что держали мышкой в окне, вернётся в инвентарь — и пропадёт вместе с ним
@@ -1305,11 +1317,16 @@ const Game = {
       const price = this.free ? 0 : item.cost.coin, coins = this.coins();
       return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { soldier: true };
     }
+    if (item.car) { // вездеход тоже не в инвентарь — приезжает на базу (v0.81). Один на игрока
+      if (Car.mine) return { why: 'owned', msg: CAR.name + ' у тебя уже есть', line: 'have' };
+      const price = this.free ? 0 : item.cost.coin, coins = this.coins();
+      return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { car: true };
+    }
     if (item.sword !== undefined && this.bestSword() >= item.sword) return { why: 'owned', msg: 'Нож у тебя уже есть', line: 'sword' };
     if (item.gun && Inv.count(this.inv, item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
+    if (item.give && item.give.binoc && Inv.count(this.inv, 'binoc')) return { why: 'owned', msg: 'Бинокль у тебя уже есть', line: 'have' };
     if (item.give && item.give.chest && (MAP.chests[this.myTeam] || Inv.count(this.inv, 'chest')))
       return { why: 'owned', msg: 'Сундук у тебя уже есть', line: 'have' };
-    if (item.give && item.give.sledge && Inv.count(this.inv, 'sledge')) return { why: 'owned', msg: 'Кувалда у тебя уже есть', line: 'have' };
     const price = this.free ? 0 : item.cost.coin, coins = this.coins();
     // Сначала проверяем место, потом деньги: если покупке негде лечь, честно пишем «нет места»,
     // даже когда и монеток мало (иначе игрок накопит, а купить всё равно не сможет).
@@ -1338,8 +1355,19 @@ const Game = {
     if (plan.why) { UI.shopMsg(plan.msg); tr.react(plan.line); UI.shopResult(i, false); Sound.play('deny'); return; }
     if (plan.soldier) {
       this.pay(item.cost.coin);
-      Soldiers.buy();
-      UI.shopMsg('Рядовой прибыл! ПКМ по нему — приказы');
+      Soldiers.buy(!!item.medic);
+      UI.shopMsg(item.medic ? 'Медик прибыл! Лечит тебя первым. ПКМ по нему — приказы' : 'Рядовой прибыл! ПКМ по нему — приказы');
+      tr.react('buy');
+      Sound.play('coin');
+      UI.hud();
+      UI.shopResult(i, true);
+      return;
+    }
+    if (plan.car) {
+      if (!Car.buy()) { UI.shopMsg('У базы нет места для машины — отойди, освободи площадку'); UI.shopResult(i, false); Sound.play('deny'); return; }
+      this.pay(item.cost.coin);
+      UI.shopMsg(CAR.name + ' ждёт у базы! Подойди — ПКМ по нему или E');
+      UI.feed(CAR.name + ' ждёт у базы: ПКМ по нему или E рядом — сесть');
       tr.react('buy');
       Sound.play('coin');
       UI.hud();
@@ -1353,7 +1381,7 @@ const Game = {
     // РПГ одноразовая, её заряд один и перезарядки нет — она приходит заряженной.
     if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
     // новый меч/пистолет попал в хотбар — сразу берём в руку
-    if (item.sword !== undefined || item.gun || id === 'sledge' || id === 'fpv') { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
+    if (item.sword !== undefined || item.gun || id === 'fpv' || id === 'binoc' || id === 'smoke') { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
     UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
     // про стволы и РПГ у торговца отдельные напутствия
     tr.react(id === 'ammo' ? (Math.random() < 0.5 ? 'ammo' : 'buy') : id === 'rpg' ? 'rpg' : item.gun && Math.random() < 0.6 ? 'gun' : 'buy');
@@ -1391,7 +1419,7 @@ const Game = {
         if (this.remote) this.remote.dispose();
         this.remote = new Avatar(App.scene, m.name, this.enemyTeam()); // гостю — команда, которую не выбрал хост
         UI.lobby(`Код комнаты: <b>${Net.code}</b> — против тебя: <b>${escapeHtml(m.name)}</b>`);
-        Net.send({ t: 'start', hostName: this.myName, hostTeam: this.myTeam, free: this.free }); // free — тестовый режим хоста, гостю тоже
+        Net.send({ t: 'start', hostName: this.myName, hostTeam: this.myTeam, free: this.free, map: this.map }); // free — тестовый режим хоста, гостю тоже; map — карта хоста
         this.startMatch();
         break;
       case 'start': // хост начал матч (видит только гость)
@@ -1402,6 +1430,15 @@ const Game = {
         break;
       case 'pos':
         if (this.remote) this.remote.setState(m);
+        break;
+      case 'car': // где вездеход соперника (v0.81)
+        Car.onNet(m, this.enemyTeam());
+        break;
+      case 'carHit': // соперник попал ракетой/дроном прямо в мою машину (v0.86) — сгорает, я в ней — тоже
+        if (m.team === this.myTeam) Car.destroyMine(true);
+        break;
+      case 'carWreck': // машина соперника сгорела — остов вот здесь (v0.86)
+        Car.onWreck(m, this.enemyTeam());
         break;
       case 'gun': // соперник выстрелил: трассер из его ствола и звук (w — какой ствол, у старых версий нет — пистолет)
         if (this.remote) {
@@ -1448,6 +1485,9 @@ const Game = {
         break;
       case 'fpv': // где его FPV-дрон (рисуем и слышим)
         Drone.onNet(m);
+        break;
+      case 'smk': // соперник бросил дымовую гранату (p, v) или она задымила (pop) — v0.84
+        Smoke.onNet(m);
         break;
       case 'fpvHit': // соперник попал пулей в мой дрон
         Drone.shotDown(m.id);
