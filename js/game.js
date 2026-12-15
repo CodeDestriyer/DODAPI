@@ -1351,8 +1351,10 @@ const Game = {
     if (plan.why) { UI.shopMsg(plan.msg); tr.react(plan.line); UI.shopResult(i, false); Sound.play('deny'); return; }
     if (plan.soldier) {
       this.pay(item.cost.coin);
-      Soldiers.buy(!!item.medic);
-      UI.shopMsg(item.medic ? 'Медик прибыл! Лечит тебя первым. ПКМ по нему — приказы' : 'Рядовой прибыл! ПКМ по нему — приказы');
+      Soldiers.buy(item.medic ? 'medic' : item.uav ? 'uav' : '');
+      UI.shopMsg(item.medic ? 'Медик прибыл! Лечит тебя первым. ПКМ по нему — приказы'
+        : item.uav ? 'Оператор БПЛА прибыл! Положи FPV-дроны в сундук — возьмёт и запустит сам'
+        : 'Рядовой прибыл! ПКМ по нему — приказы');
       tr.react('buy');
       Sound.play('coin');
       UI.hud();

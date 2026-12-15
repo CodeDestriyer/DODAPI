@@ -182,6 +182,7 @@ const UI = {
     if (it.icon === 'chest') return blockIconURL('chest_top', 'chest_side');
     if (it.icon === 'soldier') return itemIconURL('soldier', Game.myTeam); // каска с полосой своей команды
     if (it.icon === 'medic') return itemIconURL('medic', Game.myTeam);     // то же + белый крест
+    if (it.icon === 'uav') return itemIconURL('uav', Game.myTeam);         // то же + очки и антенна (оператор БПЛА)
     const tile = it.icon;
     return blockIconURL(tile, tile);
   },

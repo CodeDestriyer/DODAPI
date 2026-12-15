@@ -18,6 +18,7 @@
 // style 'ww' — враг миссии «Окопы» (v0.64): серо-зелёная шинель, круглая каска, противогаз; ak — пулемёт, иначе винтовка со штыком.
 // style 'medic' (v0.80) — медик-рядовой: всё как у рядового + белые круги с красным крестом на каске, повязки с крестом,
 // нашивка на груди и сумка с крестом за спиной.
+// style 'uav' (v1.00) — оператор БПЛА: рация с антенной за спиной, FPV-очки на каске (в полёте — на глазах, в руках пульт).
 class MobView {
   constructor(scene, ak, team = -1, style = '') {
     this.scene = scene;
@@ -35,7 +36,7 @@ class MobView {
         : new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
       m.position.set(x, y, z); m.rotation.x = rx; parent.add(m); return m;
     };
-    const soldier = team >= 0, ww = style === 'ww', medic = soldier && style === 'medic';
+    const soldier = team >= 0, ww = style === 'ww', medic = soldier && style === 'medic', uav = soldier && style === 'uav';
     const WHITE = 0xf2f2ee, RED = 0xd02020;
     const CAMO = soldier ? 'camo' : ww ? 0x5f6455 : 0x5b6040, CAMO_D = soldier ? 'camoDark' : ww ? 0x4a4e42 : 0x434731;
     const VEST = soldier ? 0x3c4226 : ww ? 0x5a6050 : 0x2f3324, BOOT = 0x1d1b18, MASK = 0x1a1a1c, SKIN = 0xc99a74, GUN = 0x232325;
@@ -76,6 +77,15 @@ class MobView {
       box(this.torso, 0.13, 0.05, 0.01, RED, 0, 0.38, 0.311);
     }
 
+    if (uav) {
+      // рация за спиной: коробка, клапан, две антенны (длинная и короткая)
+      box(this.torso, 0.32, 0.36, 0.14, 0x3a3f2a, 0, 0.4, 0.22);
+      box(this.torso, 0.33, 0.07, 0.15, 0x2e3222, 0, 0.55, 0.22);
+      box(this.torso, 0.08, 0.05, 0.02, 0x8ac04a, -0.08, 0.44, 0.298);   // зелёный огонёк
+      box(this.torso, 0.025, 0.7, 0.025, 0x1a1a1a, 0.1, 0.92, 0.25);     // антенна
+      box(this.torso, 0.025, 0.3, 0.025, 0x1a1a1a, -0.1, 0.72, 0.25);
+    }
+
     this.head = new THREE.Group(); this.head.position.y = 0.7; this.torso.add(this.head);
     if (soldier) {
       // рядовой: открытое лицо, каска цвета хаки с полосой команды
@@ -92,6 +102,15 @@ class MobView {
       box(this.head, 0.51, 0.05, 0.51, TEAM, 0, 0.42, 0);                // полоса команды
       box(this.head, 0.03, 0.14, 0.02, 0x2a2a22, -0.2, 0.25, -0.2);     // ремешок каски
       box(this.head, 0.03, 0.14, 0.02, 0x2a2a22, 0.2, 0.25, -0.2);
+      if (uav) { // FPV-очки: отдельная группа — в полёте опускаются на глаза (setPilot)
+        this.goggles = new THREE.Group();
+        const gm = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); this.goggles.add(m); };
+        gm(0.36, 0.13, 0.1, 0x18191c, 0, 0, 0);            // корпус очков
+        for (const sx of [-0.08, 0.08]) gm(0.1, 0.07, 0.01, 0x4a6a9a, sx, 0, -0.054); // стёкла
+        gm(0.03, 0.03, 0.08, 0x18191c, 0.12, 0.08, 0.02);   // антенна очков
+        this.goggles.position.set(0, 0.5, -0.3);           // поднятые — на каске
+        this.head.add(this.goggles);
+      }
       if (medic) { // белые круги с красным крестом спереди и по бокам каски (чуть выдвинуты — без мерцания)
         box(this.head, 0.16, 0.13, 0.02, WHITE, 0, 0.47, -0.262);
         box(this.head, 0.04, 0.1, 0.01, RED, 0, 0.47, -0.275);
@@ -288,6 +307,30 @@ class MobView {
     if (this.roll) { this.roll.visible = on; this.strip.visible = on; }
     this.gun.visible = !on;
     if (!on && this.armBase) { this.armR.rotation.copy(this.armBase[0]); this.armL.rotation.copy(this.armBase[1]); }
+  }
+
+  // Оператор БПЛА ведёт дрон (v1.00): автомат за спиной (прячем), очки на глазах, в руках пульт с двумя стиками
+  setPilot(on) {
+    on = !!on;
+    if (on === !!this.piloting || !this.goggles) return;
+    this.piloting = on;
+    if (on && !this.pult) {
+      const dark = new THREE.MeshLambertMaterial({ color: 0x202226 });
+      this.pult = new THREE.Group();
+      const add = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); this.pult.add(b); return b; };
+      add(0.34, 0.07, 0.17, dark, 0, 0, 0);                                              // пульт
+      add(0.36, 0.05, 0.07, dark, 0, -0.01, 0.07);                                      // ручки
+      for (const x of [-0.09, 0.09]) add(0.03, 0.06, 0.03, new THREE.MeshLambertMaterial({ color: 0x55585e }), x, 0.06, -0.01); // стики
+      add(0.02, 0.2, 0.02, dark, 0.15, 0.1, 0.06).rotation.x = -0.4;                    // антенна пульта
+      this.pult.position.set(0, 0.3, -0.36);
+      this.torso.add(this.pult);
+      this.pilotArms = [this.armR.rotation.clone(), this.armL.rotation.clone()];
+    }
+    if (this.pult) this.pult.visible = on;
+    this.gun.visible = !on;
+    this.goggles.position.set(0, on ? 0.25 : 0.5, on ? -0.255 : -0.3); // очки на глаза / обратно на каску
+    if (on) { this.armR.rotation.set(0.95, 0.42, 0); this.armL.rotation.set(0.95, -0.42, 0); }
+    else if (this.pilotArms) { this.armR.rotation.copy(this.pilotArms[0]); this.armL.rotation.copy(this.pilotArms[1]); }
   }
 
   // Лычки сержанта (v0.97, огневые группы): золотые полоски на каске спереди и на рукавах снаружи. Делаются один раз,

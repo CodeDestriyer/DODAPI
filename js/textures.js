@@ -458,7 +458,7 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
-  } else if (kind === 'soldier' || kind === 'medic') {
+  } else if (kind === 'soldier' || kind === 'medic' || kind === 'uav') {
     // рядовой по пояс: каска с полосой команды (tier — номер команды), лицо, камуфляж, автомат поперёк груди.
     // Медик (v0.80) — то же, но на каске белый круг с красным крестом и белые повязки на рукавах
     const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
@@ -478,6 +478,11 @@ function itemIconURL(kind, tier) {
     fill(3, 12, 13, 13, '#2a2c30');                                // автомат поперёк груди
     fill(2, 12, 4, 13, '#9a5428');                                 // приклад
     fill(9, 14, 10, 15, '#7a3518');                                // магазин
+    if (kind === 'uav') { // оператор БПЛА: FPV-очки на глазах и антенна рации над плечом
+      fill(4, 6, 11, 8, '#18191c');
+      fill(5, 7, 6, 7, '#5a7ab0'); fill(9, 7, 10, 7, '#5a7ab0');
+      fill(13, 1, 13, 9, '#1a1a1a'); px(13, 0, '#8ac04a');
+    }
     if (kind === 'medic') {
       fill(6, 1, 9, 4, '#f2f2ee');                                 // белый круг на каске…
       fill(7, 1, 8, 4, '#d02020'); fill(6, 2, 9, 3, '#d02020');    // …и красный крест

@@ -21,6 +21,12 @@
 // Идёт к раненому (бегом), встаёт рядом и перевязывает (treat): +MEDIC.heal раз в MEDIC.every с. Перевязывает с бинтом в руках —
 // АК убран за спину (v0.89): MEDIC.swap с убрать/достать, всё это время не стреляет. Себя лечит, только когда тихо. Числа — MEDIC в config.js.
 //
+// ОПЕРАТОР БПЛА (v1.00, просьба владельца) — тот же рядовой с АК (s.uav = true), но сам запускает FPV-дроны.
+// Нет дрона в руках — идёт к ближайшему своему сундуку, где есть дрон (армейский или в вездеходе), и берёт один (uavPlan).
+// Есть дрон и где-то недалеко враг (UAV.wake) — выходит под открытое небо (sky) и запускает: Drone.botLaunch.
+// Пока дрон летит (s.uavD) — стоит с пультом, не стреляет, смотрит в сторону дрона. Дрон кончился — UAV.swap с берёт АК.
+// Дальше дрон летит сам (drone.js, botFly). Оператора убили — дрон без связи падает. Числа — UAV в config.js.
+//
 // ВЕЗДЕХОД (v0.93, просьба владельца): ты сел в свою машину — рядовые с приказом «за мной» занимают свободные задние
 // места (за руль и на сундук не садятся). Кому места не хватило — идут пешком, как раньше. Ты вышел, приказ сменился
 // или машина пропала — высаживаются. Машину подбили (прямое попадание РПГ/дрона) — сидевшие сгорают вместе с ней.
@@ -65,12 +71,15 @@ const Soldiers = {
   mine() { return this.list.filter((s) => s.mine && s.alive); },
 
   // Создать рядового (вид + мозги). mine — наш (управляем мы)
-  make(id, team, mine, x, y, z, medic = false) {
-    const view = new MobView(this.scene, true, team, medic ? 'medic' : '');
+  // role: '' — рядовой, 'medic' — медик, 'uav' — оператор БПЛА (v1.00)
+  make(id, team, mine, x, y, z, role = '') {
+    const medic = role === 'medic', uav = role === 'uav';
+    const view = new MobView(this.scene, true, team, role);
     view.snap(x, y, z, 0);
     view.setHp(SOLDIER.hp);
     const s = {
-      id, team, mine, medic, view, alive: true, hp: SOLDIER.hp, removeT: 0,
+      id, team, mine, medic, uav, view, alive: true, hp: SOLDIER.hp, removeT: 0,
+      uavHas: false, uavD: null, uavGo: null, uavKey: null, // оператор: дрон в руках / дрон в воздухе / куда идёт (к сундуку, под небо)
       patient: null, patientKey: null, healT: 0, healing: false, drawT: 0, // медик: кого лечит, сколько ещё брать АК
       mode: 'follow', stay: null, hunt: -1, huntT: 0, digPath: false, skip: new Map(),
       seat: null, ride: null, // вездеход (v0.93): какое место за ним / на каком сидит
@@ -199,12 +208,12 @@ const Soldiers = {
   },
 
   // ---------- Покупка: рядовой появляется рядом с тобой ----------
-  buy(medic = false) {
-    const P = App.player, spot = this.freeSpot(P.pos);
-    const s = this.make(Game.myTeam * 100000 + (++this.seq), Game.myTeam, true, spot.x, spot.y, spot.z, medic);
+  buy(role = '') {
+    const P = App.player, spot = this.freeSpot(P.pos), medic = role === 'medic';
+    const s = this.make(Game.myTeam * 100000 + (++this.seq), Game.myTeam, true, spot.x, spot.y, spot.z, role);
     s.yaw = P.yaw; s.view.snap(spot.x, spot.y, spot.z, P.yaw);
     const g = `${s.sq}-${s.ftn}`;
-    UI.feed((medic ? 'Медик прибыл! Лечит тебя первым.' : s.sgt ? `Сержант прибыл — командир группы ${g}.` : 'Рядовой прибыл!') +
+    UI.feed((medic ? 'Медик прибыл! Лечит тебя первым.' : role === 'uav' ? 'Оператор БПЛА прибыл! Положи FPV-дроны в сундук — запустит сам.' : s.sgt ? `Сержант прибыл — командир группы ${g}.` : 'Рядовой прибыл!') +
       (s.sgt ? ' ПКМ по бойцу — приказ группе' : ` В группе ${g}. ПКМ по бойцу — приказ группе`));
     this.sendT = 0;
   },
@@ -461,7 +470,7 @@ const Soldiers = {
     const from = this.cellOf(s.body.pos);
     // медик идёт к раненому — как «за мной», только вплотную; к двери вездехода — тоже вплотную
     // в строю за сержантом (v0.97) — к своему месту, коротким путём и без поломки
-    const mode = this.goingToHeal(s) ? 'heal' : s.seat && !s.ride ? 'board' : s.line ? 'line' : s.mode;
+    const mode = this.goingToHeal(s) ? 'heal' : s.uavGo ? 'uav' : s.seat && !s.ride ? 'board' : s.line ? 'line' : s.mode;
     const far = mode === 'bed' || mode === 'clear';
     const ctx = { ban: this.carBan(s), dig: mode === 'bed', team: s.team, limit: far ? 9000 : mode === 'line' ? 1500 : 5000, avoid: far ? this.avoidMap(s) : null };
     let goal, h;
@@ -481,6 +490,18 @@ const Soldiers = {
         return seen.get(k);
       };
       h = (x, y, z) => Math.hypot(x - gx, z - gz) + Math.abs(y - gy) * 2;
+    } else if (mode === 'uav') {
+      // оператор БПЛА: к сундуку (в пределах r от него, на его уровне ±1) или в ближайшую клетку под открытым небом
+      const u = s.uavGo;
+      if (u.kind === 'sky') {
+        goal = (x, y, z) => this.sky(x, y, z);
+        h = () => 0;
+        ctx.limit = 3000;
+      } else {
+        const gy = Math.floor(u.p.y + 0.1);
+        goal = (x, y, z) => Math.hypot(x + 0.5 - u.p.x, z + 0.5 - u.p.z) <= u.r && Math.abs(y - gy) <= 1;
+        h = (x, y, z) => Math.max(0, Math.hypot(x + 0.5 - u.p.x, z + 0.5 - u.p.z) - u.r) + Math.abs(y - gy) * 0.7;
+      }
     } else if (mode === 'bed') {
       const cells = MAP.beds[1 - s.team];
       goal = (x, y, z) => cells.some(([bx, by, bz]) => Math.max(Math.abs(x - bx), Math.abs(z - bz)) <= 1 && y >= by - 1 && y <= by + 1);
@@ -621,6 +642,18 @@ const Soldiers = {
         want = !p.near;
       }
     }
+    // ----- оператор БПЛА: дрон в воздухе — стоит; нет дрона — к сундуку; есть — под открытое небо и запуск -----
+    if (s.uav) {
+      if (s.uavD) { goal = null; want = false; s.dig = null; s.path = []; }
+      else {
+        const u = riding ? null : this.uavPlan(s);
+        const key = u ? u.kind + (u.kind === 'chest' ? u.at : '') : null;
+        if (key !== s.uavKey) { s.uavKey = key; s.path = []; s.pathT = 0; }
+        s.uavGo = u;
+        if (u) { s.dig = null; goal = u.p; want = true; }
+        if (s.uavD) { goal = null; want = false; s.path = []; } // только что запустил
+      }
+    }
     s.moving = want;
 
     // ----- путь -----
@@ -683,6 +716,7 @@ const Soldiers = {
       if (d > 5) speed = SOLDIER.run; else if (d > 2.5) speed = Math.min(SOLDIER.run, SOLDIER.walk * 1.25);
     }
     if (this.goingToHeal(s) && goal && pos.distanceTo(goal) > 4) speed = SOLDIER.run;  // медик к раненому — бегом
+    if (s.uavGo && goal && pos.distanceTo(goal) > 6) speed = SOLDIER.run;             // оператор за дроном — бегом
     if (s.burstLeft > 0) speed *= 0.6;                                               // стреляя, идёт медленнее
     const attack = s.mode === 'clear' || s.mode === 'bed';
     if (attack && dir && s.sgt && !this.goingToHeal(s)) { // сержант ждёт отставших бойцов своей группы (v0.97)
@@ -717,6 +751,10 @@ const Soldiers = {
     if (bandage) { // перевязывает: лицом к раненому, автомат опущен
       s.yaw = Math.atan2(-(s.patient.pos.x - pos.x), -(s.patient.pos.z - pos.z));
       s.pitch = -0.7;
+    } else if (s.uavD) { // ведёт дрон: лицом туда, где дрон (смотрит в очки, пульт в руках)
+      const d = s.uavD.pos;
+      if (Math.hypot(d.x - pos.x, d.z - pos.z) > 1) s.yaw = Math.atan2(-(d.x - pos.x), -(d.z - pos.z));
+      s.pitch = 0;
     } else if (s.droneAt) { // стреляет по дрону
       const d = s.droneAt;
       s.yaw = Math.atan2(-(d.x - pos.x), -(d.z - pos.z));
@@ -818,10 +856,90 @@ const Soldiers = {
     }
   },
 
+  // ============================================================
+  // ОПЕРАТОР БПЛА (v1.00)
+  // ============================================================
+  // Над клеткой (x, y, z) открытое небо — до верха мира ничего нет (иначе дрон врежется в крышу при взлёте)
+  sky(x, y, z) {
+    const W = App.world;
+    for (let yy = y + 2; yy < WORLD.Y; yy++) if (W.get(x, yy, z) !== B.AIR) return false;
+    return true;
+  },
+
+  // Свои сундуки, где есть дрон: армейский (Game.chest) и в вездеходе. Ближайший → { kind, at, p, r, cells } или null.
+  // По приказу «стоять» с места не уходит — только сундук рядом
+  uavChest(s) {
+    const pos = s.body.pos, stay = s.mode === 'stay';
+    const list = [], c = MAP.chests[s.team];
+    if (c && s.team === Game.myTeam && Inv.count(Game.chest, 'fpv'))
+      list.push({ kind: 'chest', at: 'box', p: new THREE.Vector3(c.x + 0.5, c.y, c.z + 0.5), r: UAV.reach, cells: Game.chest });
+    const car = Car.mine;
+    if (car && Inv.count(car.cells, 'fpv') && Math.abs(car.speed) < 1) // едущую машину не догоняет
+      list.push({ kind: 'chest', at: 'car', p: car.pos.clone(), r: Math.max(CAR.width, CAR.length) / 2 + UAV.reach, cells: car.cells });
+    let best = null, bd = Infinity;
+    for (const o of list) {
+      const d = Math.hypot(o.p.x - pos.x, o.p.z - pos.z);
+      if (d > (stay ? o.r + 0.6 : UAV.seek) || d >= bd) continue;
+      bd = d; best = o;
+    }
+    return best;
+  },
+
+  // Есть ли враг ближе UAV.wake (запускать дрон, когда воевать не с кем, — тратить впустую)
+  uavEnemyNear(s) {
+    const pos = s.body.pos, R = Game.remote;
+    if (R && Game.remoteAlive && R.visible && pos.distanceTo(R.root.position) < UAV.wake) return true;
+    if (Mobs.list.some((m) => m.view.alive && m.view.root.visible && pos.distanceTo(m.view.root.position) < UAV.wake)) return true;
+    return this.list.some((o) => o.alive && o.team !== s.team && pos.distanceTo(o.view.root.position) < UAV.wake);
+  },
+
+  // Что делать оператору (не в полёте): null — ничего особого (слушает приказ),
+  // { kind: 'chest', p, r } — идёт к сундуку, { kind: 'sky', p } — идёт под открытое небо. Дошёл — берёт дрон / запускает
+  uavPlan(s) {
+    const pos = s.body.pos, me = this.cellOf(pos);
+    if (!s.uavHas) {
+      const c = this.uavChest(s);
+      if (!c) return null;
+      if (Math.hypot(c.p.x - pos.x, c.p.z - pos.z) <= c.r + 0.6 && Math.abs(c.p.y - pos.y) < 2) {
+        if (Inv.take(c.cells, 'fpv', 1)) {
+          s.uavHas = true;
+          UI.feed(`Оператор БПЛА взял дрон из ${c.at === 'car' ? 'сундука вездехода' : 'сундука'}`);
+          Sound.play('click', { x: pos.x - 0.5, y: pos.y + 0.5, z: pos.z - 0.5 });
+          if (Game.chestOpen && UI.chestCells === c.cells) UI.renderInv(); // ты как раз смотришь в этот сундук
+        }
+        return null;
+      }
+      return c;
+    }
+    if (!Game.fighting() || !this.uavEnemyNear(s)) return null; // воевать не с кем — дрон держит при себе
+    if (this.sky(me.x, me.y, me.z) && s.body.onGround) {
+      s.uavHas = false;
+      s.uavD = Drone.botLaunch(s);
+      s.view.setPilot(true);
+      s.burstLeft = 0;
+      this.sendT = 0;
+      UI.feed('Оператор БПЛА: «Дрон в воздухе, ищу цель!»');
+      return null;
+    }
+    if (s.mode === 'stay') return null; // по приказу «стоять» не уходит — ждёт, пока над ним небо (стоит под крышей)
+    // ближайшее место под открытым небом (точка — где начал искать: чтобы путь не пересчитывался каждый кадр)
+    if (!s.uavGo || s.uavGo.kind !== 'sky') return { kind: 'sky', p: pos.clone() };
+    return s.uavGo;
+  },
+
+  // Дрон оператора кончился (взорвался, упал, пропал): убирает пульт, берёт АК
+  uavDone(s) {
+    s.uavD = null;
+    s.drawT = UAV.swap;
+    s.view.setPilot(false);
+    this.sendT = 0;
+  },
+
   // Табличка над своим: приказ, у медика — с крестиком, а когда лечит — «лечит»
   tagText(s) {
     const g = s.ft ? `${s.sgt ? '★' : ''}${s.sq}-${s.ftn} ` : ''; // группа: «★1-2» — сержант группы 2 отделения 1
     if (s.ride) return g + (s.healing ? '✚ лечит' : s.medic ? '✚ в машине' : 'в машине');
+    if (s.uav) return g + (s.uavD ? '✈ в полёте' : s.uavGo && s.uavGo.kind === 'chest' ? '✈ за дроном' : (s.uavHas ? '✈+' : '✈ ') + ORDER_NAMES[s.mode]);
     if (!s.medic) return g + ORDER_NAMES[s.mode];
     return g + (s.healing ? '✚ лечит' : '✚ ' + ORDER_NAMES[s.mode]);
   },
@@ -973,6 +1091,7 @@ const Soldiers = {
   fight(s, dt, targets) {
     s.hitT -= dt;
     if (s.medic && (s.healing || (s.drawT -= dt) > 0)) { s.burstLeft = 0; s.droneAt = null; return; } // медик: в руках бинт / ещё берёт АК
+    if (s.uav && (s.uavD || (s.drawT -= dt) > 0)) { s.cur = null; s.tgt = null; s.burstLeft = 0; s.droneAt = null; return; } // оператор: в руках пульт / ещё берёт АК
     if (this.antiDrone(s, dt)) return; // чужой дрон в воздухе — сначала его
     if ((s.scanT -= dt) <= 0) { s.scanT = 0.15; s.cur = this.pickTarget(s, targets); }
     else if (s.cur) s.cur = targets.find((t) => t.key === s.cur.key) || null; // свежая позиция той же цели
@@ -1128,12 +1247,14 @@ const Soldiers = {
     if (!s.alive) return;
     s.alive = false; s.removeT = 3; s.dig = null;
     s.seat = s.ride = null; s.view.sit = false;
+    if (s.uavD) { const b = s.uavD; s.uavD = null; Drone.botLost(b, 'Оператор БПЛА погиб — его дрон падает'); } // дрон без связи падает
+    s.uavHas = false; // дрон в руках пропал вместе с ним
     if (s.sgt) { s.sgt = false; this.promote(s); } // группой командует следующий
     s.view.setAlive(false);
     if (s.tag) s.tag.visible = false;
     const coin = byTeam === 1 - s.team ? SOLDIER.reward : 0;
     Net.send({ t: 'sdead', id: s.id, by: byTeam, coin });
-    UI.feed(`Твой ${s.medic ? 'медик' : 'рядовой'} погиб (${how})`);
+    UI.feed(`Твой ${s.medic ? 'медик' : s.uav ? 'оператор БПЛА' : 'рядовой'} погиб (${how})`);
     if (this.ordering === s) this.closeOrders();
   },
 
@@ -1141,9 +1262,9 @@ const Soldiers = {
   remoteDead(m) {
     const s = this.byId(m.id);
     if (s) { s.alive = false; s.removeT = 3; s.ride = null; s.view.sit = false; s.view.setAlive(false); }
-    const who = s && s.medic ? 'Медик' : 'Рядовой';
+    const who = s && s.medic ? 'Медик' : s && s.uav ? 'Оператор БПЛА' : 'Рядовой';
     if (m.by === Game.myTeam && m.coin) { Game.give('coin', m.coin); Sound.play('coin'); UI.feed(Game.free ? `${who} соперника убит` : `${who} соперника убит +${m.coin} 🪙`); UI.hud(); }
-    else UI.feed(s && s.medic ? 'Медик соперника погиб' : 'Рядовой соперника погиб');
+    else UI.feed(`${who} соперника погиб`);
   },
 
   // Боевик подстрелил рядового (хост решил, попал ли)
@@ -1159,7 +1280,8 @@ const Soldiers = {
   // СЕТЬ
   // ============================================================
   // Хозяин рассылает своих: [id, x, y, z, yaw, наклон, здоровье, медик: 0 — нет, 1 — с АК, 2 — бинтует,
-  //   место в вездеходе: 0 — идёт пешком, иначе номер в Car.SEATS + 1 (v0.93), 1 — сержант (v0.97)]
+  //   место в вездеходе: 0 — идёт пешком, иначе номер в Car.SEATS + 1 (v0.93), 1 — сержант (v0.97),
+  //   оператор БПЛА (v1.00): 0 — нет, 1 — с АК, 2 — ведёт дрон (пульт в руках)]
   broadcast(dt) {
     if (!Net.peers.size || (this.sendT -= dt) > 0) return;
     this.sendT = 1 / MOB_SEND_RATE;
@@ -1167,21 +1289,22 @@ const Soldiers = {
     if (!mine.length && !this.sentAny) return;
     this.sentAny = mine.length > 0;
     const r = (v) => Math.round(v * 100) / 100;
-    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp, s.medic ? (s.healing ? 2 : 1) : 0, s.ride ? Object.keys(Car.SEATS).indexOf(s.ride) + 1 : 0, s.sgt ? 1 : 0]) });
+    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp, s.medic ? (s.healing ? 2 : 1) : 0, s.ride ? Object.keys(Car.SEATS).indexOf(s.ride) + 1 : 0, s.sgt ? 1 : 0, s.uav ? (s.uavD ? 2 : 1) : 0]) });
   },
 
   // Пришёл список рядовых соперника
   applyState(arr) {
     const team = Game.enemyTeam(), seen = new Set();
-    for (const [id, x, y, z, yaw, pitch, hp, medic, seat, sgt] of arr) {
+    for (const [id, x, y, z, yaw, pitch, hp, medic, seat, sgt, uav] of arr) {
       seen.add(id);
       let s = this.byId(id);
-      if (!s) s = this.make(id, team, false, x, y, z, !!medic);
+      if (!s) s = this.make(id, team, false, x, y, z, medic ? 'medic' : uav ? 'uav' : '');
       if (!s.alive) continue;
       s.view.setTarget(x, y, z, yaw);
       s.view.aimPitch = pitch;
       s.hp = hp; s.view.setHp(hp);
       if (s.medic) s.view.setBandage(medic === 2);
+      if (s.uav) s.view.setPilot(uav === 2);
       s.view.setSergeant(!!sgt); // лычки сержанта видит и соперник
       // сидит в машине соперника: место ставит Car.updateOthers → seatIn (без отставания от машины)
       s.ride = seat ? Object.keys(Car.SEATS)[seat - 1] || null : null;
@@ -1246,7 +1369,7 @@ const Soldiers = {
     const mine = this.mine();
     const free = on ? ['rearL', 'rearR'].filter((k) => k !== Car.seatId) : [];
     for (const s of mine) {
-      if (s.mode === 'follow' && s.seat && free.includes(s.seat)) continue;
+      if (s.mode === 'follow' && s.seat && free.includes(s.seat) && !s.uavD) continue;
       if (s.ride) this.unboard(s);
       s.seat = null;
     }
@@ -1254,7 +1377,7 @@ const Soldiers = {
       if (mine.some((s) => s.seat === k)) continue;
       let best = null, bd = Infinity;
       for (const s of mine) {
-        if (s.seat || s.mode !== 'follow') continue;
+        if (s.seat || s.mode !== 'follow' || s.uavD) continue; // оператор, пока ведёт дрон, не садится
         const d = s.body.pos.distanceTo(c.pos);
         if (d < bd) { bd = d; best = s; }
       }
