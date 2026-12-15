@@ -19,6 +19,11 @@
 //    Car.mine.cells): ПКМ по нему — окно сундука (снаружи или с заднего сиденья). Машина сгорела — вещи пропали.
 //  • v0.91: сидя, ПКМ по другому месту — пересесть (Car.switchSeat), и за рулём тоже.
 //  • v0.93: рядовые «за мной» садятся на свободные задние места (soldiers.js: seats/board/seatIn), не хватило — пешком.
+//  • v1.09 (просьба владельца): вездеход стал ПИКАПОМ. Кабина с крышей на двоих (водитель + пассажир, Car.SEATS),
+//    задних сидений нет — сзади открытый кузов. Кузов и есть хранилище (бывший сундук на пассажирском):
+//    ПКМ по кузову — окно на CHEST_SIZE ячеек, а каждая занятая ячейка видна в кузове ящиком (Car.cargo):
+//    патроны — цинки (1–4 по количеству), стволы — оружейный ящик, дрон/дым — ящик с жёлтой полосой и т.д.
+//    Сопернику ящики видно тоже: их список едет в сообщении 'car' (поле k). Рядовой садится только на пассажирское.
 //  • Пока НЕ умеет (следующие шаги): давить, возить другого игрока,
 //    ловить пули (пули пролетают). Все числа — CAR в config.js.
 // ============================================================
@@ -26,38 +31,46 @@
 const Car = {
   mine: null,          // моя машина: { m, pos, yaw, speed, steer, vy, sendT, engine, cells — сундук в машине }
   driving: false,      // я сижу за рулём
-  passenger: false,    // я сижу НЕ за рулём (сзади, v0.89): машина не едет, зато можно стрелять
+  passenger: false,    // я сижу НЕ за рулём (пассажир): машина не едет, зато можно стрелять
   seatId: null,        // на каком месте сижу: ключ из SEATS
-  // Места (v0.89): [x, z в осях машины, на сколько выше земли ноги]. Водитель слева, сзади — лавка (она выше подушек на 0.13).
-  // Переднее правое занято сундуком.
-  SEATS: { drive: [-0.45, 0.35, 0], rearL: [-0.45, 1.4, 0.13], rearR: [0.45, 1.4, 0.13] },
+  // Места: [x, z в осях машины, на сколько выше земли ноги]. v1.09 (пикап): только впереди — водитель слева, пассажир справа.
+  SEATS: { drive: [-0.45, -0.15, 0], front: [0.45, -0.15, 0] },
   // Места как коробки для луча «ПКМ по месту — пересесть» (v0.91): подушка + спинка, в осях машины [x0, y0, z0, x1, y1, z1]
-  SEAT_BOX: { drive: [-0.78, 0.55, 0.0, -0.12, 1.38, 0.7], rearL: [-0.85, 0.55, 1.15, -0.02, 1.32, 1.74], rearR: [0.02, 0.55, 1.15, 0.85, 1.32, 1.74] },
-  // Сундук на переднем пассажирском сиденье (в осях машины) — для луча «ПКМ по сундуку»
-  CHEST_BOX: [0.15, 0.74, 0.04, 0.75, 1.22, 0.56],
+  SEAT_BOX: { drive: [-0.78, 0.55, -0.45, -0.12, 1.38, 0.28], front: [0.12, 0.55, -0.45, 0.78, 1.38, 0.28] },
+  // Кабина (v1.09): от лобового стекла до задней стенки, z в осях машины. Над ней крыша CAR.roof — она выше кузова
+  CAB: { z0: -1.05, z1: 0.4 },
+  // Кузов — хранилище (v1.09): коробка для луча «ПКМ по кузову» (вместо сундука на сиденье)
+  CHEST_BOX: [-0.95, 0.55, 0.42, 0.95, 1.4, 2.2],
   others: new Map(),   // машины соперника: команда → { m, pos, yaw, tp, tyaw, steer, speed, drv, seen, engine }
   wrecks: [],          // сгоревшие остовы (v0.86): { m, pos, yaw, t, fireT, smokeT, crackT } — стоят до конца матча
   told: false,         // подсказку про управление показали
 
-  // ---------- Модель: квадратный открытый внедорожник. Нос — к −z, начало координат — на земле посередине ----------
+  // ---------- Модель: пикап (v1.09). Нос — к −z, начало координат — на земле посередине ----------
+  // Капот (z −2.2…−1.05), кабина с крышей (−1.05…0.4), открытый кузов (0.4…2.2) — в нём ящики (userData.cargo)
   buildModel(team) {
     const g = new THREE.Group();
-    const mats = new Map();
-    const mat = (c) => { if (!mats.has(c)) mats.set(c, new THREE.MeshLambertMaterial({ color: c })); return mats.get(c); };
     const box = (w, h, d, c, x, y, z, parent = g) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.mat(c));
       m.position.set(x, y, z); parent.add(m); return m;
     };
-    const L = CAR.length, W = CAR.width, hw = W / 2, hl = L / 2;
+    const L = CAR.length, W = CAR.width, hw = W / 2, hl = L / 2, RF = CAR.roof;
     const BODY = 0x56602f, DARK = 0x464f26, BLACK = 0x1c1c1a, METAL = 0x8a8a82, SEAT = 0x3a3024, TEAM = TEAMS[team].color;
+    const cz0 = this.CAB.z0, cz1 = this.CAB.z1, cabL = cz1 - cz0, cabZ = (cz0 + cz1) / 2;
+    const bedL = hl - cz1, bedZ = (cz1 + hl) / 2;
+    const glassMat = new THREE.MeshBasicMaterial({ color: 0xa8c8d8, transparent: true, opacity: 0.12, depthWrite: false });
+    const glass = (w, h, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.015), glassMat);
+      m.position.set(x, y, z); m.userData.glass = true; g.add(m); return m;
+    };
 
-    // рама и днище
+    // рама и пол (на всю длину)
     box(1.5, 0.2, L - 0.4, BLACK, 0, 0.42, 0);
-    box(W - 0.1, 0.08, L - 0.1, DARK, 0, 0.54, 0);                // пол
+    box(W - 0.1, 0.08, L - 0.1, DARK, 0, 0.54, 0);
     // капот: сплошной ящик спереди
-    box(W, 0.62, 1.2, BODY, 0, 0.89, -hl + 0.6);
-    box(W - 0.3, 0.03, 1.0, DARK, 0, 1.215, -hl + 0.62);           // выштамповка на капоте
-    // решётка радиатора с прорезями, фары, бампер
+    const hoodL = cz0 + hl;
+    box(W, 0.62, hoodL, BODY, 0, 0.89, -hl + hoodL / 2);
+    box(W - 0.3, 0.03, hoodL - 0.2, DARK, 0, 1.215, -hl + hoodL / 2 + 0.02);  // выштамповка на капоте
+    // решётка радиатора с прорезями, фары, бампера
     box(W - 0.5, 0.42, 0.04, BLACK, 0, 0.88, -hl - 0.01);
     for (let i = -3; i <= 3; i++) box(0.05, 0.36, 0.05, DARK, i * 0.17, 0.88, -hl - 0.02);
     for (const s of [-1, 1]) {
@@ -66,65 +79,78 @@ const Car = {
     }
     box(W + 0.1, 0.16, 0.16, BLACK, 0, 0.5, -hl - 0.1);              // передний бампер
     box(W + 0.1, 0.16, 0.16, BLACK, 0, 0.5, hl + 0.08);              // задний бампер
-    // борта салона (крыши нет), задний борт, щиток приборов
-    const cabL = L - 1.2, cabZ = -hl + 1.2 + cabL / 2;
+
+    // ----- кабина: двери, стойки, крыша, задняя стенка с окном -----
     for (const s of [-1, 1]) {
-      box(0.08, 0.62, cabL, BODY, s * (hw - 0.04), 0.89, cabZ);
-      box(0.1, 0.05, cabL + 0.02, DARK, s * (hw - 0.04), 1.215, cabZ); // кант по верху борта
-      box(0.012, 0.5, 0.02, DARK, s * (hw + 0.002), 0.88, -0.75);     // щели дверей
-      box(0.012, 0.5, 0.02, DARK, s * (hw + 0.002), 0.88, 0.45);
-      box(0.012, 0.16, 0.5, TEAM, s * (hw + 0.004), 0.95, -0.15);     // полоса цвета команды на двери
-      box(0.04, 0.04, 0.12, BLACK, s * (hw + 0.02), 1.0, 0.25);       // ручка двери
+      const x = s * (hw - 0.04);
+      box(0.08, 0.62, cabL, BODY, x, 0.89, cabZ);                     // дверь (до пояса)
+      box(0.1, 0.05, cabL + 0.02, DARK, x, 1.215, cabZ);              // кант по верху двери
+      box(0.012, 0.5, 0.02, DARK, s * (hw + 0.002), 0.88, cz0 + 0.08); // щели двери
+      box(0.012, 0.5, 0.02, DARK, s * (hw + 0.002), 0.88, cz1 - 0.06);
+      box(0.012, 0.16, 0.6, TEAM, s * (hw + 0.004), 0.95, cabZ);      // полоса цвета команды на двери
+      box(0.04, 0.04, 0.12, BLACK, s * (hw + 0.02), 1.0, cz1 - 0.2);  // ручка двери
+      box(0.06, RF - 1.26, 0.07, BODY, x, (RF + 1.22) / 2, cz1 - 0.03); // задняя стойка кабины (до крыши, не грань в грань)
+      box(0.06, 0.08, 0.06, BLACK, s * (hw + 0.07), 1.3, cz0 + 0.1);  // зеркало: кронштейн…
+      box(0.04, 0.16, 0.2, BLACK, s * (hw + 0.16), 1.36, cz0 + 0.1);  // …и само зеркало
     }
-    box(W, 0.62, 0.08, BODY, 0, 0.89, hl - 0.04);                    // задний борт
-    box(W - 0.2, 0.3, 0.1, DARK, 0, 1.05, -hl + 1.25);               // щиток приборов
-    // крылья над колёсами (шире кузова)
-    for (const s of [-1, 1]) for (const z of [-1.15, 1.15]) box(0.22, 0.06, 1.05, DARK, s * (hw + 0.06), 0.97, z);
-    // лобовое стекло в раме
-    const wz = -hl + 1.22;
-    for (const s of [-1, 1]) box(0.045, 0.74, 0.045, BLACK, s * (hw - 0.05), 1.58, wz);
-    box(W - 0.06, 0.045, 0.045, BLACK, 0, 1.95, wz);
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(W - 0.14, 0.72, 0.015),
-      new THREE.MeshBasicMaterial({ color: 0xa8c8d8, transparent: true, opacity: 0.12, depthWrite: false }));
-    glass.position.set(0, 1.58, wz); glass.userData.glass = true; g.add(glass);
-    // сиденья: водитель слева (x < 0), пассажир справа, сзади лавка
+    // лобовое стекло в раме (стойки до крыши)
+    const wz = cz0 + 0.02;
+    for (const s of [-1, 1]) box(0.05, RF - 1.24, 0.05, BLACK, s * (hw - 0.05), (RF + 1.2) / 2, wz);
+    glass(W - 0.14, RF - 1.3, 0, (RF + 1.22) / 2, wz);
+    // крыша
+    box(W, 0.07, cabL + 0.04, BODY, 0, RF - 0.035, cabZ);
+    box(W - 0.4, 0.02, cabL - 0.3, DARK, 0, RF + 0.005, cabZ);       // выштамповка на крыше
+    // задняя стенка кабины: внизу сплошная, сверху окно в раме
+    // (между бортами, а не грань в грань с ними — иначе рябит)
+    box(W - 0.17, 0.62, 0.08, BODY, 0, 0.89, cz1);
+    box(W - 0.17, 0.06, 0.08, BLACK, 0, 1.24, cz1);
+    for (const s of [-1, 1]) box(0.2, RF - 1.29, 0.08, BODY, s * (hw - 0.19), (RF + 1.25) / 2, cz1);
+    glass(W - 0.56, RF - 1.32, 0, (RF + 1.27) / 2, cz1);
+    box(W - 0.2, 0.3, 0.1, DARK, 0, 1.05, cz0 + 0.13);               // щиток приборов
+    // сиденья: водитель слева (x < 0), пассажир справа; подголовники
     for (const s of [-1, 1]) {
-      box(0.6, 0.15, 0.55, SEAT, s * 0.45, 0.67, 0.3);               // подушка (верх — 0.75)
-      box(0.6, 0.6, 0.12, SEAT, s * 0.45, 1.05, 0.62);               // спинка
+      box(0.6, 0.15, 0.55, SEAT, s * 0.45, 0.67, -0.15);             // подушка (верх — 0.75)
+      box(0.6, 0.6, 0.12, SEAT, s * 0.45, 1.05, 0.2);                // спинка
+      box(0.32, 0.2, 0.1, SEAT, s * 0.45, 1.5, 0.22);                // подголовник
     }
-    box(W - 0.3, 0.3, 0.45, SEAT, 0, 0.73, 1.4);                     // задняя лавка (верх — 0.88)
-    box(W - 0.3, 0.42, 0.1, SEAT, 0, 1.08, 1.67);                    // её спинка у заднего борта
-    // сундук на переднем пассажирском сиденье (v0.89): дерево, оковка, замок к правой двери, ремень к спинке
-    const ch = new THREE.Group();
-    ch.position.set(0.45, 0.75, 0.3);
-    g.add(ch);
-    box(0.56, 0.32, 0.46, 0x7a5230, 0, 0.16, 0, ch);                 // ящик
-    box(0.58, 0.12, 0.48, 0x5e3d22, 0, 0.38, 0, ch);                 // крышка
-    for (const x of [-0.2, 0.2]) box(0.05, 0.445, 0.49, 0x3a3a36, x, 0.222, 0, ch); // железные полосы
-    box(0.03, 0.13, 0.1, 0xc8a040, 0.3, 0.3, 0, ch);                 // замок
-    box(0.6, 0.035, 0.06, BLACK, 0, 0.26, 0.255, ch);                // ремень (держит на сиденье)
-    g.userData.chest = ch;
-    // руль перед водителем: колонка + обод из 4 перекладин
+    // руль перед водителем: колонка + обод из 8 перекладин
     const wheelG = new THREE.Group();
-    wheelG.position.set(-0.45, 1.15, -0.12);
+    wheelG.position.set(-0.45, 1.15, -0.57);
     wheelG.rotation.x = 1.0; // ось руля смотрит на водителя (вверх-назад), как продолжение колонки
     g.add(wheelG);
-    const R = 0.18; // обод — восьмиугольник из 8 перекладин (квадратный при повороте выглядел как прямой)
+    const R = 0.18;
     for (let k = 0; k < 8; k++) {
       const a = (k * Math.PI) / 4 + Math.PI / 8;
       box(2 * R * Math.sin(Math.PI / 8) + 0.04, 0.04, 0.045, BLACK, Math.cos(a) * R, 0, Math.sin(a) * R, wheelG).rotation.y = -(a + Math.PI / 2);
     }
     box(0.04, 0.035, R * 2, BLACK, 0, 0, 0, wheelG);                  // спица сверху вниз
     box(0.08, 0.045, 0.05, 0xc8b070, 0, 0.002, -R, wheelG);           // светлая метка на ободе сверху — видно, куда повёрнут
-    box(0.05, 0.05, 0.5, BLACK, -0.45, 1.06, -0.3).rotation.x = -0.6; // рулевая колонка к щитку
+    box(0.05, 0.05, 0.5, BLACK, -0.45, 1.06, -0.75).rotation.x = -0.6; // рулевая колонка к щитку
     g.userData.steering = wheelG;
-    // запаска на заднем борту
-    box(0.72, 0.72, 0.22, BLACK, 0.3, 1.0, hl + 0.14);
-    box(0.36, 0.36, 0.24, METAL, 0.3, 1.0, hl + 0.14);
+
+    // ----- кузов: борта, задний борт с фонарями, рёбра на полу -----
+    for (const s of [-1, 1]) {
+      const x = s * (hw - 0.04);
+      box(0.08, 0.62, bedL, BODY, x, 0.89, bedZ);                     // борт
+      box(0.13, 0.05, bedL - 0.02, DARK, x, 1.218, bedZ + 0.02);      // кант по верху борта
+      box(0.012, 0.12, bedL - 0.5, TEAM, s * (hw + 0.004), 1.05, bedZ); // полоса цвета команды
+      box(0.1, 0.18, 0.04, 0xa01818, s * (hw - 0.12), 1.02, hl + 0.005); // задний фонарь
+    }
+    box(W, 0.62, 0.08, BODY, 0, 0.89, hl - 0.04);                     // задний борт
+    box(W - 0.1, 0.05, 0.1, DARK, 0, 1.215, hl - 0.04);
+    box(0.3, 0.06, 0.02, BLACK, 0, 1.08, hl + 0.005);                 // ручка заднего борта
+    for (let i = -2; i <= 2; i++) box(0.05, 0.025, bedL - 0.1, BLACK, i * 0.33, 0.59, bedZ); // рёбра на полу кузова
+    // крылья над колёсами (шире кузова)
+    for (const s of [-1, 1]) for (const z of [-1.4, 1.4]) box(0.22, 0.06, 1.05, DARK, s * (hw + 0.06), 0.97, z);
+    // ящики в кузове — пересобираются, когда меняется содержимое (Car.cargo)
+    const cargo = new THREE.Group();
+    g.add(cargo);
+    g.userData.cargo = cargo;
+
     // колёса: «восьмиугольные» (два бруска, один повёрнут на 45°), передние поворачиваются
     g.userData.wheels = [];
     g.userData.front = [];
-    for (const s of [-1, 1]) for (const z of [-1.15, 1.15]) {
+    for (const s of [-1, 1]) for (const z of [-1.4, 1.4]) {
       const piv = new THREE.Group();
       piv.position.set(s * (hw - 0.12), 0.42, z);
       g.add(piv);
@@ -142,6 +168,105 @@ const Car = {
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
     sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; sh.userData.shadow = true; g.add(sh);
     return g;
+  },
+
+  // Общие материалы по цвету (на все машины и ящики — их много, а цветов мало). Остов получает свои (makeWreck)
+  mat(c) {
+    if (!this.mats) this.mats = new Map();
+    if (!this.mats.has(c)) this.mats.set(c, new THREE.MeshLambertMaterial({ color: c }));
+    return this.mats.get(c);
+  },
+
+  // ============================================================
+  // КУЗОВ (v1.09): что лежит в хранилище — то и видно ящиками
+  // ============================================================
+  // Какой ящик для предмета: буква. Патроны — цифра 1–4: столько цинков (по заполненности ячейки)
+  crateKind(s) {
+    const id = s.id, it = ITEMS[id] || {};
+    if (id === 'ammo') return String(Math.max(1, Math.min(4, Math.ceil((s.n / it.stack) * 4))));
+    if (it.gun || it.sword !== undefined) return 'g';
+    if (id === 'fpv' || id === 'smoke') return 'x';
+    if (id === 'medkit') return 'm';
+    if (id === 'coin') return 'c';
+    if (id === 'wood') return 'w';
+    if (id === 'hard') return 'h';
+    return 'o';
+  },
+  // Строка ящиков: по букве на каждую занятую ячейку, по порядку (пустые пропускаем — кузов заполняется снизу)
+  cargoKey(cells) { let k = ''; for (const s of cells) if (s) k += this.crateKind(s); return k; },
+
+  // Пересобрать ящики в кузове машины c, если строка поменялась
+  cargo(c, key) {
+    const grp = c.m.userData.cargo;
+    if (!grp || c.cargoK === key) return;
+    c.cargoK = key;
+    for (const o of [...grp.children]) { grp.remove(o); o.traverse((m) => m.geometry && m.geometry.dispose()); }
+    const n = Math.min(key.length, CHEST_SIZE);
+    const x0 = -(CAR.width - 0.2) / 2, w = (CAR.width - 0.2) / CARGO.across;       // клетки на полу кузова
+    const z0 = this.CAB.z1 + 0.06, l = (CAR.length / 2 - 0.08 - z0) / CARGO.along;
+    for (let k = 0; k < n; k++) {
+      const cr = new THREE.Group();
+      if (k < CARGO.floor) {     // нижний ярус: 3 поперёк × 2 вдоль
+        cr.position.set(x0 + w * ((k % CARGO.across) + 0.5), 0.6, z0 + l * (Math.floor(k / CARGO.across) + 0.5));
+      } else {                   // верхний ярус: 2 × 2, каждый лежит на двух нижних
+        const j = k - CARGO.floor;
+        cr.position.set((j % 2 ? 1 : -1) * w / 2, 0.6 + 0.33 * CARGO.tall, z0 + l * (Math.floor(j / 2) + 0.5));
+      }
+      cr.scale.y = CARGO.tall; // повыше — чтобы из-за бортов было видно
+      cr.rotation.y = (((k * 37) % 7) - 3) * 0.025; // чуть вразнобой — не по линейке
+      this.crate(cr, key[k]);
+      grp.add(cr);
+    }
+  },
+
+  // Один ящик (основание — y = 0, центр по x/z). Влезает в клетку ~0.56 × 0.8, высота ≤ 0.33
+  crate(g, kind) {
+    const box = (w, h, d, c, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.mat(c));
+      m.position.set(x, y, z); g.add(m); return m;
+    };
+    const OLIVE = 0x4f5a2c, OLIVE_D = 0x3d4622, BLACK = 0x1c1c1a, STEEL = 0x8a8a82, YELLOW = 0xd8b030;
+    if (kind >= '1' && kind <= '4') {    // патроны: цинки 2 × 2 с ручкой и жёлтой полосой
+      const cnt = +kind;
+      for (let i = 0; i < cnt; i++) {
+        const x = (i % 2 ? 1 : -1) * 0.13, z = (i < 2 ? -1 : 1) * 0.2;
+        box(0.24, 0.27, 0.38, OLIVE, x, 0.135, z);
+        box(0.25, 0.04, 0.39, OLIVE_D, x, 0.26, z);           // крышка
+        box(0.03, 0.03, 0.16, BLACK, x, 0.295, z);            // ручка
+        box(0.245, 0.035, 0.385, YELLOW, x, 0.17, z);         // полоса «боеприпасы»
+      }
+    } else if (kind === 'g') {           // стволы: длинный оружейный ящик с замками и табличкой
+      box(0.5, 0.24, 0.76, 0x3d4a26, 0, 0.12, 0);
+      box(0.51, 0.05, 0.77, 0x323d1f, 0, 0.215, 0);            // крышка
+      for (const z of [-0.22, 0.22]) box(0.06, 0.08, 0.04, STEEL, 0.26, 0.17, z); // замки
+      for (const z of [-0.39, 0.39]) box(0.18, 0.04, 0.02, BLACK, 0, 0.16, z);    // ручки-верёвки на торцах
+      box(0.22, 0.005, 0.3, 0xc8c090, 0, 0.243, 0);            // трафаретная табличка
+    } else if (kind === 'x') {           // дрон / дым: тёмный ящик с жёлто-чёрной полосой
+      box(0.48, 0.3, 0.62, 0x2f3324, 0, 0.15, 0);
+      box(0.49, 0.07, 0.63, YELLOW, 0, 0.2, 0);
+      for (const z of [-0.2, 0, 0.2]) box(0.495, 0.072, 0.06, BLACK, 0, 0.2, z);
+      box(0.49, 0.03, 0.63, 0x262a1d, 0, 0.3, 0);              // крышка
+    } else if (kind === 'm') {           // аптечки: белая коробка с красным крестом
+      box(0.42, 0.22, 0.5, 0xe6e6de, 0, 0.11, 0);
+      box(0.08, 0.005, 0.3, 0xc81e1e, 0, 0.222, 0);
+      box(0.24, 0.005, 0.08, 0xc81e1e, 0, 0.222, 0);
+    } else if (kind === 'c') {           // монетки: железная шкатулка с золотой полосой
+      box(0.4, 0.24, 0.4, 0x3a3a36, 0, 0.12, 0);
+      box(0.41, 0.05, 0.41, 0xd0a020, 0, 0.17, 0);
+      box(0.06, 0.07, 0.02, 0xd0a020, 0, 0.12, 0.205);         // замочек
+    } else if (kind === 'w') {           // дерево: пачка досок
+      for (let i = 0; i < 3; i++) box(0.5, 0.09, 0.78, i % 2 ? 0x8a6538 : 0xa07a48, 0, 0.045 + i * 0.095, (i - 1) * 0.02);
+      for (const z of [-0.25, 0.25]) box(0.52, 0.29, 0.03, BLACK, 0, 0.145, z); // обвязка
+    } else if (kind === 'h') {           // крепкий камень: два кирпичных блока
+      for (const z of [-0.2, 0.2]) {
+        box(0.48, 0.3, 0.38, 0x8c8c88, 0, 0.15, z);
+        box(0.485, 0.02, 0.385, 0x5e5e5a, 0, 0.15, z);         // шов
+      }
+    } else {                             // остальное: деревянный ящик с тёмными рейками
+      box(0.5, 0.3, 0.6, 0x7a5230, 0, 0.15, 0);
+      for (const x of [-0.2, 0.2]) box(0.06, 0.305, 0.605, 0x5e3d22, x, 0.15, 0);
+      box(0.505, 0.04, 0.605, 0x5e3d22, 0, 0.29, 0);
+    }
   },
 
   // ---------- Геометрия: куда смотрит нос, точки на кузове ----------
@@ -197,6 +322,9 @@ const Car = {
       for (const h of [CAR.step + 0.05, 1.25])
         for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++)
           this.samples.push([-hw + (2 * hw * i) / (nx - 1), h, -hl + (2 * hl * j) / (nz - 1)]);
+      // кабина с крышей (v1.09): ещё ряд у крыши — под низкий навес не заехать
+      for (let i = 0; i < nx; i++) for (const lz of [this.CAB.z0 + 0.02, (this.CAB.z0 + this.CAB.z1) / 2, this.CAB.z1 - 0.02])
+        this.samples.push([-hw + (2 * hw * i) / (nx - 1), CAR.roof - 0.05, lz]);
     }
     return this.samples.map(([lx, h, lz]) => { const p = this.toWorld(x, z, yaw, lx, lz); return this.solidAt(p.x, y + h, p.z); });
   },
@@ -237,7 +365,7 @@ const Car = {
     if (!s) return false;
     const m = this.buildModel(Game.myTeam);
     App.scene.add(m);
-    this.mine = { m, pos: new THREE.Vector3(s.x, s.y, s.z), yaw: s.yaw, speed: 0, steer: 0, vy: 0, sendT: 0, spin: 0, engine: null, cells: Inv.make(CHEST_SIZE) };
+    this.mine = { m, pos: new THREE.Vector3(s.x, s.y, s.z), yaw: s.yaw, speed: 0, steer: 0, vy: 0, sendT: 0, spin: 0, engine: null, cells: Inv.make(CHEST_SIZE), cargoK: '' };
     this.place(this.mine);
     this.send(true);
     return true;
@@ -251,7 +379,7 @@ const Car = {
 
   inCar() { return this.driving || this.passenger; },
 
-  // Ближайшее к игроку место (v0.89): подошёл слева спереди — за руль, слева сзади — на левое заднее, справа — на правое заднее
+  // Ближайшее к игроку место: подошёл слева — за руль, справа — на пассажирское (v1.09)
   pickSeat(pos) {
     const c = this.mine;
     let best = 'drive', bd = Infinity;
@@ -283,7 +411,7 @@ const Car = {
     if (!c.engine) c.engine = Sound.engine();
     Sound.play('door');
     if (this.driving && !this.told) { this.told = true; UI.feed('W/S — газ и тормоз, A/D — руль, Пробел — ручник, F — выйти'); }
-    if (this.passenger && !this.toldPass) { this.toldPass = true; UI.feed('Ты на заднем сиденье — отсюда можно стрелять. ПКМ по сундуку — открыть, по другому месту — пересесть. F — выйти'); }
+    if (this.passenger && !this.toldPass) { this.toldPass = true; UI.feed('Ты на пассажирском — отсюда можно стрелять. ПКМ по кузову — хранилище, по месту водителя — пересесть. F — выйти'); }
     this.seat(true);
   },
 
@@ -303,7 +431,7 @@ const Car = {
     this.seat(true);
   },
 
-  // Выйти: встаём у своей двери (слева — водитель и левое заднее, справа — правое заднее), занято — с другой стороны, сзади, спереди, сверху
+  // Выйти: встаём у своей двери (слева — водитель, справа — пассажир), занято — с другой стороны, сзади, спереди, сверху
   exit(silent) {
     if (!this.inCar()) return;
     const [sx, sz] = this.SEATS[this.seatId] || this.SEATS.drive;
@@ -322,7 +450,7 @@ const Car = {
         if (!P.collides(p.x, y, p.z) && !P.collides(p.x, y + 0.5, p.z)) { P.pos.set(p.x, y + 0.01, p.z); P.vel.set(0, 0, 0); Sound.play('door'); return; }
       }
     }
-    P.pos.set(c.pos.x, c.pos.y + 1.9, c.pos.z); // всё занято — вылезаем наверх
+    P.pos.set(c.pos.x, c.pos.y + CAR.roof + 0.05, c.pos.z); // всё занято — вылезаем на крышу
     P.vel.set(0, 0, 0);
   },
 
@@ -332,7 +460,7 @@ const Car = {
     const c = this.mine, P = App.player;
     const [lx, lz, dy] = this.SEATS[this.seatId] || this.SEATS.drive;
     const s = this.toWorld(c.pos.x, c.pos.z, c.yaw, lx, lz);
-    P.pos.set(s.x, c.pos.y + dy, s.z); // ноги «на земле»: бёдра как раз на подушке (0.75; лавка сзади — 0.88), глаза — на PLAYER.eye
+    P.pos.set(s.x, c.pos.y + dy, s.z); // ноги «на земле»: бёдра как раз на подушке (0.75), глаза — на PLAYER.eye
     P.vel.set(0, 0, 0);
     P.onGround = true;
     if (Drone.piloting()) return; // пассажир запустил дрон — камерой управляет дрон
@@ -414,7 +542,7 @@ const Car = {
       this.closeChestOf(c);
       App.scene.remove(c.m); if (c.engine) c.engine.stop();
       this.mine = null;
-      UI.feed('Вездеход потерян');
+      UI.feed(CAR.name + ' потерян');
       return;
     }
 
@@ -438,6 +566,7 @@ const Car = {
     u.wheels.forEach((w) => (w.rotation.x = c.spin || 0));
     u.front.forEach((p) => (p.rotation.y = c.steer || 0));
     u.steering.rotation.y = (c.steer || 0) * 3; // руль крутится вокруг своей оси: налево (A) — против часовой
+    this.cargo(c, c.cells ? this.cargoKey(c.cells) : c.kinds || ''); // ящики в кузове (v1.09): свои — по ячейкам, чужие — по сети
   },
 
   send(moving) {
@@ -446,7 +575,7 @@ const Car = {
     c.sendT = moving ? 1 / CAR.sendRate : 1; // стоит — раз в секунду (чтобы новый игрок тоже увидел)
     if (!Net.peers || !Net.peers.size) return;
     const r = (v) => Math.round(v * 100) / 100;
-    Net.send({ t: 'car', p: [r(c.pos.x), r(c.pos.y), r(c.pos.z)], y: r(c.yaw), s: r(c.steer), v: r(c.speed), d: this.driving ? 1 : 0 });
+    Net.send({ t: 'car', p: [r(c.pos.x), r(c.pos.y), r(c.pos.z)], y: r(c.yaw), s: r(c.steer), v: r(c.speed), d: this.driving ? 1 : 0, k: c.cargoK || '' });
   },
 
   // Луч из глаз попал в машину? (для ПКМ «сесть») → расстояние или null. mine — только в свою
@@ -458,20 +587,23 @@ const Car = {
     const o = new THREE.Vector3(ox * co + oz * s, origin.y - c.pos.y, -ox * s + oz * co);
     const d = new THREE.Vector3(dir.x * co + dir.z * s, dir.y, -dir.x * s + dir.z * co);
     const hw = CAR.width / 2, hl = CAR.length / 2;
-    const box = b ? new THREE.Box3(new THREE.Vector3(b[0], b[1], b[2]), new THREE.Vector3(b[3], b[4], b[5]))
-      : new THREE.Box3(new THREE.Vector3(-hw, 0.1, -hl), new THREE.Vector3(hw, 1.3, hl));
-    const hit = new THREE.Ray(o, d).intersectBox(box, new THREE.Vector3());
-    if (!hit) return null;
-    const dist = hit.distanceTo(o);
-    return dist <= maxDist ? dist : null;
+    // без коробки — вся машина: низ на всю длину + кабина до крыши (v1.09)
+    const boxes = b ? [b] : [[-hw, 0.1, -hl, hw, 1.3, hl], [-hw, 1.2, this.CAB.z0, hw, CAR.roof, this.CAB.z1]];
+    const ray = new THREE.Ray(o, d);
+    let best = null;
+    for (const q of boxes) {
+      const hit = ray.intersectBox(new THREE.Box3(new THREE.Vector3(q[0], q[1], q[2]), new THREE.Vector3(q[3], q[4], q[5])), new THREE.Vector3());
+      if (hit) { const dist = hit.distanceTo(o); if (best === null || dist < best) best = dist; }
+    }
+    return best !== null && best <= maxDist ? best : null;
   },
 
-  // ---------- ПКМ по машине (из Game.interact): сундук — открыть, кузов — сесть. true — клик потрачен ----------
+  // ---------- ПКМ по машине (из Game.interact): кузов — хранилище, кабина — сесть. true — клик потрачен ----------
   // blockDist — до какого блока смотрим (машина за стеной не считается)
   click(eye, dir, blockDist) {
     const reach = PLAYER.reach, c = this.mine;
     if (c && this.inCar()) {
-      // сидим: что ближе по лучу — сундук или другое место (на нём ПКМ — пересесть, v0.91)
+      // сидим: что ближе по лучу — кузов или другое место (на нём ПКМ — пересесть, v0.91)
       let best = null, bd = Math.min(blockDist, reach);
       const cd = this.rayHit(eye, dir, reach, c, this.CHEST_BOX);
       if (cd !== null && cd < bd) { best = 'chest'; bd = cd; }
@@ -480,7 +612,7 @@ const Car = {
         const d = this.rayHit(eye, dir, reach, c, b);
         if (d !== null && d < bd) { best = k; bd = d; }
       }
-      if (best === 'chest') { if (!this.driving) this.openChest(); return true; } // за рулём сундук не открыть
+      if (best === 'chest') { if (!this.driving) this.openChest(); return true; } // за рулём кузов не открыть
       if (best) { this.switchSeat(best); return true; }
       return false;
     }
@@ -496,15 +628,15 @@ const Car = {
     for (const o of this.others.values()) {
       const cd = this.rayHit(eye, dir, reach, o, this.CHEST_BOX);
       const od = this.rayHit(eye, dir, reach, o);
-      if (od !== null && od < blockDist) { UI.feed(cd !== null ? 'Это чужой сундук' : 'Это чужая машина'); Sound.play('deny'); return true; }
+      if (od !== null && od < blockDist) { UI.feed(cd !== null ? 'Это чужой кузов' : 'Это чужая машина'); Sound.play('deny'); return true; }
     }
     return false;
   },
 
-  // Сундук в машине (v0.89): то же окно, что у армейского сундука, только ячейки — машины
+  // Кузов (v1.09; до этого — сундук на сиденье, v0.89): то же окно, что у армейского сундука, только ячейки — машины
   openChest() {
     if (!this.mine || !Game.alive) return;
-    UI.openChest(this.mine.cells, 'Сундук в вездеходе');
+    UI.openChest(this.mine.cells, 'Кузов пикапа');
   },
 
   // Машины больше нет — окно её сундука закрыть (стопка с мышки вернётся в инвентарь)
@@ -521,6 +653,7 @@ const Car = {
       this.others.set(team, o);
     }
     o.tp.set(...m.p); o.tyaw = m.y; o.steer = m.s || 0; o.speed = m.v || 0; o.drv = m.d;
+    o.kinds = typeof m.k === 'string' ? m.k.slice(0, CHEST_SIZE) : ''; // ящики в его кузове (v1.09)
     o.seen = performance.now();
     if (o.drv && !o.engine) o.engine = Sound.engine();
   },
@@ -552,9 +685,10 @@ const Car = {
   // Все машины на карте как препятствия: { pos, yaw, top } (top — высота кузова; у остова ниже — он на дисках)
   solids() {
     const list = [];
-    if (this.mine) list.push({ pos: this.mine.pos, yaw: this.mine.yaw, top: 1.25 });
-    for (const o of this.others.values()) list.push({ pos: o.pos, yaw: o.yaw, top: 1.25 });
-    for (const w of this.wrecks) list.push({ pos: w.pos, yaw: w.yaw, top: 1.0 });
+    // cab — верх кабины (v1.09): над ней крыша, она выше бортов кузова
+    if (this.mine) list.push({ pos: this.mine.pos, yaw: this.mine.yaw, top: 1.25, cab: CAR.roof });
+    for (const o of this.others.values()) list.push({ pos: o.pos, yaw: o.yaw, top: 1.25, cab: CAR.roof });
+    for (const w of this.wrecks) list.push({ pos: w.pos, yaw: w.yaw, top: 1.0, cab: CAR.roof - 0.25 });
     return list;
   },
 
@@ -563,24 +697,27 @@ const Car = {
   bodyHit(px, py, pz, hw, H) {
     let res = null;
     for (const c of this.solids()) {
-      const bottom = c.pos.y + 0.1, top = c.pos.y + c.top;
-      if (py >= top || py + H <= bottom) continue;
       const dx = px - c.pos.x, dz = pz - c.pos.z, co = Math.cos(c.yaw), si = Math.sin(c.yaw);
       const lx = dx * co - dz * si, lz = dx * si + dz * co;
       if (Math.abs(lx) >= CAR.width / 2 + hw || Math.abs(lz) >= CAR.length / 2 + hw) continue;
+      const bottom = c.pos.y + 0.1, top = c.pos.y + this.topAt(c, lz, hw);
+      if (py >= top || py + H <= bottom) continue;
       if (!res) res = { top, bottom, x0: px + hw, x1: px - hw, z0: pz + hw, z1: pz - hw };
       else { res.top = Math.max(res.top, top); res.bottom = Math.min(res.bottom, bottom); }
     }
     return res;
   },
 
+  // Высота машины над точкой lz (в осях машины, тело полушириной hw): над кабиной — крыша, иначе — борта (v1.09)
+  topAt(c, lz, hw) { return c.cab && lz > this.CAB.z0 - hw && lz < this.CAB.z1 + hw ? c.cab : c.top; },
+
   // Машина наехала на тебя (или ты в ней застрял) — выталкиваем вбок по кратчайшему пути
   pushOut(p, hw) {
     for (const c of this.solids()) {
-      const top = c.pos.y + c.top;
-      if (p.y >= top - 0.35 || p.y + PLAYER.height <= c.pos.y + 0.1) continue; // стоишь на ней — не толкаем
       const dx = p.x - c.pos.x, dz = p.z - c.pos.z, co = Math.cos(c.yaw), si = Math.sin(c.yaw);
       let lx = dx * co - dz * si, lz = dx * si + dz * co;
+      const top = c.pos.y + this.topAt(c, lz, hw);
+      if (p.y >= top - 0.35 || p.y + PLAYER.height <= c.pos.y + 0.1) continue; // стоишь на ней — не толкаем
       const ex = CAR.width / 2 + hw - Math.abs(lx), ez = CAR.length / 2 + hw - Math.abs(lz);
       if (ex <= 0 || ez <= 0) continue;
       if (ex < ez) lx += Math.sign(lx || 1) * (ex + 0.01); else lz += Math.sign(lz || 1) * (ez + 0.01);
@@ -615,7 +752,7 @@ const Car = {
     if (team < 0) return;                      // в остов — просто взрыв
     if (team === Game.myTeam) { this.destroyMine(false); return; }
     Net.send({ t: 'carHit', team });           // чужая — сожжёт хозяин
-    UI.feed('Вездеход соперника подбит!');
+    UI.feed(CAR.name + ' соперника подбит!');
   },
 
   // Моя машина подбита: водитель (я) погибает, машина — в остов. byEnemy — подбил соперник
@@ -625,22 +762,22 @@ const Car = {
     const inside = this.inCar();
     this.exit(true);
     this.closeChestOf(c);
-    const lost = Inv.list(c.cells).length; // вещи в сундуке сгорают вместе с машиной (решение владельца)
+    const lost = Inv.list(c.cells).length; // вещи в кузове сгорают вместе с машиной (решение владельца)
     Soldiers.carBurned(byEnemy ? Game.enemyTeam() : -1); // рядовые в машине сгорают тоже (v0.93)
     this.mine = null;
     if (c.engine) c.engine.stop();
     this.makeWreck(c.m, c.pos, c.yaw);
     const r = (v) => Math.round(v * 100) / 100;
     Net.send({ t: 'carWreck', p: [r(c.pos.x), r(c.pos.y), r(c.pos.z)], y: r(c.yaw) });
-    UI.feed((byEnemy ? 'Твой вездеход подбили — он горит!' : 'Вездеход сгорел.') + (lost ? ' Вещи в сундуке сгорели вместе с ним.' : ''));
-    if (inside && Game.alive && Game.fighting()) { Game.hp = 0; Game.die(byEnemy, 'сгорел в вездеходе'); }
+    UI.feed((byEnemy ? 'Твой пикап подбили — он горит!' : 'Пикап сгорел.') + (lost ? ' Вещи в кузове сгорели вместе с ним.' : ''));
+    if (inside && Game.alive && Game.fighting()) { Game.hp = 0; Game.die(byEnemy, 'сгорел в пикапе'); }
   },
 
   // Соперник сообщил: его машина сгорела вот здесь
   onWreck(m, team) {
     let o = this.others.get(team);
     if (o) { this.others.delete(team); if (o.engine) o.engine.stop(); }
-    else { o = { m: this.buildModel(team) }; App.scene.add(o.m); }
+    else { o = { m: this.buildModel(team) }; App.scene.add(o.m); this.cargo(o, typeof m.k === 'string' ? m.k : ''); }
     this.makeWreck(o.m, new THREE.Vector3(...m.p), m.y);
   },
 
@@ -670,9 +807,9 @@ const Car = {
       w.t += dt;
       if (cam.distanceTo(w.pos) > 90) continue; // далеко — не тратим силы на частицы
       const burning = w.t < CAR.burnTime;
-      // где горит: под капотом, в салоне, сзади (в осях машины; y — над землёй)
+      // где горит: под капотом, в кабине, в кузове (в осях машины; y — над землёй)
       const spot = (y) => {
-        const e = [[0, -1.2], [-0.45, 0.3], [0.45, 0.3], [0, 1.3]][(Math.random() * 4) | 0];
+        const e = [[0, -1.6], [-0.45, -0.15], [0.45, -0.15], [0, 1.3]][(Math.random() * 4) | 0];
         const p = this.toWorld(w.pos.x, w.pos.z, w.yaw, e[0] + rnd() * 0.6, e[1] + rnd() * 0.6);
         return new THREE.Vector3(p.x, w.pos.y + y, p.z);
       };

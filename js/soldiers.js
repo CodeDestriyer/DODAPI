@@ -903,7 +903,7 @@ const Soldiers = {
       if (Math.hypot(c.p.x - pos.x, c.p.z - pos.z) <= c.r + 0.6 && Math.abs(c.p.y - pos.y) < 2) {
         if (Inv.take(c.cells, 'fpv', 1)) {
           s.uavHas = true;
-          UI.feed(`Оператор БПЛА взял дрон из ${c.at === 'car' ? 'сундука вездехода' : 'сундука'}`);
+          UI.feed(`Оператор БПЛА взял дрон из ${c.at === 'car' ? 'кузова пикапа' : 'сундука'}`);
           Sound.play('click', { x: pos.x - 0.5, y: pos.y + 0.5, z: pos.z - 0.5 });
           if (Game.chestOpen && UI.chestCells === c.cells) UI.renderInv(); // ты как раз смотришь в этот сундук
         }
@@ -1362,12 +1362,12 @@ const Soldiers = {
   // ============================================================
   // ВЕЗДЕХОД (v0.93): рядовые «за мной» садятся к тебе на свободные места
   // ============================================================
-  // Раздать места: ты сидишь в своей машине — свободные задние места (не твоё) получают ближайшие рядовые «за мной».
-  // За руль и на сундук не садятся. Ты вышел / умер / машины нет / приказ другой — высаживаются.
+  // Раздать места: ты сидишь в своей машине — свободное пассажирское (не твоё) получает ближайший рядовой «за мной».
+  // За руль не садятся. v1.09: машина — пикап, место для бойца одно (в кузове — ящики, не люди). Ты вышел / умер / машины нет / приказ другой — высаживаются.
   seats() {
     const c = Car.mine, on = !!c && Car.inCar() && Game.alive;
     const mine = this.mine();
-    const free = on ? ['rearL', 'rearR'].filter((k) => k !== Car.seatId) : [];
+    const free = on ? ['front'].filter((k) => k !== Car.seatId) : [];
     for (const s of mine) {
       if (s.mode === 'follow' && s.seat && free.includes(s.seat) && !s.uavD) continue;
       if (s.ride) this.unboard(s);
@@ -1407,7 +1407,7 @@ const Soldiers = {
     s.view.sit = true;
     const p = s.body.pos;
     Sound.play('door', { x: p.x - 0.5, y: p.y, z: p.z - 0.5 });
-    if (!this.toldCar) { this.toldCar = true; UI.feed('Бойцы садятся к тебе в вездеход (задние места). Кому не хватило — идут пешком'); }
+    if (!this.toldCar) { this.toldCar = true; UI.feed('Боец садится к тебе в пикап на пассажирское место. Остальные идут пешком'); }
     this.seatIn(s.team, Car.mine);
     this.sendT = 0;
   },
@@ -1442,11 +1442,11 @@ const Soldiers = {
   },
 
   // Ты пересел по ПКМ (Car.switchSeat) с места from на место to, а там сидит (или идёт туда) рядовой — меняетесь:
-  // ему твоё прежнее место, если оно заднее; с руля — вылезает (за руль бойцы не садятся), seats() найдёт ему другое
+  // ему твоё прежнее место, если оно пассажирское; с руля — вылезает (за руль бойцы не садятся)
   swapSeat(to, from) {
     for (const s of this.mine()) {
       if (s.seat !== to) continue;
-      if (from === 'rearL' || from === 'rearR') {
+      if (from === 'front') {
         s.seat = from;
         if (s.ride) { s.ride = from; this.seatIn(s.team, Car.mine); this.sendT = 0; }
       } else { if (s.ride) this.unboard(s); s.seat = null; }
@@ -1455,7 +1455,7 @@ const Soldiers = {
 
   // Мою машину подбили (прямое попадание): кто сидел — сгорел вместе с ней. byTeam — чья ракета/дрон (−1 — своя)
   carBurned(byTeam) {
-    for (const s of this.mine()) if (s.ride) this.kill(s, byTeam, 'сгорел в вездеходе');
+    for (const s of this.mine()) if (s.ride) this.kill(s, byTeam, 'сгорел в пикапе');
   },
 
   // ============================================================
