@@ -42,14 +42,14 @@ const Soldiers = {
 
   // Убрать всех (новый матч)
   clear() {
-    for (const s of this.list) this.scene.remove(s.view.root);
+    for (const s of this.list) s.view.dispose();
     this.list = [];
     this.ordering = null;
     this.closeOrders();
   },
   // Убрать рядовых одной команды (соперник отключился)
   clearTeam(team) {
-    for (const s of this.list) if (s.team === team) this.scene.remove(s.view.root);
+    for (const s of this.list) if (s.team === team) s.view.dispose();
     this.list = this.list.filter((s) => s.team !== team);
   },
 
@@ -170,83 +170,141 @@ const Soldiers = {
   key(x, y, z) { return x + WORLD.X * (z + WORLD.Z * y); },
   unkey(k) { const x = k % WORLD.X, t = (k - x) / WORLD.X, z = t % WORLD.Z; return { x, y: (t - z) / WORLD.Z, z }; },
 
+  // Рабочие массивы поиска пути (v0.96): по одному на весь мир и «поколение» вместо очистки. Раньше были Map/Set
+  // и пары [f, клетка] в куче — 20 мс на путь через карту; алгоритм тот же, путь тот же, только в разы быстрее
+  pfArrays() {
+    const n = WORLD.X * WORLD.Y * WORLD.Z;
+    if (!this._pf || this._pf.n !== n) this._pf = {
+      n, gen: 0, g: new Float64Array(n), par: new Int32Array(n), seen: new Uint32Array(n), done: new Uint32Array(n),
+      hf: new Float64Array(4096), hk: new Int32Array(4096),              // куча: оценка f и клетка
+      av: new Float32Array(n), avGen: new Uint32Array(n), avStamp: 0,     // штрафы боевой группы (avoidMap)
+    };
+    return this._pf;
+  },
+  // Таблицы по типу блока: низкий ли (на него наступают), мешает ли ходить
+  tables() {
+    if (this._tab) return this._tab;
+    const low = new Uint8Array(256), solid = new Uint8Array(256);
+    for (let t = 1; t < 256; t++) { solid[t] = passBlock(t) ? 0 : 1; if (BLOCKS[t]) low[t] = this.low(t) ? 1 : 0; }
+    return (this._tab = { low, solid });
+  },
+
   // Ищем путь от клетки from до клетки, где goal(x,y,z) === true. h(x,y,z) — оценка расстояния до цели.
-  // Не нашли за SOLDIER.searchLimit шагов — путь до самой близкой к цели клетки (лучше, чем стоять).
+  // Не нашли за ctx.limit шагов — путь до самой близкой к цели клетки (лучше, чем стоять).
+  // ctx: ban — Map «клетка → запрещено», dig — можно ломать, team, limit, ok — свой запрет, avoid — штрафы (Map или из avoidMap)
   findPath(from, goal, h, ctx) {
-    const g = new Map(), parent = new Map(), closed = new Set();
-    const heap = []; // [f, key] — двоичная куча
+    const X = WORLD.X, Z = WORLD.Z, Y = WORLD.Y, XZ = X * Z, D = App.world.data, W = App.world;
+    const pf = this.pfArrays(), G = pf.g, PAR = pf.par, SEEN = pf.seen, DONE = pf.done;
+    const gen = ++pf.gen;
+    const { low, solid } = this.tables();
+    const cost = new Float64Array(256); // цена «пройти сквозь» каждый тип блока (blockCost зависит только от ctx)
+    for (let t = 0; t < 256; t++) cost[t] = this.blockCost(t, ctx);
+    const ban = ctx.ban, nb = ban.size > 0, ok = ctx.ok;
+    const avMap = ctx.avoid instanceof Map ? ctx.avoid : null, avT = ctx.avoid && !avMap ? ctx.avoid : null;
+    const avA = pf.av, avG = pf.avGen;
+    // то же, что stand(): 0 — можно стоять, число — если сломать, Infinity — нельзя
+    const stand = (x, y, z) => {
+      if (x < 0 || z < 0 || x >= X || z >= Z || y < 1 || y >= Y - 2) return Infinity;
+      const k = x + X * z + XZ * y;
+      if (nb && ban.has(k)) return Infinity;
+      if (ok && !ok(x, y, z)) return Infinity;
+      const t0 = D[k];
+      if (low[t0]) return D[k + XZ] === 0 && D[k + 2 * XZ] === 0 ? 0 : Infinity;
+      if (!solid[D[k - XZ]]) return Infinity;
+      return cost[t0] + cost[D[k + XZ]];
+    };
+    // то же, что pass(): тело свободно в клетке без поломки
+    const pass = (x, y, z) => {
+      if (x < 0 || z < 0 || x >= X || z >= Z || y < 0 || y >= Y - 1) return this.pass(x, y, z);
+      const k = x + X * z + XZ * y, t = D[k];
+      return (t === 0 || low[t] === 1) && D[k + XZ] === 0;
+    };
+    // двоичная куча (те же сравнения, что раньше — порядок обхода и путь не изменились)
+    let hf = pf.hf, hk = pf.hk, hn = 0;
     const push = (f, k) => {
-      heap.push([f, k]);
-      let i = heap.length - 1;
-      while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; }
+      if (hn === hf.length) {
+        const nf = new Float64Array(hn * 2), nk = new Int32Array(hn * 2);
+        nf.set(hf); nk.set(hk); pf.hf = hf = nf; pf.hk = hk = nk;
+      }
+      let i = hn++;
+      hf[i] = f; hk[i] = k;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (hf[p] <= hf[i]) break;
+        const tf = hf[p]; hf[p] = hf[i]; hf[i] = tf; const tk = hk[p]; hk[p] = hk[i]; hk[i] = tk;
+        i = p;
+      }
     };
     const pop = () => {
-      const top = heap[0], last = heap.pop();
-      if (heap.length) {
-        heap[0] = last;
+      const top = hk[0];
+      hn--;
+      if (hn > 0) {
+        hf[0] = hf[hn]; hk[0] = hk[hn];
         let i = 0;
         for (;;) {
           const l = i * 2 + 1, r = l + 1;
           let m = i;
-          if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
-          if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+          if (l < hn && hf[l] < hf[m]) m = l;
+          if (r < hn && hf[r] < hf[m]) m = r;
           if (m === i) break;
-          [heap[m], heap[i]] = [heap[i], heap[m]]; i = m;
+          const tf = hf[m]; hf[m] = hf[i]; hf[i] = tf; const tk = hk[m]; hk[m] = hk[i]; hk[i] = tk;
+          i = m;
         }
       }
       return top;
     };
-    const sk = this.key(from.x, from.y, from.z);
-    g.set(sk, 0); push(h(from.x, from.y, from.z), sk);
-    let best = sk, bestH = h(from.x, from.y, from.z), found = null, n = 0;
-    const W = App.world;
-    const visit = (k0, g0, x, y, z, cost) => {
-      const k = this.key(x, y, z), ng = g0 + cost + (ctx.avoid ? ctx.avoid.get(k) || 0 : 0);
-      if (closed.has(k) || ng >= (g.get(k) ?? Infinity)) return;
-      g.set(k, ng); parent.set(k, k0);
+    const sk = from.x + X * from.z + XZ * from.y;
+    G[sk] = 0; SEEN[sk] = gen; PAR[sk] = -1;
+    push(h(from.x, from.y, from.z), sk);
+    let best = sk, bestH = h(from.x, from.y, from.z), found = -1, n = 0;
+    const visit = (k0, g0, x, y, z, c) => {
+      const k = x + X * z + XZ * y;
+      const ng = g0 + c + (avT ? (avG[k] === avT.stamp ? avA[k] : 0) : avMap ? avMap.get(k) || 0 : 0);
+      if (DONE[k] === gen || (SEEN[k] === gen && ng >= G[k])) return;
+      G[k] = ng; SEEN[k] = gen; PAR[k] = k0;
       push(ng + h(x, y, z), k);
     };
-    while (heap.length && n < ctx.limit) {
-      const [, k0] = pop();
-      if (closed.has(k0)) continue;
-      closed.add(k0); n++;
-      const { x, y, z } = this.unkey(k0), g0 = g.get(k0);
+    while (hn && n < ctx.limit) {
+      const k0 = pop();
+      if (DONE[k0] === gen) continue;
+      DONE[k0] = gen; n++;
+      const x = k0 % X, t = (k0 - x) / X, z = t % Z, y = (t - z) / Z, g0 = G[k0];
       if (goal(x, y, z)) { found = k0; break; }
       const hh = h(x, y, z);
       if (hh < bestH) { bestH = hh; best = k0; }
-      for (const [dx, dz] of SOLDIER_DIRS) {
-        const nx = x + dx, nz = z + dz;
+      for (let i = 0; i < 8; i++) {
+        const dx = SOLDIER_DX[i], dz = SOLDIER_DZ[i], nx = x + dx, nz = z + dz;
         if (dx && dz) { // по диагонали — только по ровному и не срезая углы
-          if (this.stand(nx, y, nz, ctx) === 0 && this.pass(x + dx, y, z) && this.pass(x, y, z + dz)) visit(k0, g0, nx, y, nz, 1.42);
+          if (stand(nx, y, nz) === 0 && pass(x + dx, y, z) && pass(x, y, z + dz)) visit(k0, g0, nx, y, nz, 1.42);
           continue;
         }
-        const c = this.stand(nx, y, nz, ctx);
+        const c = stand(nx, y, nz);
         if (c < Infinity) visit(k0, g0, nx, y, nz, 1 + c);
         if (c === 0) continue;
         // (v0.94) впереди можно пройти, только сломав блок, — всё равно смотрим и прыжок наверх: раньше в режиме «ломать»
         // поиск никогда не запрыгивал на ступеньку и из траншеи вылезал только подкопом (тоннель под землёй до самой кровати)
         // вверх на блок (прыжок или ступенька): над головой должно быть место
         const t1 = W.get(nx, y, nz), stair = BLOCKS[t1] && BLOCKS[t1].stair;
-        const head = stair ? 0 : this.blockCost(W.get(x, y + 2, z), ctx);
+        const head = stair ? 0 : k0 + 2 * XZ < D.length ? cost[D[k0 + 2 * XZ]] : 0;
         if (head < Infinity) {
-          const c2 = this.stand(nx, y + 1, nz, ctx);
+          const c2 = stand(nx, y + 1, nz);
           if (c2 < Infinity) visit(k0, g0, nx, y + 1, nz, (stair ? 1.1 : 1.6) + c2 + head);
         }
         // вниз: шагаем в пустоту и падаем до пола (не глубже 5 блоков)
-        if (this.pass(nx, y, nz)) {
+        if (pass(nx, y, nz)) {
           for (let d = 1; d <= 5; d++) {
-            if (this.stand(nx, y - d, nz, ctx) === 0) { visit(k0, g0, nx, y - d, nz, 1 + d * 0.4); break; }
+            if (stand(nx, y - d, nz) === 0) { visit(k0, g0, nx, y - d, nz, 1 + d * 0.4); break; }
             if (W.block(nx, y - d, nz)) break;
           }
         }
       }
     }
     // собираем путь от цели (или ближайшей к ней клетки) назад к старту
-    let k = found !== null ? found : best;
+    let k = found >= 0 ? found : best;
     const path = [];
-    while (k !== sk && k !== undefined) { path.push(this.unkey(k)); k = parent.get(k); }
+    while (k !== sk && k >= 0) { path.push(this.unkey(k)); k = PAR[k]; }
     path.reverse();
-    return { path, found: found !== null };
+    return { path, found: found >= 0, n };
   },
 
   // В какой клетке стоят ноги. +0.55: на половинке ступеньки (ноги на высоте y+0.5) считаем, что уже стоим
@@ -256,24 +314,30 @@ const Soldiers = {
   // ---------- Боевая группа (v0.65) ----------
   // Товарищи по атаке: свои живые рядовые с тем же приказом (в зачистке — и с той же целью)
   squad(s) {
-    return this.list.filter((o) => o !== s && o.mine && o.alive && o.mode === s.mode && (s.mode !== 'clear' || o.hunt === s.hunt));
+    return this.list.filter((o) => o !== s && o.mine && o.alive && o.team === s.team && o.mode === s.mode && (s.mode !== 'clear' || o.hunt === s.hunt));
   },
   // Штрафы для поиска пути: клетки на путях товарищей и там, где они стоят (рядом — меньше).
   // Поиск выбирает дорожку в стороне — группа идёт веером, а не толпой и не гуськом
+  // (v0.96: в общем массиве с «поколением» вместо Map — с 25 товарищами Map строилась дольше самого поиска)
   avoidMap(s) {
-    const map = new Map(), R = SQUAD.laneR;
+    const pf = this.pfArrays(), A = pf.av, G = pf.avGen, stamp = ++pf.avStamp, R = SQUAD.laneR, n = pf.n;
+    const done = pf.avDone || (pf.avDone = new Uint32Array(n));
     const mark = (c) => {
+      const c0 = this.key(c.x, c.y, c.z);
+      if (c0 >= 0 && c0 < n) { if (done[c0] === stamp) return; done[c0] = stamp; } // эту клетку уже отмечали (пути товарищей часто совпадают)
       for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
         const d = Math.max(Math.abs(dx), Math.abs(dz)), pen = SQUAD.lane * (1 - d / (R + 1));
         const k = this.key(c.x + dx, c.y, c.z + dz);
-        if (pen > (map.get(k) || 0)) map.set(k, pen);
+        if (k < 0 || k >= n) continue;
+        if (G[k] !== stamp) { G[k] = stamp; A[k] = 0; }
+        if (pen > A[k]) A[k] = pen;
       }
     };
     for (const o of this.squad(s)) {
       mark(this.cellOf(o.body.pos));
       for (const c of o.path) mark(c);
     }
-    return map;
+    return { stamp };
   },
   // Сколько идти до цели по прямой (кто в группе впереди)
   goalDist(s) {
@@ -752,31 +816,41 @@ const Soldiers = {
   // Боевик в окне высовывается с автоматом (mobs.js, lean) — последние 0.9 блока до него подоконник не закрывает,
   // и целимся то в грудь, то в голову (из-под окна грудь закрыта стеной) — иначе он тебя видит, а ты его нет.
   // Кто в рядового только что стрелял (hitBy) — тот цель в первую очередь.
+  // (v0.96) Кандидатов сначала сортируем по «важности», потом проверяем лучом по порядку — первый видимый и есть ответ.
+  // Раньше луч пускался по каждому, кто важнее уже найденного: в большой перестрелке это сотни лучей на бойца.
   pickTarget(s, targets) {
-    const pos = s.body.pos, eye = new THREE.Vector3(pos.x, pos.y + 1.5, pos.z);
-    let best = null, bestD = SOLDIER.range, bestScore = Infinity;
+    const pos = s.body.pos, eye = new THREE.Vector3(pos.x, pos.y + 1.5, pos.z), R = SOLDIER.range, cand = [];
     for (const t of targets) {
       if (t.kind === 'me' || t.team === s.team) continue; // свои — не цель (но под пулю попасть могут)
-      const lean = t.kind === 'M' ? 0.9 : 0.3;
-      for (const k of t.kind === 'M' ? [0.6, 0.82] : [0.6]) {
-        const aim = new THREE.Vector3(t.pos.x, t.pos.y + t.h * k, t.pos.z);
-        const d = eye.distanceTo(aim);
-        if (d >= SOLDIER.range) break;
-        // кто стрелял в него — первым; дальше держит свою цель и добивает раненых, а не раскидывает огонь по всем
-        let score = t.key === s.hitBy && s.hitT > 0 ? d * 0.3 : d;
-        if (t.key === s.tgt) score *= 0.6;
-        if (s.mode === 'clear' && t.kind === 'M' && t.i === s.hunt) score *= 0.5; // зачистка: сначала того, кого идём брать
-        if (t.kind === 'M' && Mobs.list[t.i]) score *= 0.5 + 0.5 * Math.max(0, Mobs.list[t.i].hp) / MOB.hp;
-        if (score >= bestScore) break;
-        const dir = aim.clone().sub(eye).normalize();
-        const wall = App.world.raycast(eye, dir, d);
-        if (wall && wall.dist < d - lean) continue;
-        if (Smoke.blocks(eye, aim)) continue; // сквозь дым не видно (v0.84)
-        best = t; bestD = d; bestScore = score; s.aimY = k;
-        break;
+      const dx = t.pos.x - eye.x, dz = t.pos.z - eye.z;
+      if (dx * dx + dz * dz >= R * R) continue;
+      // кто стрелял в него — первым; дальше держит свою цель и добивает раненых, а не раскидывает огонь по всем
+      let mul = t.key === s.hitBy && s.hitT > 0 ? 0.3 : 1;
+      if (t.key === s.tgt) mul *= 0.6;
+      if (s.mode === 'clear' && t.kind === 'M' && t.i === s.hunt) mul *= 0.5; // зачистка: сначала того, кого идём брать
+      if (t.kind === 'M' && Mobs.list[t.i]) mul *= 0.5 + 0.5 * Math.max(0, Mobs.list[t.i].hp) / MOB.hp;
+      // боевика — в грудь, а если грудь закрыта подоконником — в голову (та же важность, но после груди)
+      const ks = t.kind === 'M' ? MOB_AIMS : SOLDIER_AIMS;
+      let score = -1;
+      for (let j = 0; j < ks.length; j++) {
+        const dy = t.pos.y + t.h * ks[j] - eye.y, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (d >= R) break;
+        if (score < 0) score = d * mul;
+        cand.push({ t, k: ks[j], d, score, j });
       }
     }
-    return best;
+    if (!cand.length) return null;
+    cand.sort((a, b) => a.score - b.score || a.j - b.j);
+    for (const c of cand) {
+      const t = c.t, aim = new THREE.Vector3(t.pos.x, t.pos.y + t.h * c.k, t.pos.z);
+      // боевик в окне высовывается — последние 0.9 блока до него подоконник не закрывает
+      const wall = App.world.raycast(eye, aim.clone().sub(eye).normalize(), c.d);
+      if (wall && wall.dist < c.d - (t.kind === 'M' ? 0.9 : 0.3)) continue;
+      if (Smoke.blocks(eye, aim)) continue; // сквозь дым не видно (v0.84)
+      s.aimY = c.k;
+      return t;
+    }
+    return null;
   },
 
   fight(s, dt, targets) {
@@ -1026,7 +1100,7 @@ const Soldiers = {
     // погибших убираем, когда доиграла анимация падения
     const gone = this.list.filter((s) => !s.alive && (s.removeT -= dt) <= 0);
     if (gone.length) {
-      for (const s of gone) this.scene.remove(s.view.root);
+      for (const s of gone) s.view.dispose();
       this.list = this.list.filter((s) => !gone.includes(s));
     }
   },
@@ -1205,3 +1279,5 @@ const Soldiers = {
 
 // 8 направлений: сначала прямые (по ним можно прыгать и спрыгивать), потом диагонали
 const SOLDIER_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+const MOB_AIMS = [0.6, 0.82], SOLDIER_AIMS = [0.6]; // куда целится рядовой: доля роста цели (боевику — ещё и в голову)
+const SOLDIER_DX = SOLDIER_DIRS.map((d) => d[0]), SOLDIER_DZ = SOLDIER_DIRS.map((d) => d[1]); // то же по отдельности — для скорости

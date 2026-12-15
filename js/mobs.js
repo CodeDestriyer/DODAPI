@@ -200,7 +200,39 @@ class MobView {
     this.walk = 0; this.hurtT = 0; this.flashT = 0;
     this.alive = true; this.deadT = 0;
     this.lastPos = new THREE.Vector3();
+    this.bake([this.legL, this.legR, this.torso, this.head, this.gun, this.armR, this.armL]);
     scene.add(this.root);
+  }
+
+  // Склеить коробки каждой части тела в одну сетку (камуфляж — во вторую) (v0.96). Было ~50 отдельных коробок на бойца —
+  // 50 «рисований» за кадр на каждого, с сотней бойцов видеокарта захлёбывалась. Вид тот же: цвет каждой коробки
+  // теперь записан в цвет её вершин. Части тела (ноги, руки, голова, автомат) по-прежнему двигаются отдельно.
+  bake(parts) {
+    const plain = new THREE.MeshLambertMaterial({ vertexColors: true }), byMap = new Map();
+    for (const part of parts) {
+      const groups = new Map(); // текстура (или 'plain') → коробки
+      for (const m of [...part.children]) {
+        if (!m.isMesh) continue;
+        const key = m.material.map || 'plain';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(m);
+      }
+      for (const [key, list] of groups) {
+        if (key !== 'plain' && !byMap.has(key)) byMap.set(key, new THREE.MeshLambertMaterial({ map: key, vertexColors: true }));
+        const mesh = new THREE.Mesh(mergeBoxes(list), key === 'plain' ? plain : byMap.get(key));
+        for (const m of list) { part.remove(m); m.geometry.dispose(); m.material.dispose(); }
+        part.add(mesh);
+      }
+    }
+  }
+
+  // Убрать со сцены насовсем и освободить память видеокарты (текстуры общие — их не трогаем)
+  dispose() {
+    this.scene.remove(this.root);
+    this.root.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) { if (o.isSprite && o.material.map) o.material.map.dispose(); o.material.dispose(); } // у табличек и полоски здоровья — свой холст
+    });
   }
 
   // Сразу поставить на место (без плавного подхода)
@@ -326,6 +358,38 @@ class MobView {
   }
 }
 
+// Склеить коробки (Mesh с BoxGeometry/camoBox, у каждой свой цвет) в одну геометрию — для MobView.bake.
+// Положение и поворот каждой коробки «впекаются» в вершины, цвет материала — в цвет вершин.
+function mergeBoxes(list) {
+  let nv = 0, ni = 0;
+  for (const m of list) { nv += m.geometry.attributes.position.count; ni += m.geometry.index.count; }
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3);
+  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  const v3 = new THREE.Vector3(), nm = new THREE.Matrix3();
+  let v = 0, i = 0;
+  for (const m of list) {
+    m.updateMatrix();
+    nm.getNormalMatrix(m.matrix);
+    const g = m.geometry, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, c = m.material.color;
+    for (let k = 0; k < P.count; k++) {
+      v3.fromBufferAttribute(P, k).applyMatrix4(m.matrix); pos[(v + k) * 3] = v3.x; pos[(v + k) * 3 + 1] = v3.y; pos[(v + k) * 3 + 2] = v3.z;
+      v3.fromBufferAttribute(N, k).applyMatrix3(nm).normalize(); nor[(v + k) * 3] = v3.x; nor[(v + k) * 3 + 1] = v3.y; nor[(v + k) * 3 + 2] = v3.z;
+      uv[(v + k) * 2] = U.getX(k); uv[(v + k) * 2 + 1] = U.getY(k);
+      col[(v + k) * 3] = c.r; col[(v + k) * 3 + 1] = c.g; col[(v + k) * 3 + 2] = c.b;
+    }
+    const I = g.index.array;
+    for (let k = 0; k < I.length; k++) idx[i++] = I[k] + v;
+    v += P.count;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  return geo;
+}
+
 // ---------- Все боевики: мозги (у хоста) и картинка (у обоих) ----------
 const Mobs = {
   list: [],
@@ -334,7 +398,7 @@ const Mobs = {
 
   init(scene) {
     this.scene = scene;
-    this.list.forEach((m) => scene.remove(m.view.root));
+    this.list.forEach((m) => m.view.dispose());
     // каждый второй (нечётный номер) — с АК-47; у обоих игроков одинаково, потому что MAP.mobs одинаковый
     // в «Зачистке» автомат у всех
     // в «Окопах» (v0.64) очередями бьют только пулемётчики — у их поста mg: true, остальные — стрелки с винтовками
