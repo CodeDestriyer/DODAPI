@@ -90,6 +90,7 @@ class World {
     if (!this.inside(x, y, z)) return;
     this.data[this.idx(x, y, z)] = type;
     this.markDirty(x, y, z);
+    if (this.onSet) this.onSet(x, z); // миникарта: перерисовать этот столбец (minimap.js)
   }
 
   markDirty(x, y, z) {
@@ -105,7 +106,7 @@ class World {
     if (lz === CHUNK - 1) this.dirty.add(`${cx},${cy},${cz + 1}`);
   }
 
-  // Сменить размер мира (v0.80: у «Окопов» карта длиннее — сзади тыл; у «Лозда» шире — 96).
+  // Сменить размер мира (v0.80: у «Окопов» карта длиннее — сзади тыл; у «Большой Токмачки» шире — 96).
   // Старые куски убираем, массив блоков — новый.
   resize(z, x = FIELD_X) {
     if (WORLD.Z === z && WORLD.X === x) return;

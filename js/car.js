@@ -3,7 +3,7 @@
 //
 // Как это устроено:
 //  • Покупка в лавке (Game.buy → Car.buy): машина появляется на свободном месте у твоей базы. Одна на игрока.
-//  • ПКМ по своей машине или E рядом — сесть (Car.enter), E — выйти (Car.exit). Чужой машиной пользоваться нельзя.
+//  • ПКМ по своей машине или F рядом — сесть (Car.enter), F — выйти (Car.exit). Чужой машиной пользоваться нельзя.
 //  • Пока сидишь: App.player.driving = true — тело не ходит само, его ставит машина на водительское место
 //    (Car.seat), мышь смотрит по сторонам, а при повороте машины взгляд поворачивается вместе с ней.
 //    Стрелять, строить и ломать из машины нельзя (Game.canAct).
@@ -262,7 +262,7 @@ const Car = {
     return best;
   },
 
-  // E: сидишь — выйти, рядом со своей — сесть (на то место, к которому ближе)
+  // F: сидишь — выйти, рядом со своей — сесть (на то место, к которому ближе)
   toggle() {
     if (this.inCar()) { this.exit(); return; }
     if (this.near()) this.enter();
@@ -282,8 +282,8 @@ const Car = {
     Game.stopHeal();
     if (!c.engine) c.engine = Sound.engine();
     Sound.play('door');
-    if (this.driving && !this.told) { this.told = true; UI.feed('W/S — газ и тормоз, A/D — руль, Пробел — ручник, E — выйти'); }
-    if (this.passenger && !this.toldPass) { this.toldPass = true; UI.feed('Ты на заднем сиденье — отсюда можно стрелять. ПКМ по сундуку — открыть, по другому месту — пересесть. E — выйти'); }
+    if (this.driving && !this.told) { this.told = true; UI.feed('W/S — газ и тормоз, A/D — руль, Пробел — ручник, F — выйти'); }
+    if (this.passenger && !this.toldPass) { this.toldPass = true; UI.feed('Ты на заднем сиденье — отсюда можно стрелять. ПКМ по сундуку — открыть, по другому месту — пересесть. F — выйти'); }
     this.seat(true);
   },
 
@@ -299,7 +299,7 @@ const Car = {
     Game.breaking = null;
     Game.stopHeal();
     Sound.play('click');
-    if (this.driving && !this.told) { this.told = true; UI.feed('W/S — газ и тормоз, A/D — руль, Пробел — ручник, E — выйти'); }
+    if (this.driving && !this.told) { this.told = true; UI.feed('W/S — газ и тормоз, A/D — руль, Пробел — ручник, F — выйти'); }
     this.seat(true);
   },
 

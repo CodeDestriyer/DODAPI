@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v1.02';
+  var BUILD = 'v1.05';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -38,8 +38,8 @@
       <!-- карта (v0.99): две общие карты для онлайна и офлайна; онлайн её выбирает тот, кто создаёт комнату -->
       <div id="mapPick" class="mapPick" title="Онлайн карту выбирает тот, кто создаёт комнату">
         <span>Карта:</span>
-        <button data-map="field">Лозд</button>
-        <button data-map="trench">Бахмут</button>
+        <button data-map="field">Большая Токмачка</button>
+        <button data-map="trench">Малая Токмачка</button>
       </div>
       <div id="menuOnline" hidden>
         <button id="create" class="big">Создать комнату</button>
@@ -112,6 +112,7 @@
   <div id="lobby"></div>
   <div id="beds"></div>
   <div id="feed"></div>
+  <canvas id="minimap" hidden></canvas>
   <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
   <div id="hitmark"></div>
   <div id="center"></div>
@@ -195,7 +196,7 @@
 <script>
   // порядок важен, как в таблице файлов в CLAUDE.md
   ['config', 'inventory', 'textures', 'voices', 'sound', 'world', 'map',
-   'grass', 'forest', 'player', 'avatars', 'mobs', 'soldiers', 'drone', 'car', 'smoke',
+   'grass', 'forest', 'minimap', 'player', 'avatars', 'mobs', 'soldiers', 'drone', 'car', 'smoke',
    'net', 'game', 'ui', 'hero', 'main'
   ].forEach(function (f) { document.write('<script src="js/' + f + '.js?v=' + BUILD + '"><\/script>'); });
 </script>
