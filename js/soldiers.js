@@ -25,6 +25,13 @@
 // места (за руль и на сундук не садятся). Кому места не хватило — идут пешком, как раньше. Ты вышел, приказ сменился
 // или машина пропала — высаживаются. Машину подбили (прямое попадание РПГ/дрона) — сидевшие сгорают вместе с ней.
 // s.seat — какое место за ним (идёт к двери), s.ride — на каком сидит. Сидя стреляет и лечит (медик — только тех, кто рядом).
+//
+// ОГНЕВЫЕ ГРУППЫ И ОТДЕЛЕНИЯ (v0.97, решение владельца): группа — 4 бойца, командир — СЕРЖАНТ (лычки на каске и рукавах),
+// отделение — 2–3 группы. Купленный боец сам встаёт в неполную группу (enlist). s.ft — номер группы (отделение·10 + группа),
+// s.sq/s.ftn — отделение и группа (на табличке «★1-2»), s.sgt — сержант. Приказ по ПКМ — всей его группе.
+// Путь к цели прокладывает только сержант (сержанты одного отделения расходятся веером — avoidMap), остальные держат
+// строй клином за ним (slot, SQUAD_SLOTS): так и быстрее (длинных путей вчетверо меньше), и похоже на настоящую группу.
+// Сержант погиб — командует следующий по старшинству (promote). Стреляет каждый сам — как раньше.
 // ============================================================
 
 const ORDER_NAMES = { follow: 'за мной', stay: 'стоит', bed: '⚔ кровать', clear: '⚔ зачистка' };
@@ -34,6 +41,7 @@ const thirdOrder = () => (Game.single() ? 'clear' : 'bed'); // в одиночн
 const Soldiers = {
   list: [],         // все рядовые на карте: свои (mine) и соперника
   seq: 0,
+  joinSeq: 0,       // порядок вступления в группы (старшинство: кто раньше пришёл, тот после сержанта и командует)
   sendT: 0,
   sentAny: false,   // слали ли непустой список (чтобы один раз послать пустой — «все погибли»)
   ordering: null,   // кому сейчас отдаём приказ (открыто окно приказов)
@@ -66,6 +74,7 @@ const Soldiers = {
       patient: null, patientKey: null, healT: 0, healing: false, drawT: 0, // медик: кого лечит, сколько ещё брать АК
       mode: 'follow', stay: null, hunt: -1, huntT: 0, digPath: false, skip: new Map(),
       seat: null, ride: null, // вездеход (v0.93): какое место за ним / на каком сидит
+      ft: 0, sq: 0, ftn: 0, sgt: false, joined: ++this.joinSeq, fwd: null, line: false, slotAt: null, slotT: 0, // огневая группа (v0.97)
       body: {
         world: App.world, pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), onGround: false, sneaking: false,
         collides: LocalPlayer.prototype.collides, groundBelow: LocalPlayer.prototype.groundBelow, moveAxis: LocalPlayer.prototype.moveAxis,
@@ -76,6 +85,7 @@ const Soldiers = {
       dig: null,
     };
     if (mine) { // над своими — табличка с приказом
+      this.enlist(s);
       s.tag = this.makeTag();
       this.setTag(s.tag, this.tagText(s));
       view.root.add(s.tag);
@@ -110,12 +120,92 @@ const Soldiers = {
     sp.material.map.needsUpdate = true;
   },
 
+  // ============================================================
+  // ОГНЕВЫЕ ГРУППЫ (v0.97)
+  // ============================================================
+  // Встать в строй: в неполную группу с наименьшим номером; все полные — новая группа в отделение, где меньше
+  // SQUAD.teams групп (или новое отделение). В группе нет сержанта — он и будет сержантом.
+  enlist(s) {
+    const mates = this.list.filter((o) => o !== s && o.mine && o.alive && o.team === s.team);
+    const size = new Map();
+    for (const o of mates) size.set(o.ft, (size.get(o.ft) || 0) + 1);
+    let ft = 0;
+    for (const [f, n] of size) if (n < SQUAD.fireTeam && (!ft || f < ft)) ft = f;
+    if (!ft) {
+      const teamsIn = new Map(); // отделение → сколько в нём групп
+      for (const f of size.keys()) { const q = Math.floor(f / 10); teamsIn.set(q, (teamsIn.get(q) || 0) + 1); }
+      let sq = 0;
+      for (const [q, n] of teamsIn) if (n < SQUAD.teams && (!sq || q < sq)) sq = q;
+      if (!sq) { sq = 1; while (teamsIn.has(sq)) sq++; }
+      let n = 1;
+      while (size.has(sq * 10 + n)) n++;
+      ft = sq * 10 + n;
+    }
+    s.ft = ft; s.sq = Math.floor(ft / 10); s.ftn = ft % 10;
+    const sgt = mates.find((o) => o.ft === ft && o.sgt);
+    if (!sgt) this.makeSergeant(s, true);
+    else if (sgt.medic && !s.medic) { this.makeSergeant(sgt, false); this.makeSergeant(s, true); } // медик командует, только пока некому
+  },
+  makeSergeant(s, on) {
+    s.sgt = on;
+    s.view.setSergeant(on);
+    if (s.tag) this.setTag(s.tag, this.tagText(s));
+    this.sendT = 0;
+  },
+  // Живые бойцы огневой группы (свои), по старшинству
+  fireTeam(s) {
+    return this.list.filter((o) => o.mine && o.alive && o.team === s.team && o.ft === s.ft).sort((a, b) => a.joined - b.joined);
+  },
+  // Сержант группы бойца (сам сержант и боец без сержанта — null)
+  leaderOf(s) {
+    if (s.sgt || !s.ft) return null;
+    return this.list.find((o) => o.sgt && o.alive && o.mine && o.team === s.team && o.ft === s.ft) || null;
+  },
+  // Сержант погиб — группой командует следующий по старшинству (медик — только если больше некому)
+  promote(dead) {
+    const team = this.fireTeam(dead);
+    const next = team.find((o) => !o.medic) || team[0];
+    if (!next) return;
+    this.makeSergeant(next, true);
+    UI.feed(`Группа ${dead.sq}-${dead.ftn}: сержант погиб — командование принял ${next.medic ? 'медик' : 'рядовой'}`);
+  },
+  // Место бойца в строю: клином за сержантом (SQUAD_SLOTS) — по направлению, куда сержант идёт.
+  // Место в стене или за стеной (сержанта оттуда не видно) — ближе к сержанту, в крайнем случае прямо за ним (колонной).
+  // Пересчёт не чаще раза в 0.3 с. Возвращает точку (ноги), y — клетка пола.
+  slot(s, L, dt) {
+    if ((s.slotT -= dt) > 0 && s.slotAt) return s.slotAt;
+    s.slotT = 0.3;
+    // где сержант будет через полсекунды (он идёт — место «уезжает»; иначе строй всегда отстаёт на шаг)
+    const lp = L.body.pos.clone().addScaledVector(new THREE.Vector3(L.body.vel.x, 0, L.body.vel.z), 0.5), lc = this.cellOf(L.body.pos);
+    const f = L.fwd || { x: 0, z: L.team === 0 ? 1 : -1 }, r = { x: -f.z, z: f.x };
+    const mates = this.fireTeam(L).filter((o) => o !== L), i = Math.max(0, mates.indexOf(s));
+    const [of, or] = SQUAD_SLOTS[i % SQUAD_SLOTS.length];
+    const eye = new THREE.Vector3(lp.x, lp.y + 1.5, lp.z), ctx = { ban: new Map(), dig: false, team: s.team };
+    const ok = (x, y, z) => {
+      if (this.stand(x, y, z, ctx) !== 0) return false;
+      const to = new THREE.Vector3(x + 0.5, y + 1.5, z + 0.5), d = eye.distanceTo(to);
+      if (d < 0.01) return true;
+      const wall = App.world.raycast(eye, to.sub(eye).normalize(), d);
+      return !wall || wall.dist > d - 0.3;
+    };
+    // от своего места — шагами ближе к сержанту (k = 1, 0.6, 0.3)
+    for (const k of [1, 0.6, 0.3]) {
+      const px = lp.x + (f.x * of + r.x * or) * SQUAD.slot * k, pz = lp.z + (f.z * of + r.z * or) * SQUAD.slot * k;
+      const cx = Math.floor(px), cz = Math.floor(pz);
+      for (const dy of [0, 1, -1]) for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]])
+        if (ok(cx + dx, lc.y + dy, cz + dz)) return (s.slotAt = new THREE.Vector3(cx + dx + 0.5, lc.y + dy, cz + dz + 0.5));
+    }
+    return (s.slotAt = new THREE.Vector3(lp.x, lc.y, lp.z));
+  },
+
   // ---------- Покупка: рядовой появляется рядом с тобой ----------
   buy(medic = false) {
     const P = App.player, spot = this.freeSpot(P.pos);
     const s = this.make(Game.myTeam * 100000 + (++this.seq), Game.myTeam, true, spot.x, spot.y, spot.z, medic);
     s.yaw = P.yaw; s.view.snap(spot.x, spot.y, spot.z, P.yaw);
-    UI.feed(medic ? 'Медик прибыл! Лечит тебя первым. ПКМ по нему — приказы' : 'Рядовой прибыл! ПКМ по нему — приказы');
+    const g = `${s.sq}-${s.ftn}`;
+    UI.feed((medic ? 'Медик прибыл! Лечит тебя первым.' : s.sgt ? `Сержант прибыл — командир группы ${g}.` : 'Рядовой прибыл!') +
+      (s.sgt ? ' ПКМ по бойцу — приказ группе' : ` В группе ${g}. ПКМ по бойцу — приказ группе`));
     this.sendT = 0;
   },
 
@@ -312,9 +402,11 @@ const Soldiers = {
   cellOf(pos) { return { x: Math.floor(pos.x), y: Math.floor(pos.y + 0.55), z: Math.floor(pos.z) }; },
 
   // ---------- Боевая группа (v0.65) ----------
-  // Товарищи по атаке: свои живые рядовые с тем же приказом (в зачистке — и с той же целью)
+  // Товарищи по атаке: сержанты других групп его отделения с тем же приказом (в зачистке — и с той же целью).
+  // Бойцы группы держат строй за своим сержантом (slot) — им веер не нужен (v0.97)
   squad(s) {
-    return this.list.filter((o) => o !== s && o.mine && o.alive && o.team === s.team && o.mode === s.mode && (s.mode !== 'clear' || o.hunt === s.hunt));
+    if (!s.sgt) return [];
+    return this.list.filter((o) => o !== s && o.mine && o.alive && o.sgt && o.team === s.team && o.sq === s.sq && o.mode === s.mode && (s.mode !== 'clear' || o.hunt === s.hunt));
   },
   // Штрафы для поиска пути: клетки на путях товарищей и там, где они стоят (рядом — меньше).
   // Поиск выбирает дорожку в стороне — группа идёт веером, а не толпой и не гуськом
@@ -368,9 +460,10 @@ const Soldiers = {
   plan(s, goalPos) {
     const from = this.cellOf(s.body.pos);
     // медик идёт к раненому — как «за мной», только вплотную; к двери вездехода — тоже вплотную
-    const mode = this.goingToHeal(s) ? 'heal' : s.seat && !s.ride ? 'board' : s.mode;
+    // в строю за сержантом (v0.97) — к своему месту, коротким путём и без поломки
+    const mode = this.goingToHeal(s) ? 'heal' : s.seat && !s.ride ? 'board' : s.line ? 'line' : s.mode;
     const far = mode === 'bed' || mode === 'clear';
-    const ctx = { ban: this.carBan(s), dig: mode === 'bed', team: s.team, limit: far ? 9000 : 5000, avoid: far ? this.avoidMap(s) : null };
+    const ctx = { ban: this.carBan(s), dig: mode === 'bed', team: s.team, limit: far ? 9000 : mode === 'line' ? 1500 : 5000, avoid: far ? this.avoidMap(s) : null };
     let goal, h;
     if (mode === 'clear') {
       // зачистка: дойти до места в 5 клетках от террориста, на его этаже (±1), ОТКУДА ЕГО ВИДНО — и там стрелять
@@ -395,7 +488,7 @@ const Soldiers = {
       h = (x, y, z) => Math.hypot(x - bx, z - bz) + Math.abs(y - by) * 0.7;
     } else {
       const gx = Math.floor(goalPos.x), gy = Math.floor(goalPos.y + 0.1), gz = Math.floor(goalPos.z);
-      const r = mode === 'stay' ? 0 : mode === 'heal' || mode === 'board' ? 1 : 2; // у двери — последние шаги напрямую (brain)
+      const r = mode === 'stay' ? 0 : mode === 'heal' || mode === 'board' || mode === 'line' ? 1 : 2; // у двери — последние шаги напрямую (brain)
       goal = (x, y, z) => Math.max(Math.abs(x - gx), Math.abs(z - gz)) <= r && y === gy; // рядом и на твоём уровне
       h = (x, y, z) => Math.hypot(x - gx, z - gz) + Math.abs(y - gy) * 0.7;
     }
@@ -467,7 +560,17 @@ const Soldiers = {
       this.setMode(s, 'follow');
       UI.feed('Рядовой: «Вражеской кровати нет — возвращаюсь к вам!»');
     }
+    // в строю огневой группы (v0.97): тот же приказ, что у сержанта, — идёт за ним клином, а путь к цели ищет сержант
+    const L = this.leaderOf(s);
+    if (L && s.mode === 'clear' && L.mode !== 'clear') this.setMode(s, L.mode); // у сержанта зачистка кончилась — и у группы
+    s.line = !riding && !!L && L.mode === s.mode && s.mode !== 'stay' && !L.ride && !s.seat;
     if (riding) { /* едет */ }
+    else if (s.line) {
+      goal = this.slot(s, L, dt);
+      if (s.mode === 'clear') s.hunt = L.hunt; // бьёт ту же цель, что сержант
+      const d = Math.hypot(goal.x - pos.x, goal.z - pos.z), dy = Math.abs(goal.y - this.cellOf(pos).y);
+      want = d > (s.moving ? SQUAD.slotStop : SQUAD.slotStart) || dy >= 1;
+    }
     else if (s.mode === 'follow') {
       if (Game.alive && this.ownerAt) {
         goal = this.ownerAt;
@@ -524,7 +627,7 @@ const Soldiers = {
     if (want && canPlan && (s.airT < 1) && (s.pathT <= 0 || !s.path.length || (goal && s.goalAt && s.goalAt.distanceTo(goal) > 2.5))) {
       const found = this.plan(s, goal);
       s.goalAt = goal ? goal.clone() : null;
-      s.pathT = s.mode === 'bed' ? 2 : s.mode === 'clear' ? 1.5 : 1;
+      s.pathT = s.line ? 0.7 : s.mode === 'bed' ? 2 : s.mode === 'clear' ? 1.5 : 1;
       if (!found && !s.path.length) s.pathT = 2; // туда не дойти, и ближе уже некуда — стоим и реже пересчитываем
       planned = true;
     }
@@ -543,6 +646,11 @@ const Soldiers = {
         if (d < 0.32 && Math.abs(cy - w.y) <= 1) { s.path.shift(); s.bestD = Infinity; s.stuckT = 0; }
         else {
           dir = { x: dx / d, z: dz / d };
+          if (s.sgt) { // куда идёт сержант (сглажено — строй не дёргается на каждом повороте пути)
+            const f = s.fwd || { x: dir.x, z: dir.z }, k = Math.min(1, dt * 1.5);
+            const fx = f.x + (dir.x - f.x) * k, fz = f.z + (dir.z - f.z) * k, fl = Math.hypot(fx, fz) || 1;
+            s.fwd = { x: fx / fl, z: fz / fl };
+          }
           // клетка выше — прыгаем (на ступеньку физика поднимет сама, но и прыжок не мешает).
           // И когда пол там выше ног больше чем на шаг: со ступеньки (ноги на половинке) на подоконник — целый блок
           if ((w.y > cy || this.floorY(w.x, w.y, w.z) - pos.y > 0.55) && d < 1.5 && s.body.onGround && s.jumpCd <= 0) { s.jump = true; s.jumpCd = 0.35; }
@@ -569,11 +677,19 @@ const Soldiers = {
 
     // ----- движение (та же физика, что у игрока) -----
     let speed = SOLDIER.walk;
-    if (s.mode === 'follow' && goal && pos.distanceTo(goal) > 8) speed = SOLDIER.run; // сильно отстал — бегом
+    if (s.mode === 'follow' && !s.line && goal && pos.distanceTo(goal) > 8) speed = SOLDIER.run; // сильно отстал — бегом
+    if (s.line && goal) { // отстал от своего места в строю — прибавляет шаг, сильно отстал — бегом
+      const d = Math.hypot(goal.x - pos.x, goal.z - pos.z);
+      if (d > 5) speed = SOLDIER.run; else if (d > 2.5) speed = Math.min(SOLDIER.run, SOLDIER.walk * 1.25);
+    }
     if (this.goingToHeal(s) && goal && pos.distanceTo(goal) > 4) speed = SOLDIER.run;  // медик к раненому — бегом
     if (s.burstLeft > 0) speed *= 0.6;                                               // стреляя, идёт медленнее
     const attack = s.mode === 'clear' || s.mode === 'bed';
-    if (attack && dir && !this.goingToHeal(s)) { // боевая группа: дистанция в колонне и не отрываться от своих
+    if (attack && dir && s.sgt && !this.goingToHeal(s)) { // сержант ждёт отставших бойцов своей группы (v0.97)
+      const lag = this.fireTeam(s).some((o) => o !== s && !o.ride && !this.goingToHeal(o) && o.body.pos.distanceTo(pos) > SQUAD.wait);
+      if (lag) speed *= SQUAD.leadSlow;
+    }
+    if (attack && dir && !s.line && !this.goingToHeal(s)) { // боевая группа: дистанция в колонне и не отрываться от своих
       const team = this.squad(s);
       const ahead = team.some((o) => {
         const p = o.view.root.position, ox = p.x - pos.x, oz = p.z - pos.z, od = Math.hypot(ox, oz);
@@ -704,9 +820,10 @@ const Soldiers = {
 
   // Табличка над своим: приказ, у медика — с крестиком, а когда лечит — «лечит»
   tagText(s) {
-    if (s.ride) return s.healing ? '✚ лечит' : s.medic ? '✚ в машине' : 'в машине';
-    if (!s.medic) return ORDER_NAMES[s.mode];
-    return s.healing ? '✚ лечит' : '✚ ' + ORDER_NAMES[s.mode];
+    const g = s.ft ? `${s.sgt ? '★' : ''}${s.sq}-${s.ftn} ` : ''; // группа: «★1-2» — сержант группы 2 отделения 1
+    if (s.ride) return g + (s.healing ? '✚ лечит' : s.medic ? '✚ в машине' : 'в машине');
+    if (!s.medic) return g + ORDER_NAMES[s.mode];
+    return g + (s.healing ? '✚ лечит' : '✚ ' + ORDER_NAMES[s.mode]);
   },
 
   // Зачистка: какого террориста идём брать (s.hunt — номер в Mobs.list). Ближайшего, и сначала — на нижних этажах
@@ -1011,6 +1128,7 @@ const Soldiers = {
     if (!s.alive) return;
     s.alive = false; s.removeT = 3; s.dig = null;
     s.seat = s.ride = null; s.view.sit = false;
+    if (s.sgt) { s.sgt = false; this.promote(s); } // группой командует следующий
     s.view.setAlive(false);
     if (s.tag) s.tag.visible = false;
     const coin = byTeam === 1 - s.team ? SOLDIER.reward : 0;
@@ -1041,7 +1159,7 @@ const Soldiers = {
   // СЕТЬ
   // ============================================================
   // Хозяин рассылает своих: [id, x, y, z, yaw, наклон, здоровье, медик: 0 — нет, 1 — с АК, 2 — бинтует,
-  //   место в вездеходе: 0 — идёт пешком, иначе номер в Car.SEATS + 1 (v0.93)]
+  //   место в вездеходе: 0 — идёт пешком, иначе номер в Car.SEATS + 1 (v0.93), 1 — сержант (v0.97)]
   broadcast(dt) {
     if (!Net.peers.size || (this.sendT -= dt) > 0) return;
     this.sendT = 1 / MOB_SEND_RATE;
@@ -1049,13 +1167,13 @@ const Soldiers = {
     if (!mine.length && !this.sentAny) return;
     this.sentAny = mine.length > 0;
     const r = (v) => Math.round(v * 100) / 100;
-    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp, s.medic ? (s.healing ? 2 : 1) : 0, s.ride ? Object.keys(Car.SEATS).indexOf(s.ride) + 1 : 0]) });
+    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp, s.medic ? (s.healing ? 2 : 1) : 0, s.ride ? Object.keys(Car.SEATS).indexOf(s.ride) + 1 : 0, s.sgt ? 1 : 0]) });
   },
 
   // Пришёл список рядовых соперника
   applyState(arr) {
     const team = Game.enemyTeam(), seen = new Set();
-    for (const [id, x, y, z, yaw, pitch, hp, medic, seat] of arr) {
+    for (const [id, x, y, z, yaw, pitch, hp, medic, seat, sgt] of arr) {
       seen.add(id);
       let s = this.byId(id);
       if (!s) s = this.make(id, team, false, x, y, z, !!medic);
@@ -1064,6 +1182,7 @@ const Soldiers = {
       s.view.aimPitch = pitch;
       s.hp = hp; s.view.setHp(hp);
       if (s.medic) s.view.setBandage(medic === 2);
+      s.view.setSergeant(!!sgt); // лычки сержанта видит и соперник
       // сидит в машине соперника: место ставит Car.updateOthers → seatIn (без отставания от машины)
       s.ride = seat ? Object.keys(Car.SEATS)[seat - 1] || null : null;
       s.view.sit = !!s.ride;
@@ -1231,6 +1350,8 @@ const Soldiers = {
     this.ordering = s;
     Game.ordersOpen = true;
     $('ordersAll').textContent = this.mine().length;
+    $('ordersGroup').textContent = this.fireTeam(s).length;
+    $('ordersTitle').textContent = `Приказ огневой группе ${s.sq}-${s.ftn}`;
     $('ordersNow').textContent = ORDER_NAMES[s.mode];
     // третий приказ зависит от режима: кровать или зачистка
     const clear = thirdOrder() === 'clear';
@@ -1255,7 +1376,7 @@ const Soldiers = {
 
   // Приказ: mode — follow / stay / bed / clear (только в «Зачистке»), all — всем своим рядовым (иначе тому, по кому кликнули)
   order(mode, all) {
-    const list = all ? this.mine() : this.ordering && this.ordering.alive ? [this.ordering] : [];
+    const list = all ? this.mine() : this.ordering && this.ordering.alive ? this.fireTeam(this.ordering) : []; // приказ — всей его группе (v0.97)
     if (mode === 'bed' && !Game.bedStanding(Game.enemyTeam())) {
       Sound.play('deny');
       UI.feed('Вражеская кровать сейчас не стоит — атаковать нечего');
@@ -1270,7 +1391,7 @@ const Soldiers = {
     }
     for (const s of list) this.setMode(s, mode);
     if (list.length) {
-      const who = list.length > 1 ? `Бойцы (${list.length})` : list[0].medic ? 'Медик' : 'Рядовой';
+      const who = all ? `Бойцы (${list.length})` : `Группа ${list[0].sq}-${list[0].ftn}`;
       UI.feed(`${who}: «${{ follow: 'Есть, за вами!', stay: 'Есть стоять здесь!', bed: 'Есть, в атаку на кровать!', clear: 'Есть, зачищаем этажи!' }[mode]}»`);
     }
     this.closeOrders();

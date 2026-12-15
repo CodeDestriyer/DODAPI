@@ -290,6 +290,32 @@ class MobView {
     if (!on && this.armBase) { this.armR.rotation.copy(this.armBase[0]); this.armL.rotation.copy(this.armBase[1]); }
   }
 
+  // Лычки сержанта (v0.97, огневые группы): золотые полоски на каске спереди и на рукавах снаружи. Делаются один раз,
+  // потом только показываем/прячем (у рядовых их нет — лишних «рисований» нет)
+  setSergeant(on) {
+    on = !!on;
+    if (on === !!this.sgtOn) return;
+    this.sgtOn = on;
+    if (on && !this.sgtMarks) {
+      const mk = (parent, boxes) => {
+        const list = boxes.map(([w, h, d, x, y, z, rz]) => {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: 0xe8b830 }));
+          m.position.set(x, y, z); m.rotation.z = rz || 0; return m;
+        });
+        const mesh = new THREE.Mesh(mergeBoxes(list), new THREE.MeshLambertMaterial({ vertexColors: true }));
+        for (const m of list) { m.geometry.dispose(); m.material.dispose(); }
+        parent.add(mesh);
+        return mesh;
+      };
+      // на каске спереди — две «галочки» над полосой команды (чуть выдвинуты — без мерцания)
+      const chev = [];
+      for (const y of [0.485, 0.525]) for (const sx of [-1, 1]) chev.push([0.08, 0.022, 0.012, sx * 0.032, y, -0.258, sx * 0.45]);
+      const arm = (sx) => [[0.012, 0.025, 0.17, sx * 0.107, -0.25, 0], [0.012, 0.025, 0.17, sx * 0.107, -0.29, 0]];
+      this.sgtMarks = [mk(this.head, chev), mk(this.armR, arm(1)), mk(this.armL, arm(-1))];
+    }
+    if (this.sgtMarks) for (const m of this.sgtMarks) m.visible = on;
+  }
+
   // Откуда вылетает пуля (в координатах мира)
   muzzlePos() { this.root.updateMatrixWorld(true); return this.muzzle.getWorldPosition(new THREE.Vector3()); }
 

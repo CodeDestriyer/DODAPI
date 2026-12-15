@@ -239,3 +239,6 @@ img.coin { width: 18px; height: 18px; image-rendering: pixelated; vertical-align
 .fpvCross { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px;
   border: 2px solid rgba(255,255,255,0.8); border-radius: 50%; box-shadow: 0 0 3px #000; }
 #hud.fpvOn #crosshair, #hud.fpvOn #hotbar, #hud.fpvOn #ammo, #hud.fpvOn #sword, #hud.fpvOn #res { display: none; }
+
+/* счётчик кадров в тестовом режиме (v0.97) */
+#fps { position: fixed; left: 8px; top: 8px; z-index: 5; font: 12px monospace; color: #fff; background: rgba(0,0,0,0.5); padding: 2px 6px; border-radius: 3px; pointer-events: none; }

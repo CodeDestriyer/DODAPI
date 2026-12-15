@@ -285,6 +285,7 @@ let menuAngle = 0;
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (now - lastT) / 1000);
+  fpsMeter(now - lastT);
   lastT = now;
 
   if (App.started) {
@@ -322,5 +323,37 @@ setupKeys();
 requestAnimationFrame(loop);
 console.log(`${GAME_TITLE} ${VERSION} загружена`);
 
+// Счётчик кадров (v0.97) — только в тестовом режиме, в левом верхнем углу: кадров в секунду и самый долгий кадр за полсекунды
+let fpsN = 0, fpsT = 0, fpsMax = 0;
+function fpsMeter(ms) {
+  const el = $('fps');
+  el.hidden = !(App.started && Game.free);
+  if (el.hidden) return;
+  fpsN++; fpsT += ms; fpsMax = Math.max(fpsMax, ms);
+  if (fpsT < 500) return;
+  const n = Soldiers.list.filter((s) => s.alive).length;
+  el.textContent = `${Math.round(fpsN * 1000 / fpsT)} кадр/с · худший ${Math.round(fpsMax)} мс · бойцов ${n}`;
+  fpsN = fpsT = fpsMax = 0;
+}
+
+// Проверка «потянет ли мой компьютер» (v0.97): в тестовом режиме в консоли (F12) набери DBG.stress(25) —
+// у каждой кровати появится по 25 бойцов, и обе толпы пойдут в атаку на кровати друг друга. Смотри на счётчик кадров.
+// Синие бойцы тоже «твои» (ими управляет твой компьютер) — только для проверки, в настоящей игре так не бывает.
+function stress(n = 25) {
+  if (!App.started || !Game.free) return 'Только в тестовом режиме, во время игры';
+  for (let team = 0; team < 2; team++) {
+    const sp = MAP.spawns[team], f = team ? -1 : 1, ctx = { ban: new Map(), dig: false, team };
+    let made = 0;
+    for (let r = 0; made < n && r < 60; r++) for (let c = -6; c <= 6 && made < n; c++) {
+      const x = Math.floor(sp.x) + Math.round(c * 1.5), z = Math.floor(sp.z) + f * Math.round(5 + r * 1.5), y = Math.floor(sp.y);
+      if (Soldiers.stand(x, y, z, ctx) !== 0) continue;
+      const s = Soldiers.make(team * 100000 + (++Soldiers.seq), team, true, x + 0.5, Soldiers.floorY(x, y, z), z + 0.5);
+      Soldiers.setMode(s, Game.bedStanding(1 - team) ? 'bed' : 'stay');
+      made++;
+    }
+  }
+  return `Готово: по ${n} бойцов за каждую сторону`;
+}
+
 // для отладки из консоли браузера (F12): DBG.Game, DBG.App …
-window.DBG = { App, Game, Net, Input, Soldiers, Drone, Car };
+window.DBG = { App, Game, Net, Input, Soldiers, Drone, Car, stress };

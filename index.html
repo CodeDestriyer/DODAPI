@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v0.96';
+  var BUILD = 'v0.97';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -127,6 +127,7 @@
   </div>
 </div>
 
+<div id="fps" hidden></div>
 <div id="pause" hidden>
   <div class="panel">
     <h2>Нажми, чтобы играть</h2>
@@ -148,9 +149,9 @@
 <!-- Приказы рядовому (ПКМ по своему рядовому) -->
 <div id="orders" hidden>
   <div class="panel ordersPanel">
-    <h2>Приказ рядовому</h2>
+    <h2 id="ordersTitle">Приказ огневой группе</h2>
     <p class="onow">Сейчас: <b id="ordersNow"></b></p>
-    <div class="orow"><span class="olabel">Этому</span>
+    <div class="orow"><span class="olabel">Группе (<span id="ordersGroup"></span>)</span>
       <button data-o="follow">1 · За мной</button><button data-o="stay">2 · Стоять здесь</button><button data-o="bed" id="ordAtk1">3 · В атаку на кровать</button></div>
     <div class="orow"><span class="olabel">Всем (<span id="ordersAll"></span>)</span>
       <button data-o="follow" data-all="1">4 · За мной</button><button data-o="stay" data-all="1">5 · Стоять</button><button data-o="bed" data-all="1" id="ordAtk2">6 · В атаку</button></div>
