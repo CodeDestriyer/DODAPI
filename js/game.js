@@ -278,7 +278,7 @@ const Game = {
     if (!held || held.kind !== 'medkit' || !this.alive || !this.canAct()) this.stopHeal();       // аптечку убрали — лечение сорвалось
     // за рулём действовать нельзя, но ПКМ по другому месту в машине — пересесть (v0.91)
     if (Car.driving && Input.mouseRightPressed && Input.locked && this.alive && !this.panelOpen()) Car.click(P.eyePos(), P.lookDir(), Infinity);
-    P.canLean = false; // наклон Q/E — только со стволом в прицеле (ниже, v1.01)
+    P.canLean = false; // наклон Q/E — только со стволом в руке (ниже; с v1.07 и без прицела)
     if (!this.canAct()) { this.breaking = null; P.aiming = false; return; }
 
     const eye = P.eyePos(), dir = P.lookDir();

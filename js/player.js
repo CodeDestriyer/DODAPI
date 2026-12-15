@@ -228,12 +228,12 @@ class LocalPlayer {
     this.hand.update(dt, Math.hypot(this.vel.x, this.vel.z) * (this.onGround ? 1 : 0) * (this.aiming ? 0.25 : 1));
   }
 
-  // Наклон из-за угла (v0.80): Q — влево, E — вправо, только в прицеле со стволом, где можно (canLean ставит game.js).
+  // Наклон из-за угла: Q — влево, E — вправо, со стволом в руке — с бедра и в прицеле (v1.07), где можно (canLean ставит game.js).
   // lean — от −1 (влево) до 1 (вправо), плавно. Голова уходит вбок, но не сквозь стену: луч вбок от глаз.
   // leanOff — на сколько реально сдвинута голова (вектор), leanPos — «где я» для ботов и соперника (ноги + этот сдвиг).
   updateLean(dt, ctl) {
     let want = 0;
-    if (ctl && this.aiming && this.canLean && !this.frozen) {
+    if (ctl && this.canLean && !this.frozen) {
       if (Input.down('KeyQ')) want -= 1;
       if (Input.down('KeyE')) want += 1;
     }
