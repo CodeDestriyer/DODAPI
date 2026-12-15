@@ -8,18 +8,18 @@
 //    считает своё здоровье (а сопернику сообщает, что случилось);
 //  • хост (создатель комнаты) считает генераторы и объявляет победу.
 //
-// Две карты — «Поле» (map = 'field') и «Бахмут» (map = 'trench'), одинаковые для обоих режимов (v0.99):
+// Две карты — «Лозд» (map = 'field') и «Бахмут» (map = 'trench'), одинаковые для обоих режимов (v0.99):
 //  • mode 'beds' — с другом по сети, ботов на карте нет;
 //  • mode 'bots' — офлайн: сети нет, игрок сам себе хост (Net.isHost = true). Вместо соперника — боты (mobs.js):
 //    держат оборону на своей половине, из их ангара идут атаки, пока их кровать стоит. Победа — сломать кровать
-//    и добить оставшихся. Бюджет вместо фарма. Числа ботов — MISSIONS[map] в config.js (HUNT для «Поля», TRENCH для «Бахмута»).
+//    и добить оставшихся. Бюджет вместо фарма. Числа ботов — MISSIONS[map] в config.js (HUNT для «Лозда», TRENCH для «Бахмута»).
 // ============================================================
 
 const Game = {
   free: false,        // тестовый режим: лавка бесплатная, монеток нет вообще
   phase: 'solo',      // 'solo' — один в комнате (тренировка), 'countdown', 'play', 'end'
   mode: 'beds',       // 'beds' — с другом по сети, 'bots' — офлайн против ботов (v0.99)
-  map: 'field',       // карта: 'field' — «Поле», 'trench' — «Бахмут» (онлайн выбирает хост)
+  map: 'field',       // карта: 'field' — «Лозд», 'trench' — «Бахмут» (онлайн выбирает хост)
   kills: 0,           // офлайн: сколько ботов убил (ты и твои рядовые)
   deaths: 0,          // офлайн: сколько раз умер
   huntStart: 0,       // офлайн: когда начался бой (для времени на экране победы)
@@ -61,7 +61,7 @@ const Game = {
     this.myTeam = team;
     this.mode = mode === 'bots' ? 'bots' : 'beds';
     this.map = map === 'trench' ? 'trench' : 'field';
-    // числа ботов офлайна накладываем поверх обычных (config.js, HUNT — «Поле», TRENCH — «Бахмут»)
+    // числа ботов офлайна накладываем поверх обычных (config.js, HUNT — «Лозд», TRENCH — «Бахмут»)
     const M = this.mission();
     Object.assign(MOB, MOB_DEFAULT, M ? M.mob : {});
     Object.assign(MOB_AK, MOB_AK_DEFAULT, M ? M.ak : {});
@@ -129,6 +129,8 @@ const Game = {
     if (this.single()) UI.feed(`Против ботов: их кровать — в синем ангаре. Пока она стоит, к ним идёт подкрепление. Сломай её и добей всех.`);
     if (this.map === 'trench') UI.feed(this.single() ? 'Бахмут: враг в своей траншее, колючая проволока режет — обходи или режь.'
       : 'Бахмут: ангар соперника на другом конце. Посреди полосы — генератор монеток, проволока режет.');
+    else UI.feed(this.single() ? 'Лозд: враги засели в домах на их половине города, у окон на площадь.'
+      : 'Лозд: ангар соперника за городом на другом конце. Генераторы — на крыше многоэтажки и в павильонах на площади.');
     UI.hud();
   },
 
@@ -229,7 +231,7 @@ const Game = {
     if (this.sendT <= 0 && Net.peers.size) {
       this.sendT = 1 / NET_SEND_RATE;
       const r = (v) => Math.round(v * 100) / 100;
-      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, held: Car.driving ? '' : itemCode(this.heldItem()), car: Car.driving ? 1 : Car.passenger ? 2 : 0 }); // 1 — за рулём, 2 — сзади
+      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, ln: r(P.lean ? P.leanSide : 0), held: Car.driving ? '' : itemCode(this.heldItem()), car: Car.driving ? 1 : Car.passenger ? 2 : 0 }); // 1 — за рулём, 2 — сзади
     }
     if (Net.isHost && this.gensChanged && (this.gensSendT -= dt) <= 0) {
       this.gensSendT = 0.25; this.gensChanged = false;
@@ -276,6 +278,7 @@ const Game = {
     if (!held || held.kind !== 'medkit' || !this.alive || !this.canAct()) this.stopHeal();       // аптечку убрали — лечение сорвалось
     // за рулём действовать нельзя, но ПКМ по другому месту в машине — пересесть (v0.91)
     if (Car.driving && Input.mouseRightPressed && Input.locked && this.alive && !this.panelOpen()) Car.click(P.eyePos(), P.lookDir(), Infinity);
+    P.canLean = false; // наклон Q/E — только со стволом в прицеле (ниже, v1.01)
     if (!this.canAct()) { this.breaking = null; P.aiming = false; return; }
 
     const eye = P.eyePos(), dir = P.lookDir();
@@ -310,6 +313,7 @@ const Game = {
       if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
       P.aiming = Input.mouseRight;
       P.aimFov = G.aimFov;
+      P.canLean = !!G.lean && !Car.inCar(); // Q/E — выглянуть из-за угла (пистолет, АК; v1.01), в вездеходе — нет
       if (Input.mouseLeftPressed || (G.auto && Input.mouseLeft)) this.shoot(held.gun, Input.mouseLeftPressed);
       this.breaking = null;
       return;
@@ -1144,9 +1148,9 @@ const Game = {
   mobTargets() {
     const t = [];
     // h — рост «коробки» для честных пуль (v0.64): присел — цель ниже
-    if (this.alive) t.push({ team: this.myTeam, pos: App.player.pos, eye: App.player.sneaking ? PLAYER.eyeSneak : PLAYER.eye, h: App.player.sneaking ? 1.55 : PLAYER.height });
+    if (this.alive) t.push({ team: this.myTeam, pos: App.player.bodyPos(), eye: App.player.sneaking ? PLAYER.eyeSneak : PLAYER.eye, h: App.player.sneaking ? 1.55 : PLAYER.height });
     if (this.remote && this.remoteAlive && this.remote.visible)
-      t.push({ team: this.enemyTeam(), pos: this.remote.root.position, eye: this.remote.sneak ? PLAYER.eyeSneak : PLAYER.eye, h: this.remote.sneak ? 1.55 : PLAYER.height });
+      t.push({ team: this.enemyTeam(), pos: this.remote.bodyPos(), eye: this.remote.sneak ? PLAYER.eyeSneak : PLAYER.eye, h: this.remote.sneak ? 1.55 : PLAYER.height });
     // рядовые обеих команд — тоже цели
     for (const s of Soldiers.list) if (s.alive) t.push({ team: s.team, key: 'S' + s.id, sid: s.id, pos: s.view.root.position, eye: 1.55, h: 1.9 });
     return t;

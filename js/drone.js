@@ -19,7 +19,7 @@ const Drone = {
   mine: null,          // мой дрон в полёте (или null)
   view: false,         // камера сейчас в дроне
   others: new Map(),   // дроны соперника: id → { m, pos, q, tp, tq, thr, seen, buzz }
-  bots: [],            // мои дроны, которые ведут мои операторы БПЛА (v1.00, автопилот — botFly)
+  bots: [],            // мои дроны, которые ведут мои операторы БПЛА (v1.02, автопилот — botFly)
   endT: 0,             // после взрыва — ещё чуть-чуть «снега» на экране, потом обратно в глаза
   osdT: 0,
 
@@ -360,7 +360,7 @@ const Drone = {
   },
 
   // ============================================================
-  // ДРОНЫ ОПЕРАТОРОВ БПЛА (v1.00, просьба владельца). Оператор — рядовой s.uav (soldiers.js): берёт дрон из сундука,
+  // ДРОНЫ ОПЕРАТОРОВ БПЛА (v1.02, просьба владельца). Оператор — рядовой s.uav (soldiers.js): берёт дрон из сундука,
   // выходит под открытое небо и запускает (botLaunch). Дальше дрон летит сам (botFly), оператор стоит с пультом:
   //  'up'     — взлёт вертикально на UAV.lift над головой;
   //  'cruise' — на высоте UAV.alt над землёй/крышами впереди летит к базе противника (дальше FPV.range от оператора —
@@ -431,11 +431,17 @@ const Drone = {
     return !Smoke.blocks(pos, aim);
   },
 
+  // Цель в пределах связи от оператора (с запасом на пике)? Дальше — дрон потеряет связь, не долетев
+  botInRange(b, t) {
+    const op = b.s && b.s.body.pos;
+    return !op || Math.hypot(t.pos.x - op.x, t.pos.z - op.z) < FPV.range - 6;
+  },
+
   // Ближайший враг, которого видно с дрона (свои — не цель: ни ты, ни свои рядовые)
   botFind(b, targets) {
     let best = null, bd = Infinity;
     for (const t of targets) {
-      if (t.kind === 'me' || t.team === b.team) continue;
+      if (t.kind === 'me' || t.team === b.team || !this.botInRange(b, t)) continue;
       const d = b.pos.distanceTo(t.pos);
       if (d < bd && this.botSees(b.pos, t)) { bd = d; best = t; }
     }
@@ -457,7 +463,7 @@ const Drone = {
       // ----- цель: следим за той, что есть; нет — ищем (раз в 0.25 с) -----
       if (b.tgt) {
         const t = targets.find((o) => o.key === b.tgt.key);
-        if (!t) { b.tgt = null; if (b.state === 'chase') b.state = 'cruise'; } // убита / пропала
+        if (!t || (b.state === 'chase' && !this.botInRange(b, t))) { b.tgt = null; if (b.state === 'chase') b.state = 'cruise'; } // убита / пропала / ушла за связь
         else {
           if (b.tgtAt) { // скорость цели — для упреждения
             const v = t.pos.clone().sub(b.tgtAt).divideScalar(Math.max(dt, 1e-3));

@@ -21,7 +21,7 @@
 // Идёт к раненому (бегом), встаёт рядом и перевязывает (treat): +MEDIC.heal раз в MEDIC.every с. Перевязывает с бинтом в руках —
 // АК убран за спину (v0.89): MEDIC.swap с убрать/достать, всё это время не стреляет. Себя лечит, только когда тихо. Числа — MEDIC в config.js.
 //
-// ОПЕРАТОР БПЛА (v1.00, просьба владельца) — тот же рядовой с АК (s.uav = true), но сам запускает FPV-дроны.
+// ОПЕРАТОР БПЛА (v1.02, просьба владельца) — тот же рядовой с АК (s.uav = true), но сам запускает FPV-дроны.
 // Нет дрона в руках — идёт к ближайшему своему сундуку, где есть дрон (армейский или в вездеходе), и берёт один (uavPlan).
 // Есть дрон и где-то недалеко враг (UAV.wake) — выходит под открытое небо (sky) и запускает: Drone.botLaunch.
 // Пока дрон летит (s.uavD) — стоит с пультом, не стреляет, смотрит в сторону дрона. Дрон кончился — UAV.swap с берёт АК.
@@ -71,7 +71,7 @@ const Soldiers = {
   mine() { return this.list.filter((s) => s.mine && s.alive); },
 
   // Создать рядового (вид + мозги). mine — наш (управляем мы)
-  // role: '' — рядовой, 'medic' — медик, 'uav' — оператор БПЛА (v1.00)
+  // role: '' — рядовой, 'medic' — медик, 'uav' — оператор БПЛА (v1.02)
   make(id, team, mine, x, y, z, role = '') {
     const medic = role === 'medic', uav = role === 'uav';
     const view = new MobView(this.scene, true, team, role);
@@ -557,9 +557,9 @@ const Soldiers = {
   // Все, в кого может попасть пуля: я, соперник, боевики, рядовые. pos — ноги, h — рост
   targets() {
     const t = [];
-    if (Game.alive) t.push({ kind: 'me', team: Game.myTeam, pos: App.player.pos, h: 1.8, key: 'me' });
+    if (Game.alive) t.push({ kind: 'me', team: Game.myTeam, pos: App.player.bodyPos(), h: 1.8, key: 'me' });
     const R = Game.remote;
-    if (R && Game.remoteAlive && R.visible) t.push({ kind: 'P', team: Game.enemyTeam(), pos: R.root.position, h: R.sneak ? 1.6 : 1.85, key: 'P' });
+    if (R && Game.remoteAlive && R.visible) t.push({ kind: 'P', team: Game.enemyTeam(), pos: R.bodyPos(), h: R.sneak ? 1.6 : 1.85, key: 'P' });
     Mobs.list.forEach((m, i) => { if (m.view.alive && m.view.root.visible) t.push({ kind: 'M', i, team: -1, pos: m.view.root.position, h: 1.9, key: 'M' + i }); });
     for (const s of this.list) if (s.alive) t.push({ kind: 'S', id: s.id, mine: s.mine, team: s.team, pos: s.view.root.position, h: 1.9, key: 'S' + s.id });
     return t;
@@ -857,7 +857,7 @@ const Soldiers = {
   },
 
   // ============================================================
-  // ОПЕРАТОР БПЛА (v1.00)
+  // ОПЕРАТОР БПЛА (v1.02)
   // ============================================================
   // Над клеткой (x, y, z) открытое небо — до верха мира ничего нет (иначе дрон врежется в крышу при взлёте)
   sky(x, y, z) {
@@ -885,12 +885,12 @@ const Soldiers = {
     return best;
   },
 
-  // Есть ли враг ближе UAV.wake (запускать дрон, когда воевать не с кем, — тратить впустую)
+  // Есть ли враг ближе UAV.wake по горизонтали (запускать дрон, когда до врага не долететь, — тратить впустую)
   uavEnemyNear(s) {
-    const pos = s.body.pos, R = Game.remote;
-    if (R && Game.remoteAlive && R.visible && pos.distanceTo(R.root.position) < UAV.wake) return true;
-    if (Mobs.list.some((m) => m.view.alive && m.view.root.visible && pos.distanceTo(m.view.root.position) < UAV.wake)) return true;
-    return this.list.some((o) => o.alive && o.team !== s.team && pos.distanceTo(o.view.root.position) < UAV.wake);
+    const pos = s.body.pos, R = Game.remote, near = (p) => Math.hypot(p.x - pos.x, p.z - pos.z) < UAV.wake;
+    if (R && Game.remoteAlive && R.visible && near(R.root.position)) return true;
+    if (Mobs.list.some((m) => m.view.alive && m.view.root.visible && near(m.view.root.position))) return true;
+    return this.list.some((o) => o.alive && o.team !== s.team && near(o.view.root.position));
   },
 
   // Что делать оператору (не в полёте): null — ничего особого (слушает приказ),
@@ -1281,7 +1281,7 @@ const Soldiers = {
   // ============================================================
   // Хозяин рассылает своих: [id, x, y, z, yaw, наклон, здоровье, медик: 0 — нет, 1 — с АК, 2 — бинтует,
   //   место в вездеходе: 0 — идёт пешком, иначе номер в Car.SEATS + 1 (v0.93), 1 — сержант (v0.97),
-  //   оператор БПЛА (v1.00): 0 — нет, 1 — с АК, 2 — ведёт дрон (пульт в руках)]
+  //   оператор БПЛА (v1.02): 0 — нет, 1 — с АК, 2 — ведёт дрон (пульт в руках)]
   broadcast(dt) {
     if (!Net.peers.size || (this.sendT -= dt) > 0) return;
     this.sendT = 1 / MOB_SEND_RATE;

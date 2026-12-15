@@ -36,7 +36,7 @@ function setupScene() {
   const rnd = mulberry32(7);
   const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, fog: false });
   App.cloudMat = cloudMat;
-  for (let i = 0; i < 56; i++) { // облака и над тылами «Окопов» на двоих (карта до z 288, v0.94) и над флангами «Поля» (x до 96, v0.95)
+  for (let i = 0; i < 56; i++) { // облака и над тылами «Окопов» на двоих (карта до z 288, v0.94) и над «Лоздом» (x до 96)
     const c = new THREE.Mesh(new THREE.BoxGeometry(6 + rnd() * 12, 1.5, 4 + rnd() * 10), cloudMat);
     c.position.set(-40 + rnd() * 180, 46 + rnd() * 6, -30 + rnd() * 350);
     scene.add(c);
@@ -59,9 +59,10 @@ function setupScene() {
 }
 
 // ---------- Погода карты (v0.64) ----------
-// «Поле» — голубое небо; «Бахмут» — свинцовое небо, низкие тучи, густой туман, блёклый мир и пепел в воздухе.
+// «Лозд» — пасмурно (CITY); «Бахмут» — свинцовое небо, низкие тучи, густой туман, блёклый мир и пепел в воздухе.
+// Без карты (null) — голубое небо (облёт в меню).
 function setAtmosphere(map) {
-  const M = map === 'trench' ? TRENCH : null;
+  const M = map === 'trench' ? TRENCH : map === 'field' ? CITY : null;
   const sky = M ? M.sky : 0x8cc4f0;
   App.scene.background = new THREE.Color(sky);
   App.scene.fog.color.setHex(sky);
@@ -228,7 +229,7 @@ function startGame(name, team, free, mode, map) {
   Hero.stop();
   UI.init();
   Game.free = !!free; // тестовый режим — всё бесплатно
-  Game.init(name, team, mode, map); // mode 'bots' — офлайн против ботов, иначе игра с другом; map — 'field' «Поле» / 'trench' «Бахмут»
+  Game.init(name, team, mode, map); // mode 'bots' — офлайн против ботов, иначе игра с другом; map — 'field' «Лозд» / 'trench' «Бахмут»
   App.lock();
 }
 
@@ -260,7 +261,9 @@ function setupKeys() {
     }
     if (e.code === 'KeyM') { UI.feed(Sound.toggleMute() ? 'Звук выключен (M — включить)' : 'Звук включён'); return; }
     if (Drone.piloting()) return; // летим на дроне — клавиши управляют им (drone.js), а не игроком
-    if (e.code === 'KeyE' && Input.locked && Game.alive && Game.fighting()) { Car.toggle(); return; } // вездеход (v0.81): сесть/выйти
+    // вездеход (v0.81): сесть/выйти. В прицеле со стволом E — наклон вправо (v1.01): не садимся в машину случайно
+    const leaning = App.player.aiming && App.player.canLean && !Car.inCar();
+    if (e.code === 'KeyE' && Input.locked && Game.alive && Game.fighting() && !leaning) { Car.toggle(); return; }
     if (Car.driving) return;      // за рулём W/A/S/D и Пробел — у машины (car.js), лавку и ячейки не трогаем
     if (digit >= 1 && digit <= INV_HOTBAR) { Game.slot = digit - 1; UI.hud(); }
     if (e.code === 'KeyB' && Input.locked) UI.openShop();
@@ -290,7 +293,7 @@ function loop(now) {
     // облёт карты за меню
     menuAngle += dt * 0.08;
     // камера выше ограды (стена до y=40), иначе в меню видно только стену
-    const cz = WORLD.Z / 2, cx = WORLD.X / 2; // середина карты (у «Кроватей» с v0.85 она длиннее, у «Поля» с v0.95 шире)
+    const cz = WORLD.Z / 2, cx = WORLD.X / 2; // середина карты (у «Кроватей» с v0.85 она длиннее, у «Лозда» шире)
     App.camera.position.set(cx + Math.sin(menuAngle) * (cx + 16), 62, cz + Math.cos(menuAngle) * cz * 1.15);
     App.camera.lookAt(cx, 20, cz);
   }
