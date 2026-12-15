@@ -37,7 +37,7 @@ const Forest = {
 
   // top — высота травы на карте (поверхность — top + 1); dead — мёртвый лес
   build(scene, top, dead = false) {
-    const kind = (dead ? 'dead' : 'live') + WORLD.Z; // у «Окопов» карта длиннее (тыл) — свой лес
+    const kind = (dead ? 'dead' : 'live') + WORLD.X + 'x' + WORLD.Z; // у «Окопов» карта длиннее (тыл) — свой лес
     // карту строят заново на каждый матч — лес пересобирать незачем, он всегда один и тот же
     if (this.group && this.group !== this.groups[kind]) scene.remove(this.group);
     if (this.groups[kind]) {

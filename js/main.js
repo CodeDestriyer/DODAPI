@@ -36,9 +36,9 @@ function setupScene() {
   const rnd = mulberry32(7);
   const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, fog: false });
   App.cloudMat = cloudMat;
-  for (let i = 0; i < 44; i++) { // облака и над тылами «Окопов» на двоих (карта до z 288, v0.94)
+  for (let i = 0; i < 56; i++) { // облака и над тылами «Окопов» на двоих (карта до z 288, v0.94) и над флангами «Поля» (x до 96, v0.95)
     const c = new THREE.Mesh(new THREE.BoxGeometry(6 + rnd() * 12, 1.5, 4 + rnd() * 10), cloudMat);
-    c.position.set(-40 + rnd() * 130, 46 + rnd() * 6, -30 + rnd() * 350);
+    c.position.set(-40 + rnd() * 180, 46 + rnd() * 6, -30 + rnd() * 350);
     scene.add(c);
   }
 
@@ -295,9 +295,9 @@ function loop(now) {
     // облёт карты за меню
     menuAngle += dt * 0.08;
     // камера выше ограды (стена до y=40), иначе в меню видно только стену
-    const cz = WORLD.Z / 2;               // середина карты (у «Кроватей» с v0.85 она длиннее)
-    App.camera.position.set(24 + Math.sin(menuAngle) * 40, 62, cz + Math.cos(menuAngle) * cz * 1.15);
-    App.camera.lookAt(24, 20, cz);
+    const cz = WORLD.Z / 2, cx = WORLD.X / 2; // середина карты (у «Кроватей» с v0.85 она длиннее, у «Поля» с v0.95 шире)
+    App.camera.position.set(cx + Math.sin(menuAngle) * (cx + 16), 62, cz + Math.cos(menuAngle) * cz * 1.15);
+    App.camera.lookAt(cx, 20, cz);
   }
   App.world.update();
   Grass.update(dt);

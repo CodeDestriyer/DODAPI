@@ -105,13 +105,14 @@ class World {
     if (lz === CHUNK - 1) this.dirty.add(`${cx},${cy},${cz + 1}`);
   }
 
-  // Сменить длину мира (v0.80: у «Окопов» карта длиннее — сзади тыл). Старые куски убираем, массив блоков — новый.
-  resize(z) {
-    if (WORLD.Z === z) return;
+  // Сменить размер мира (v0.80: у «Окопов» карта длиннее — сзади тыл; v0.95: у «Поля» шире — фланги).
+  // Старые куски убираем, массив блоков — новый.
+  resize(z, x = FIELD_X) {
+    if (WORLD.Z === z && WORLD.X === x) return;
     for (const key in this.meshes) { const m = this.meshes[key]; this.group.remove(m); m.geometry.dispose(); }
     this.meshes = {};
     this.dirty.clear();
-    WORLD.Z = z;
+    WORLD.Z = z; WORLD.X = x;
     this.data = new Uint8Array(WORLD.X * WORLD.Y * WORLD.Z);
   }
 
