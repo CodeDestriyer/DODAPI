@@ -226,7 +226,7 @@ const Game = {
     if (this.sendT <= 0 && Net.peers.size) {
       this.sendT = 1 / NET_SEND_RATE;
       const r = (v) => Math.round(v * 100) / 100;
-      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, held: itemCode(this.heldItem()) });
+      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, ln: r(P.lean ? P.leanSide : 0), held: itemCode(this.heldItem()) });
     }
     if (Net.isHost && this.gensChanged && (this.gensSendT -= dt) <= 0) {
       this.gensSendT = 0.25; this.gensChanged = false;
@@ -302,6 +302,7 @@ const Game = {
       if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
       P.aiming = Input.mouseRight;
       P.aimFov = G.aimFov;
+      P.canLean = !!G.lean; // Q/E — выглянуть из-за угла (пистолет, АК; v0.80)
       if (Input.mouseLeftPressed || (G.auto && Input.mouseLeft)) this.shoot(held.gun, Input.mouseLeftPressed);
       this.breaking = null;
       return;
@@ -1136,9 +1137,9 @@ const Game = {
   mobTargets() {
     const t = [];
     // h — рост «коробки» для честных пуль (v0.64): присел — цель ниже
-    if (this.alive) t.push({ team: this.myTeam, pos: App.player.pos, eye: App.player.sneaking ? PLAYER.eyeSneak : PLAYER.eye, h: App.player.sneaking ? 1.55 : PLAYER.height });
+    if (this.alive) t.push({ team: this.myTeam, pos: App.player.bodyPos(), eye: App.player.sneaking ? PLAYER.eyeSneak : PLAYER.eye, h: App.player.sneaking ? 1.55 : PLAYER.height });
     if (this.remote && this.remoteAlive && this.remote.visible)
-      t.push({ team: this.enemyTeam(), pos: this.remote.root.position, eye: this.remote.sneak ? PLAYER.eyeSneak : PLAYER.eye, h: this.remote.sneak ? 1.55 : PLAYER.height });
+      t.push({ team: this.enemyTeam(), pos: this.remote.bodyPos(), eye: this.remote.sneak ? PLAYER.eyeSneak : PLAYER.eye, h: this.remote.sneak ? 1.55 : PLAYER.height });
     // рядовые обеих команд — тоже цели
     for (const s of Soldiers.list) if (s.alive) t.push({ team: s.team, key: 'S' + s.id, sid: s.id, pos: s.view.root.position, eye: 1.55, h: 1.9 });
     return t;

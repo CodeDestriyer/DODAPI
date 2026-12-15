@@ -161,6 +161,7 @@ class Avatar {
     this.targetYaw = st.yaw;
     this.head.rotation.x = st.pitch * 0.8;
     this.sneak = st.sneak;
+    this.leanTarget = st.ln || 0; // наклон из-за угла (v0.80): сдвиг головы вбок, − влево, + вправо
     this.setHeld(st.held || '');
     if (this.lastPos.lengthSq() === 0) { this.root.position.copy(this.target); this.lastPos.copy(this.target); }
   }
@@ -207,7 +208,9 @@ class Avatar {
     let dy = this.targetYaw - this.yaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     this.yaw += dy * k;
-    this.root.rotation.y = this.yaw;
+    // наклон из-за угла: весь человечек кренится от ног так, чтобы голова ушла вбок на lean блоков
+    this.lean = (this.lean || 0) + ((this.leanTarget || 0) - (this.lean || 0)) * k;
+    this.root.rotation.set(0, this.yaw, -Math.asin(Math.max(-0.6, Math.min(0.6, this.lean / 1.6))), 'YXZ');
 
     const moved = Math.hypot(p.x - this.lastPos.x, p.z - this.lastPos.z) / Math.max(dt, 0.001);
     this.lastPos.copy(p);
@@ -237,9 +240,16 @@ class Avatar {
     });
   }
 
+  // Где тело для пуль и чужих глаз: с наклоном — там, куда высунулся (как bodyPos у своего игрока)
+  bodyPos() {
+    const p = this.root.position, l = this.lean || 0;
+    if (Math.abs(l) < 0.01) return p;
+    return (this._bp || (this._bp = new THREE.Vector3())).set(p.x + Math.cos(this.yaw) * l, p.y, p.z - Math.sin(this.yaw) * l);
+  }
+
   // Попадает ли луч в коробку игрока? Возвращает расстояние или null
   rayHit(origin, dir, maxDist) {
-    const p = this.root.position, hw = 0.4;
+    const p = this.bodyPos(), hw = 0.4;
     const min = new THREE.Vector3(p.x - hw, p.y, p.z - hw);
     const max = new THREE.Vector3(p.x + hw, p.y + 1.9, p.z + hw);
     const ray = new THREE.Ray(origin, dir);

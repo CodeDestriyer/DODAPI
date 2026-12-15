@@ -339,9 +339,9 @@ const Soldiers = {
   // Все, в кого может попасть пуля: я, соперник, боевики, рядовые. pos — ноги, h — рост
   targets() {
     const t = [];
-    if (Game.alive) t.push({ kind: 'me', team: Game.myTeam, pos: App.player.pos, h: 1.8, key: 'me' });
+    if (Game.alive) t.push({ kind: 'me', team: Game.myTeam, pos: App.player.bodyPos(), h: 1.8, key: 'me' });
     const R = Game.remote;
-    if (R && Game.remoteAlive && R.visible) t.push({ kind: 'P', team: Game.enemyTeam(), pos: R.root.position, h: R.sneak ? 1.6 : 1.85, key: 'P' });
+    if (R && Game.remoteAlive && R.visible) t.push({ kind: 'P', team: Game.enemyTeam(), pos: R.bodyPos(), h: R.sneak ? 1.6 : 1.85, key: 'P' });
     Mobs.list.forEach((m, i) => { if (m.view.alive && m.view.root.visible) t.push({ kind: 'M', i, team: -1, pos: m.view.root.position, h: 1.9, key: 'M' + i }); });
     for (const s of this.list) if (s.alive) t.push({ kind: 'S', id: s.id, mine: s.mine, team: s.team, pos: s.view.root.position, h: 1.9, key: 'S' + s.id });
     return t;
