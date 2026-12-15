@@ -19,6 +19,8 @@
 // style 'medic' (v0.80) — медик-рядовой: всё как у рядового + белые круги с красным крестом на каске, повязки с крестом,
 // нашивка на груди и сумка с крестом за спиной.
 // style 'uav' (v1.05) — оператор БПЛА: рация с антенной за спиной, FPV-очки на каске (в полёте — на глазах, в руках пульт).
+// style 'mg' (v1.09) — боец-пулемётчик (враг офлайн в «Малой Токмачке»): как рядовой, но в руках пулемёт.
+// Офлайн (v1.09) враги — бойцы команды соперника: team = их команда, а здоровье у них своё (MOB.hp, Mobs.init ставит maxHp).
 class MobView {
   constructor(scene, ak, team = -1, style = '') {
     this.scene = scene;
@@ -146,7 +148,7 @@ class MobView {
 
     // автомат — в группе gun (её наклоняем, когда целится вверх/вниз)
     this.gun = new THREE.Group(); this.gun.position.set(0.04, 0.42, -0.3); this.torso.add(this.gun);
-    if (ww && ak) {
+    if ((ww || style === 'mg') && ak) {
       // пулемёт: толстый кожух ствола с дырками, короб, сошки, лента
       box(this.gun, 0.13, 0.16, 0.4, GUN, 0, 0, -0.05);          // короб
       box(this.gun, 0.16, 0.16, 0.5, 0x3a3d38, 0, 0.01, -0.5);    // кожух охлаждения
@@ -471,13 +473,24 @@ const Mobs = {
     // Боты есть только офлайн (v0.99; с другом на карте ботов нет — MAP.mobs пустой).
     // В «Большой Токмачке» автомат у всех; в «Малой Токмачке» очередями бьют только пулемётчики — у их поста mg: true, остальные — стрелки с винтовками
     const trench = Game.map === 'trench';
-    const ak = (i) => (trench ? !!MAP.mobs[i].mg : true);
-    const style = trench ? 'ww' : '';
-    this.list = MAP.mobs.map((post, i) => ({ post, ak: ak(i), view: new MobView(scene, ak(i), -1, style) }));
+    // v1.09: боты — бойцы команды соперника (выбрал синих — воюешь с красными). Карта строит посты на синей половине;
+    // играешь за синих — отражаем посты на красную (карта — зеркало по z: клетка z ↔ WORLD.Z − 1 − z)
+    const team = Game.enemyTeam(), flip = Game.myTeam === 1;
+    const posts = MAP.mobs.map((p) => (flip ? { ...p, z: WORLD.Z - p.z, yaw: Math.PI - p.yaw, dz: -p.dz } : p));
+    // роль по номеру в списке: каждый FOE.uavEvery-й — оператор БПЛА, каждый FOE.medicEvery-й (со сдвигом) — медик
+    const roleOf = (i, mg) => (mg ? '' : FOE.uavEvery && i % FOE.uavEvery === FOE.uavEvery - 1 ? 'uav'
+      : FOE.medicEvery && i % FOE.medicEvery === 1 ? 'medic' : '');
+    const make = (post, ak, i, assault) => {
+      const mg = trench && ak, role = roleOf(i, mg);
+      const view = new MobView(scene, ak, team, mg ? 'mg' : role);
+      view.maxHp = MOB.hp; // здоровье у ботов своё (не как у рядовых)
+      return { post, ak, assault, role, view };
+    };
+    this.list = posts.map((post, i) => make(post, trench ? !!post.mg : true, i, false));
     // места для атакующих — в начале все «мертвы», оживают, когда враг идёт в атаку (waves)
     if (Game.single()) for (let k = 0; k < ASSAULT.max; k++) {
       const post = { x: 0, y: 0, z: 0, yaw: 0, dx: 1, dz: 0, len: 0, assault: true };
-      this.list.push({ post, ak: !trench, assault: true, view: new MobView(scene, !trench, -1, style) }); // в «Большой Токмачке» — с АК, как вся оборона
+      this.list.push(make(post, !trench, this.list.length, true)); // в «Большой Токмачке» — с АК, как вся оборона
     }
     this.tracerMat = new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9 });
     this.reset();
@@ -490,8 +503,11 @@ const Mobs = {
       Object.assign(m, { x: p.x, y: p.y, z: p.z, vy: 0, yaw: p.yaw, s: 0, dirSign: 1, hp: MOB.hp, alive: true,
         respawnT: 0, tgt: null, react: 0, fireT: MOB.fireEvery, pitch: 0, burstLeft: 0, burstT: 0,
         seenAt: null, seenT: -1e9, seenKey: null, // где и когда последний раз видел цель (память)
-        state: 'post', path: null, waitT: 0, searchT: 0, spot: null, spotN: 0, burnt: [], aimAt: null, peeked: false, bursts: 0, burstN: 0 });
+        state: 'post', path: null, waitT: 0, searchT: 0, spot: null, spotN: 0, burnt: [], aimAt: null, peeked: false, bursts: 0, burstN: 0,
+        healing: false, healT: 0, patient: null, medicT: 0, skip: new Map(), // медик (v1.09)
+        uavD: null, uavOp: null, drones: m.role === 'uav' ? FOE.drones : 0, uavCd: 0, uavGo: false, noSkyT: 0 }); // оператор БПЛА (v1.09)
       m.view.setAlive(true);
+      m.view.setBandage(false); m.view.setPilot(false);
       m.view.snap(m.x, m.y, m.z, m.yaw);
       m.view.setHp(m.hp);
       if (m.assault) { m.alive = false; m.view.setAlive(false); } // атакующие появятся в атаке
@@ -526,7 +542,7 @@ const Mobs = {
       }
       // под ногами выломали пол — падает (как игрок, с ускорением). Упал в пустоту — погиб, без награды
       // (атакующий на бегу по пути не падает: высоту — подъём на ступеньку, спуск в траншею — ведёт сам путь, walk)
-      if (!(m.assault && m.path) && !W.solid(Math.floor(m.x), Math.floor(m.y - 0.01), Math.floor(m.z))) {
+      if (!m.path && !W.solid(Math.floor(m.x), Math.floor(m.y - 0.01), Math.floor(m.z))) {
         m.vy = (m.vy || 0) - PLAYER.gravity * dt;
         let ny = m.y + m.vy * dt;
         if (W.solid(Math.floor(m.x), Math.floor(ny), Math.floor(m.z))) { ny = Math.floor(ny) + 1; m.vy = 0; }
@@ -538,6 +554,7 @@ const Mobs = {
       if (this.antiDrone(m, dt, eye)) { m.view.setTarget(m.x, m.y, m.z, m.yaw); m.view.aimPitch = m.pitch; continue; } // дрон — важнее всего
       if (m.assault) { this.assaultThink(m, dt, eye, targets); m.view.setTarget(m.x, m.y, m.z, m.yaw); m.view.aimPitch = m.pitch; continue; }
       const best = this.see(m, eye, targets, m.ak ? MOB_AK.range : MOB.range);
+      if (this.roleThink(m, dt, best, targets)) { m.view.setTarget(m.x, m.y, m.z, m.yaw); m.view.aimPitch = m.pitch; continue; } // медик / оператор БПЛА
       if (best) {
         this.engage(m, best, dt, eye);
       } else if (m.seenAt && this.time - m.seenT < MOB.memory) {
@@ -557,7 +574,8 @@ const Mobs = {
         } else m.burstLeft = 0;
       } else {
         m.tgt = null; m.pitch = 0; m.burstLeft = 0; // цель пропала — очередь обрывается
-        this.patrol(m, dt, W);
+        if (m.state === 'home') { if (m.path) this.walk(m, dt); else this.goHome(m); } // медик/оператор отходил от поста — назад
+        else this.patrol(m, dt, W);
       }
       m.view.setTarget(m.x, m.y, m.z, m.yaw);
       m.view.aimPitch = m.pitch;
@@ -645,9 +663,11 @@ const Mobs = {
       Object.assign(m, { x: x + 0.5, y, z: z + 0.5, vy: 0, yaw: 0, hp: MOB.hp, alive: true, tgt: null, react: 0, pitch: 0,
         fireT: 0, burstLeft: 0, seenAt: null, seenT: -1e9, seenKey: null, path: null, repathT: 0,
         shootT: 0, advT: this.rand(A.advance), state: 'post',
+        healing: false, patient: null, medicT: 0, uavD: null, drones: m.role === 'uav' ? FOE.drones : 0, uavCd: 0, uavGo: false, noSkyT: 0,
         lane: (k - (n - 1) / 2) * A.lane }); // своя полоса: идут цепью, а не гуськом
       m.post.x = m.x; m.post.y = m.y; m.post.z = m.z;
       m.view.setAlive(true); m.view.snap(m.x, m.y, m.z, 0); m.view.setHp(m.hp);
+      m.view.setBandage(false); m.view.setPilot(false);
     }
     Sound.play('whistle');
     UI.feed(`⚠ Свисток! Враг пошёл в атаку — ${n} ${n > 4 ? 'солдат' : 'солдата'} выбежали из их ангара`);
@@ -673,6 +693,7 @@ const Mobs = {
   assaultThink(m, dt, eye, targets) {
     const A = ASSAULT;
     const best = this.see(m, eye, targets, A.range);
+    if (this.roleThink(m, dt, best, targets)) return; // медик бинтует / оператор ведёт дрон
     // видит цель: залёг и стреляет (или она совсем близко — стреляет без перебежек)
     if (best && (m.shootT > 0 || m.advT <= 0 || best.d < A.close)) {
       if (m.shootT <= 0) m.shootT = this.rand(A.shoot);
@@ -683,6 +704,7 @@ const Mobs = {
     }
     // бежит: к ближайшей цели (ты или твои рядовые). Путь — пересчёт раз в 2–3 с
     m.shootT = 0; m.burstLeft = 0; m.tgt = null; m.pitch = 0;
+    if (m.healBy > this.time) return; // ранен, к нему бежит медик / бинтует — ждёт (v1.09)
     if (best) m.advT -= dt; // перебежка идёт, пока видит цель; не видит — бежит, сколько нужно
     let goal = null, gd = Infinity;
     for (const t of targets) { const d = Math.hypot(t.pos.x - m.x, t.pos.z - m.z); if (d < gd) { gd = d; goal = t.pos; } }
@@ -741,6 +763,7 @@ const Mobs = {
       const threat = own || (intel ? intel.p : null);
       // убегая в укрытие, по сторонам не смотрит
       const best = m.state === 'hide' && m.path ? null : this.visible(m, eye, targets);
+      if (this.roleThink(m, dt, best, targets)) { m.view.setTarget(m.x, m.y, m.z, m.yaw); m.view.aimPitch = m.pitch; continue; } // медик / оператор БПЛА
       if (m.path) this.walk(m, dt);
       m.searchT -= dt;
 
@@ -813,10 +836,139 @@ const Mobs = {
     this.broadcast(dt);
   },
 
+  // ============================================================
+  // ВРАЖЕСКИЕ МЕДИКИ И ОПЕРАТОРЫ БПЛА (офлайн, v1.09). Роль — m.role ('medic' / 'uav'), раздаёт Mobs.init. Числа — FOE.
+  // true — этот кадр бот занят своим делом (бинтует, идёт к раненому, ведёт дрон, идёт под открытое небо)
+  // ============================================================
+  roleThink(m, dt, best, targets) {
+    if (m.role === 'uav') return this.uavThink(m, dt, best, targets);
+    if (m.role !== 'medic') return false;
+    if (!best && !(m.state === 'hide' && m.path) && this.medicThink(m, dt)) return true;
+    this.stopHeal(m);
+    if (m.state === 'medic') this.leaveRole(m); // увидел врага / лечить некого — за дело
+    return false;
+  },
+  // Закончил своё (вылечил, дрон кончился) — к посту; атакующий — снова в атаку (путь найдёт сам)
+  leaveRole(m) {
+    m.path = null;
+    if (m.assault) m.state = 'post';
+    else this.goHome(m);
+  },
+
+  // ----- Медик -----
+  // Кого лечить: самый тяжёлый поближе из своих (MEDIC.seek), потом себя. Недоступных (нет пути) пропускает на 15 с
+  pickPatient(m) {
+    let best = null, bs = Infinity;
+    for (const o of this.list) {
+      if (o === m || !o.alive || o.hp >= MOB.hp || (m.skip.get(o) || 0) > this.time) continue;
+      const d = Math.hypot(o.x - m.x, o.y - m.y, o.z - m.z);
+      if (d > MEDIC.seek) continue;
+      const sc = d + 12 * o.hp / MOB.hp;
+      if (sc < bs) { bs = sc; best = o; }
+    }
+    return best || (m.hp < MOB.hp ? m : null);
+  },
+  stopHeal(m) {
+    if (!m.healing) return;
+    m.healing = false;
+    m.view.setBandage(false);
+  },
+  medicThink(m, dt) {
+    if ((m.medicT -= dt) <= 0 || (m.patient && !m.patient.alive)) {
+      m.medicT = 1;
+      const p = this.pickPatient(m);
+      if (p !== m.patient) { m.patient = p; m.path = null; m.repathT = 0; }
+    }
+    const p = m.patient;
+    if (!p) return false;
+    m.state = 'medic'; m.tgt = null; m.burstLeft = 0; m.pitch = 0;
+    const near = p === m || (Math.hypot(p.x - m.x, p.z - m.z) <= MEDIC.reach && Math.abs(p.y - m.y) < 1.5);
+    if (!near) {
+      this.stopHeal(m);
+      if ((m.repathT -= dt) <= 0 || !m.path) {
+        m.repathT = 2;
+        const g = this.cell(p);
+        const res = Soldiers.findPath(this.cell(m), (x, y, z) => Math.abs(x - g.x) <= 1 && Math.abs(z - g.z) <= 1 && Math.abs(y - g.y) <= 1,
+          (x, y, z) => Math.hypot(x - g.x, z - g.z) + Math.abs(y - g.y), { ban: new Map(), dig: false, team: -1, limit: 2500 });
+        if (!res.found) { m.skip.set(p, this.time + 15); m.patient = null; m.path = null; return false; }
+        m.path = res.path.length ? res.path : [g]; m.moveT = 0; // уже в соседней клетке — шаг прямо к нему
+      }
+      if (Math.hypot(p.x - m.x, p.z - m.z) < 8) p.healBy = this.time + 0.5; // раненый ждёт медика (не уходит по посту)
+      this.walk(m, dt);
+      return true;
+    }
+    m.path = null;
+    if (p !== m) { m.yaw = Math.atan2(-(p.x - m.x), -(p.z - m.z)); p.healBy = this.time + 0.5; }
+    if (!m.healing) { m.healing = true; m.view.setBandage(true); m.healT = -MEDIC.swap; } // убрал АК, достал бинт
+    if ((m.healT += dt) >= MEDIC.every) {
+      m.healT = 0;
+      p.hp = Math.min(MOB.hp, p.hp + MEDIC.heal);
+      p.view.setHp(p.hp);
+      Soldiers.healFx(new THREE.Vector3(p.x, p.y, p.z));
+      this.sendT = 0;
+      if (p.hp >= MOB.hp) { m.patient = null; m.medicT = 0; }
+    }
+    return true;
+  },
+
+  // ----- Оператор БПЛА -----
+  // Враг ближе UAV.wake — запускает дрон (если над ним небо), иначе идёт под небо недалеко от поста (FOE.skyRoam).
+  // Пока дрон летит — стоит с пультом и не стреляет. Дрон ведёт тот же автопилот, что у твоих операторов (Drone.botFly).
+  uavThink(m, dt, best, targets) {
+    if (m.uavD) { // ведёт дрон: стоит, смотрит туда, куда летит дрон
+      const b = m.uavD;
+      m.tgt = null; m.burstLeft = 0; m.pitch = 0.15;
+      m.yaw = Math.atan2(-(b.pos.x - m.x), -(b.pos.z - m.z));
+      return true;
+    }
+    m.uavCd -= dt;
+    if (m.uavGo && m.state !== 'uav') m.uavGo = false; // сбили с дела (прячется) — потом
+    if (!m.drones || m.uavCd > 0 || Game.phase !== 'play') return this.uavStop(m);
+    if (!targets.some((t) => Math.hypot(t.pos.x - m.x, t.pos.z - m.z) < UAV.wake)) return this.uavStop(m);
+    const c = this.cell(m), W = App.world;
+    if (Soldiers.sky(c.x, c.y, c.z) && W.solid(c.x, c.y - 1, c.z)) { this.uavLaunch(m); return true; }
+    if (m.assault) return false; // атакующий запустит, когда выбежит под небо
+    if (!m.uavGo) {
+      if (best || this.time < m.noSkyT) return false; // ведёт бой — потом; искал недавно — не нашёл
+      const p = m.post, R = FOE.skyRoam;
+      const res = Soldiers.findPath(c, (x, y, z) => Soldiers.sky(x, y, z), () => 0,
+        { ban: new Map(), dig: false, team: -1, limit: 2500, ok: (x, y, z) => Math.abs(x + 0.5 - p.x) <= R && Math.abs(z + 0.5 - p.z) <= R });
+      if (!res.found || !res.path.length) { m.noSkyT = this.time + 8; return false; }
+      this.setPath(m, res.path, 'uav'); m.uavGo = true;
+    }
+    if (m.path) { this.walk(m, dt); return true; }
+    m.uavGo = false; m.noSkyT = this.time + 3; // дошёл, а неба нет (путь бросил) — позже
+    if (m.state === 'uav') this.leaveRole(m);
+    return false;
+  },
+  uavStop(m) {
+    if (m.uavGo) { m.uavGo = false; this.leaveRole(m); }
+    return false;
+  },
+  uavLaunch(m) {
+    // «оператор» для drone.js — как рядовой: body.pos (ноги), team, alive
+    const op = { mob: m, team: Game.enemyTeam(), yaw: m.yaw, uavD: null,
+      get alive() { return m.alive; }, body: { get pos() { return new THREE.Vector3(m.x, m.y, m.z); } } };
+    m.uavD = op.uavD = Drone.botLaunch(op);
+    m.drones--; m.uavGo = false; m.path = null; m.burstLeft = 0;
+    if (m.state === 'uav') m.state = 'post';
+    m.view.setPilot(true);
+    this.sendT = 0;
+    UI.feed('⚠ Вражеский оператор БПЛА поднял дрон!');
+  },
+  // Дрон взорвался / упал (зовёт Drone.botRelease): убирает пульт, берёт АК; отходил от поста — назад
+  uavDone(m) {
+    m.uavD = null;
+    m.uavCd = FOE.reload;
+    m.view.setPilot(false);
+    if (!m.alive) return;
+    if (!m.assault && (Math.hypot(m.x - m.post.x, m.z - m.post.z) > 1.2 || Math.abs(m.y - m.post.y) > 0.6)) this.goHome(m);
+  },
+
   // Дрон в воздухе (v0.78): кто его видит — бросает всё и стреляет по нему одиночными (числа — FPV.ai* в config.js).
   // true — этот кадр занят дроном. Пули — Drone.aiShoot; гостю уходит обычный 'shot' без попадания (только трассер и звук)
   antiDrone(m, dt, eye) {
-    const t = Drone.aiSpot(eye, -1, true);
+    const t = Drone.aiSpot(eye, Game.enemyTeam(), true); // боты — команда соперника (v1.09): свои дроны не сбивают
     if (!t) { m.drone = null; return false; }
     if (m.drone !== t.id) { m.drone = t.id; m.droneReact = FPV.aiReaction; m.droneAim = 0; m.droneFireT = 0; }
     m.tgt = null; m.burstLeft = 0;
@@ -1038,6 +1190,7 @@ const Mobs = {
   patrol(m, dt, W) {
     const p = m.post;
     if (m.y !== p.y) return; // упал со своего этажа — стоит, где упал
+    if (m.healBy > this.time) return; // ждёт медика / его бинтуют (v1.09)
     if (!p.len) { m.yaw = p.yaw; return; } // пост без обхода (пулемёт в гнезде) — смотрит, куда смотрит пост
     let s = m.s + m.dirSign * MOB.walk * dt;
     if (s > p.len || s < 0) { m.dirSign *= -1; s = Math.max(0, Math.min(p.len, s)); }
@@ -1120,7 +1273,7 @@ const Mobs = {
       m.alive = false; m.respawnT = MOB.respawn;
       m.view.setAlive(false);
       Net.send({ t: 'mdead', i, by: team, coin: MOB.reward });
-      Game.mobKilled(team, MOB.reward);
+      Game.mobKilled(team, MOB.reward, m);
     }
     this.sendT = 0; // разослать сразу
   },

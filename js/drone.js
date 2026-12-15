@@ -296,7 +296,7 @@ const Drone = {
   // Соперник попал пулей в мой дрон — взрывается там, где был
   shotDown(id) {
     const b = this.bots.find((o) => o.id === id);
-    if (b) { UI.feed('Дрон оператора сбили!'); this.botExplode(b, b.pos.clone(), null, b.vel.clone().normalize(), null); return; }
+    if (b) { if (!b.foe) UI.feed('Дрон оператора сбили!'); this.botExplode(b, b.pos.clone(), null, b.vel.clone().normalize(), null); return; }
     const d = this.mine;
     if (!d || d.id !== id) return;
     UI.feed('Твой дрон сбили!');
@@ -369,17 +369,22 @@ const Drone = {
   //  'dive'   — пике в грудь цели с упреждением, ближе UAV.fuse — взрыв (тот же, что у FPV игрока: Game.rocketBoom);
   //  связи нет (оператор убит, батарея села, улетел за FPV.range) — моторы встают, падает и взрывается, где упадёт.
   // Сопернику — те же сообщения, что у дрона игрока ('fpv', 'boom'), он не отличает. Сбить можно так же.
+  // v1.09: тот же автопилот ведёт и дроны ВРАЖЕСКИХ операторов офлайн (mobs.js, uavLaunch): у них b.foe = true,
+  // «оператор» s — обёртка над ботом (s.mob). Цели — ты и твои рядовые; взрыв бьёт тебя в полную силу (rocketBoom, foe).
   // ============================================================
   botLaunch(s) {
     const p = s.body.pos, G = Game;
     const id = (G.myTeam + 1) * 100000 + (G.rocketSeq = (G.rocketSeq || 0) + 1);
     const m = this.buildModel(s.team);
     App.scene.add(m);
+    // взлёт — не только на UAV.lift, но и выше крыш вокруг (v1.09): с балкона/из двора иначе врезается в соседнюю стену
+    let top = 0;
+    for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) top = Math.max(top, this.groundTop(p.x + dx, p.z + dz));
     const b = {
-      id, m, s, team: s.team,
+      id, m, s, team: s.team, foe: s.team !== G.myTeam,
       pos: new THREE.Vector3(p.x, p.y + 2.2, p.z), vel: new THREE.Vector3(0, 2, 0), q: new THREE.Quaternion(),
       yaw: s.yaw, bat: FPV.battery, life: 0, sendT: 0, ctl: true, thr: 0.5,
-      state: 'up', upTo: p.y + 1.8 + UAV.lift,
+      state: 'up', upTo: Math.max(p.y + 1.8 + UAV.lift, top + 2),
       tgt: null, tgtAt: null, tgtVel: new THREE.Vector3(), seenT: 0, scanT: 0,
       buzz: Sound.buzz(),
     };
@@ -390,7 +395,7 @@ const Drone = {
   // Оператор отпускает дрон (тот взорвался, упал или пропал): берёт АК обратно
   botRelease(b) {
     const s = b.s;
-    if (s && s.uavD === b) Soldiers.uavDone(s);
+    if (s && s.uavD === b) { s.uavD = null; if (s.mob) Mobs.uavDone(s.mob); else Soldiers.uavDone(s); }
   },
   // Связь пропала: дальше дрон падает сам
   botLost(b, why) {
@@ -409,7 +414,7 @@ const Drone = {
   },
   botExplode(b, at, wall, dir, direct) {
     this.botEnd(b);
-    Game.rocketBoom(b.id, at, wall, dir, direct, 'подорвался на дроне своего оператора', FPV.splashMul);
+    Game.rocketBoom(b.id, at, wall, dir, direct, b.foe ? 'убит вражеским дроном' : 'подорвался на дроне своего оператора', FPV.splashMul, b.foe);
   },
 
   // Высота верха земли/крыши в столбце (x, z): клетка над самым верхним блоком (проволока и невидимая чаща не в счёт)
@@ -441,7 +446,8 @@ const Drone = {
   botFind(b, targets) {
     let best = null, bd = Infinity;
     for (const t of targets) {
-      if (t.kind === 'me' || t.team === b.team || !this.botInRange(b, t)) continue;
+      if (t.team === b.team || !this.botInRange(b, t)) continue;
+      if (b.foe ? t.kind === 'M' : t.kind === 'me') continue; // своему дрону ты не цель; вражескому не цель боты (они его команда)
       const d = b.pos.distanceTo(t.pos);
       if (d < bd && this.botSees(b.pos, t)) { bd = d; best = t; }
     }
@@ -453,9 +459,9 @@ const Drone = {
     b.life += dt; b.bat -= dt;
     // ----- связь -----
     if (b.ctl) {
-      if (!op) this.botLost(b, 'Оператор БПЛА погиб — его дрон падает');
-      else if (b.bat <= 0) this.botLost(b, 'Батарея дрона оператора села — дрон падает');
-      else if (Math.hypot(b.pos.x - op.x, b.pos.z - op.z) > FPV.range) this.botLost(b, 'Дрон оператора улетел за связь — падает');
+      if (!op) this.botLost(b, b.foe ? 'Вражеский оператор БПЛА убит — его дрон падает' : 'Оператор БПЛА погиб — его дрон падает');
+      else if (b.bat <= 0) this.botLost(b, b.foe ? '' : 'Батарея дрона оператора села — дрон падает');
+      else if (Math.hypot(b.pos.x - op.x, b.pos.z - op.z) > FPV.range) this.botLost(b, b.foe ? '' : 'Дрон оператора улетел за связь — падает');
     }
     const want = new THREE.Vector3(); // какая скорость нужна
     let accel = UAV.accel;
@@ -508,7 +514,11 @@ const Drone = {
           gx = b.tgt.pos.x; gz = b.tgt.pos.z;
           alt = Math.max(alt, b.tgt.pos.y + 4);
           const h = Math.hypot(gx - b.pos.x, gz - b.pos.z), above = b.pos.y - (b.tgt.pos.y + 1);
-          if (h < Math.max(0, above) * UAV.diveK + 2 && this.botSees(b.pos, b.tgt)) { b.state = 'dive'; UI.feed('Оператор БПЛА: «Цель вижу — захожу в пике!»'); }
+          if (h < Math.max(0, above) * UAV.diveK + 2 && this.botSees(b.pos, b.tgt)) {
+            b.state = 'dive';
+            if (!b.foe) UI.feed('Оператор БПЛА: «Цель вижу — захожу в пике!»');
+            else if (b.tgt.kind === 'me') { UI.feed('⚠ Вражеский дрон пикирует на тебя!'); }
+          }
         } else { // к базе противника, но не дальше связи — там кружит
           const sp = MAP.spawns[1 - b.team] || { x: WORLD.X / 2, z: b.team ? 0 : WORLD.Z };
           gx = sp.x; gz = sp.z;
@@ -516,7 +526,7 @@ const Drone = {
             const ox = gx - op.x, oz = gz - op.z, ol = Math.hypot(ox, oz), lim = FPV.range - 12;
             if (ol > lim) { gx = op.x + ox / ol * lim; gz = op.z + oz / ol * lim; }
           }
-          if (b.bat < UAV.giveUp && b.state !== 'drop') { b.state = 'drop'; UI.feed('Оператор БПЛА: «Целей нет, батарея садится — роняю дрон»'); }
+          if (b.bat < UAV.giveUp && b.state !== 'drop') { b.state = 'drop'; if (!b.foe) UI.feed('Оператор БПЛА: «Целей нет, батарея садится — роняю дрон»'); }
         }
         let dx = gx - b.pos.x, dz = gz - b.pos.z;
         const dl = Math.hypot(dx, dz) || 1;
@@ -618,7 +628,7 @@ const Drone = {
   airborne() {
     const list = [], d = this.mine;
     if (d) list.push({ id: d.id, team: Game.myTeam, pos: d.pos, vel: d.vel, mine: true });
-    for (const b of this.bots) list.push({ id: b.id, team: Game.myTeam, pos: b.pos, vel: b.vel, mine: true });
+    for (const b of this.bots) list.push({ id: b.id, team: b.team, pos: b.pos, vel: b.vel, mine: true }); // и вражеских операторов офлайн (b.team — их)
     for (const [id, o] of this.others) if (!o.downed) list.push({ id, team: Game.enemyTeam(), pos: o.pos, vel: o.vel, mine: false });
     return list;
   },
@@ -671,10 +681,13 @@ const Drone = {
     UI.feed('Вражеский дрон сбит!');
   },
 
-  // Пуля в чужой дрон? (шар радиусом 0.35 вокруг него) → { id, dist } ближайшего или null
+  // Пуля в чужой дрон? (шар радиусом 0.35 вокруг него) → { id, dist } ближайшего или null.
+  // Чужие — дроны соперника и (офлайн) вражеских операторов БПЛА
   rayHit(origin, dir, maxDist) {
     let best = null;
-    for (const [id, o] of this.others) {
+    const list = [...this.others];
+    for (const b of this.bots) if (b.foe) list.push([b.id, b]);
+    for (const [id, o] of list) {
       const v = o.pos.clone().sub(origin), t = v.dot(dir);
       if (t < 0 || t > maxDist) continue;
       const d2 = v.lengthSq() - t * t, r = 0.35;

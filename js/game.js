@@ -126,7 +126,7 @@ const Game = {
     UI.closeChest();
     UI.hideEnd();
     UI.lobby('');
-    if (this.single()) UI.feed(`Против ботов: их кровать — в синем ангаре. Пока она стоит, к ним идёт подкрепление. Сломай её и добей всех.`);
+    if (this.single()) UI.feed(`Ты за ${this.myTeam ? 'синих' : 'красных'}, против тебя — ${this.enemyTeam() ? 'синие' : 'красные'}: их кровать — в их ангаре на другом конце. Пока она стоит, к ним идёт подкрепление. Сломай её и добей всех. У них есть медики и операторы БПЛА — дроны сбивай.`);
     if (this.map === 'trench') UI.feed(this.single() ? 'Малая Токмачка: враг в своей траншее, колючая проволока режет — обходи или режь.'
       : 'Малая Токмачка: ангар соперника на другом конце. Посреди полосы — генератор монеток, проволока режет.');
     else UI.feed(this.single() ? 'Большая Токмачка: враги засели в домах на их половине города, у окон на площадь.'
@@ -137,7 +137,8 @@ const Game = {
   // ---------- Офлайн против ботов (v0.99) ----------
   single() { return this.mode === 'bots'; },
   mission() { return this.single() ? MISSIONS[this.map] : null; },
-  enemyName() { return this.map === 'trench' ? 'Вражеский солдат' : 'Террорист'; },
+  // кем был убитый бот (v1.09: боты — бойцы команды соперника, среди них медики и операторы БПЛА)
+  enemyName(m) { return m && m.role === 'medic' ? 'Вражеский медик' : m && m.role === 'uav' ? 'Вражеский оператор БПЛА' : 'Вражеский боец'; },
   mobsLeft() { return Mobs.list.filter((m) => m.alive).length; },
   // Их кровать сломана и все добиты — победа (проверяем часто: бот может и сам упасть с крыши)
   checkHunt() {
@@ -514,7 +515,8 @@ const Game = {
       return;
     }
     if (target.kind === 'drone') { // сбили дрон: хозяин сам его взорвёт и пришлёт 'boom'
-      Net.send({ t: 'fpvHit', id: target.id });
+      if (Drone.bots.some((b) => b.id === target.id)) Drone.shotDown(target.id); // дрон вражеского оператора (офлайн) — взрываем сами
+      else Net.send({ t: 'fpvHit', id: target.id });
       UI.hitMarker(false); Sound.play('hitmark');
       UI.feed('Вражеский дрон сбит!');
       if (this.ammo[id] === 0) this.reload();
@@ -699,7 +701,8 @@ const Game = {
   // direct — в кого ракета попала прямо: 'remote' (соперник), номер боевика или null (взорвалась у блока / сама)
   // how — что написать, если задело тебя самого насмерть (у дрона — своё)
   // mul — во сколько раз сильнее взрыв рядом (v0.72: у FPV-дрона FPV.splashMul, у РПГ 1)
-  rocketBoom(id, at, wall, dir, direct = null, how = 'подорвался на своей ракете', mul = 1) {
+  // foe = true (v1.09) — это дрон вражеского оператора БПЛА (офлайн): тебя бьёт в полную силу, ботов (его команду) не трогает
+  rocketBoom(id, at, wall, dir, direct = null, how = 'подорвался на своей ракете', mul = 1, foe = false) {
     const cells = this.blastCells(wall, dir);
     this.boomFx(at, cells);
     const r2 = (v) => Math.round(v * 100) / 100;
@@ -728,22 +731,22 @@ const Game = {
       }
     }
     Mobs.list.forEach((m, i) => {
-      if (!m.view.alive) return;
+      if (!m.view.alive || foe) return;
       const isDirect = direct === i, k = isDirect ? 1 : hurtK(m.view.root.position);
       if (k >= 0) { this.attackMob(i, hurt(k, isDirect)); hitAny = true; }
     });
     for (const s of Soldiers.list) { // рядовых тоже (и своих — огонь по своим разрешён)
       if (!s.alive) continue;
       const isDirect = direct === 'S' + s.id, k = isDirect ? 1 : hurtK(s.view.root.position);
-      if (k >= 0) { Soldiers.hit(s.id, hurt(k, isDirect), at, this.myTeam); hitAny = true; }
+      if (k >= 0) { Soldiers.hit(s.id, hurt(k, isDirect), at, foe ? this.enemyTeam() : this.myTeam); hitAny = true; }
     }
-    if (hitAny) { UI.hitMarker(false); Sound.play('hitmark'); }
-    // себя тоже задевает (вполсилы)
+    if (hitAny && !foe) { UI.hitMarker(false); Sound.play('hitmark'); }
+    // себя тоже задевает (свой взрыв — вполсилы, вражеский дрон — в полную)
     const P = App.player, k = hurtK(P.pos);
     if (k >= 0 && this.alive) {
       const kb = push(P.pos, k);
       P.vel.x += kb.kx; P.vel.z += kb.kz; P.vel.y = Math.max(P.vel.y, kb.ky); P.onGround = false;
-      const dmg = Math.round(hurt(k, false) * RPG.selfMul);
+      const dmg = Math.round(hurt(k, false) * (foe ? 1 : RPG.selfMul));
       if (dmg > 0 && (this.phase === 'play' || this.phase === 'solo')) {
         this.hp -= dmg; this.lastHitAt = this.time;
         UI.flashDamage(); Sound.play('hurt'); UI.hud();
@@ -1169,12 +1172,12 @@ const Game = {
     Sound.play('hurt');
     UI.hud();
     if (this.hp > 0) return;
-    this.die(false, 'убит боевиком'); // и в тренировке тоже по-честному (v0.53): вещи пропадают, без кровати — выбыл
+    this.die(false, this.single() ? 'убит вражеским бойцом' : 'убит боевиком'); // и в тренировке тоже по-честному (v0.53): вещи пропадают, без кровати — выбыл
   },
 
   // Боевик убит (team — кто убил). Награда — монетки
-  mobKilled(team, coin) {
-    const who = this.enemyName();
+  mobKilled(team, coin, m) {
+    const who = this.enemyName(m);
     if (this.single() && team === this.myTeam) this.kills++;
     if (team === this.myTeam && this.single()) UI.feed(`${who} убит`); // в одиночных миссиях за врагов не платят (v0.64)
     else if (team === this.myTeam) { this.give('coin', coin); Sound.play('coin'); UI.feed(this.free ? `${who} убит` : `${who} убит +${coin} 🪙`); UI.hud(); }
