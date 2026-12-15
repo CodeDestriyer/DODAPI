@@ -261,9 +261,8 @@ function setupKeys() {
     }
     if (e.code === 'KeyM') { UI.feed(Sound.toggleMute() ? 'Звук выключен (M — включить)' : 'Звук включён'); return; }
     if (Drone.piloting()) return; // летим на дроне — клавиши управляют им (drone.js), а не игроком
-    // вездеход (v0.81): сесть/выйти. В прицеле со стволом E — наклон вправо (v1.01): не садимся в машину случайно
-    const leaning = App.player.aiming && App.player.canLean && !Car.inCar();
-    if (e.code === 'KeyE' && Input.locked && Game.alive && Game.fighting() && !leaning) { Car.toggle(); return; }
+    // вездеход: F — сесть/выйти (v1.02, решение владельца: E занята наклоном Q/E), ещё садятся ПКМ по машине
+    if (e.code === 'KeyF' && Input.locked && Game.alive && Game.fighting()) { Car.toggle(); return; }
     if (Car.driving) return;      // за рулём W/A/S/D и Пробел — у машины (car.js), лавку и ячейки не трогаем
     if (digit >= 1 && digit <= INV_HOTBAR) { Game.slot = digit - 1; UI.hud(); }
     if (e.code === 'KeyB' && Input.locked) UI.openShop();

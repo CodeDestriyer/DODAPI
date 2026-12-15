@@ -1366,8 +1366,8 @@ const Game = {
     if (plan.car) {
       if (!Car.buy()) { UI.shopMsg('У базы нет места для машины — отойди, освободи площадку'); UI.shopResult(i, false); Sound.play('deny'); return; }
       this.pay(item.cost.coin);
-      UI.shopMsg(CAR.name + ' ждёт у базы! Подойди — ПКМ по нему или E');
-      UI.feed(CAR.name + ' ждёт у базы: ПКМ по нему или E рядом — сесть');
+      UI.shopMsg(CAR.name + ' ждёт у базы! Подойди — ПКМ по нему или F');
+      UI.feed(CAR.name + ' ждёт у базы: ПКМ по нему или F рядом — сесть');
       tr.react('buy');
       Sound.play('coin');
       UI.hud();
