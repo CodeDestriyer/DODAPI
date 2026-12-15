@@ -1358,9 +1358,6 @@ const Soldiers = {
     $('ordAtk1').textContent = clear ? '3 · Зачистка' : '3 · В атаку на кровать';
     $('ordAtk2').textContent = clear ? '6 · Зачистка' : '6 · В атаку';
     $('ordAtk1').dataset.o = $('ordAtk2').dataset.o = thirdOrder();
-    $('ordersHint').textContent = clear
-      ? '«Зачистка» — идёт брать оставшихся врагов по одному: подбирается туда, откуда его видно, и стреляет; вход заложен — ломает стену. Всех убил — вернётся к тебе.'
-      : '«В атаку» — идёт к вражеской кровати, ломает стены на пути и саму кровать.';
     $('orders').hidden = false;
     document.exitPointerLock();
   },

@@ -101,6 +101,23 @@ const Minimap = {
     this.tctx.putImageData(this.img, 0, 0);
   },
 
+  // Превью карты для меню (v1.05): квадрат size×size блоков из середины карты, красные внизу.
+  // Что не влезло по ширине — тёмный лес. Вызывает tools/make_previews.js после buildMap; в игре не используется.
+  snapshot(size) {
+    this.full();
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = size;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#1f2a1c';
+    ctx.fillRect(0, 0, size, size);
+    ctx.imageSmoothingEnabled = false;
+    // поворот на 180°, как у красных на миникарте: +z (к синим) вверх
+    ctx.translate(size / 2, size / 2);
+    ctx.rotate(Math.PI);
+    ctx.drawImage(this.terr, -WORLD.X / 2, -WORLD.Z / 2);
+    return cv;
+  },
+
   update(dt) {
     if (!this.canvas) {
       this.canvas = document.getElementById('minimap');

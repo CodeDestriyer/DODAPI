@@ -34,28 +34,22 @@ h1 { font-size: 34px; color: #ffd84a; }
 .teamPick button.red { background: #a83434; }
 .teamPick button.blue { background: #3450a8; }
 .teamPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
-.mapPick { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
-.mapPick span { color: #ccc; }
-.mapPick button { flex: 1; padding: 8px 6px; opacity: 0.55; }
+/* выбор карты (v1.05): квадратное превью сверху, название под ним */
+.mapPick { display: flex; gap: 10px; margin-bottom: 12px; }
+.mapPick button { flex: 1; padding: 8px; opacity: 0.55; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .mapPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
-.skinLine { margin-top: 10px; font-size: 13px; color: #aaa; }
+.mapPick img { width: 150px; height: 150px; display: block; image-rendering: pixelated; border: 2px solid rgba(0,0,0,0.6); }
+.mapPick b { font-size: 15px; }
 /* главный экран меню: две большие кнопки «Онлайн» / «Офлайн» */
 .modeBtns { display: flex; flex-direction: column; gap: 12px; }
-button.mode { width: 100%; padding: 18px 20px; text-align: left; }
-button.mode b { display: block; font-size: 26px; }
-button.mode span { display: block; font-size: 14px; color: #e4e4e4; margin-top: 4px; }
+button.mode { width: 100%; padding: 22px 20px; font-size: 26px; font-weight: bold; }
 #goOnline, #create { background: #3e6a46; box-shadow: inset -3px -3px 0 #2a4a30, inset 3px 3px 0 #5a8e62; }
 #goOnline:hover, #create:hover { background: #4a7e54; }
 #goOffline, #solo { background: #6a4a2e; box-shadow: inset -3px -3px 0 #4a321e, inset 3px 3px 0 #8e6a46; }
 #goOffline:hover, #solo:hover { background: #7e5a38; }
-/* «Окопы» (v0.77) — серо-зелёная, мрачнее «Зачистки» */
-#trench { background: #4e5446; box-shadow: inset -3px -3px 0 #363a30, inset 3px 3px 0 #6c7362; margin-top: 12px; }
-#trench:hover { background: #5c6352; }
-.soloDesc { font-size: 13px; color: #bbb; margin-top: 6px; }
 #menu label.freeMode { display: block; margin: 14px 0 0; font-size: 14px; color: #ccc; cursor: pointer; }
 button.back { margin-top: 14px; padding: 6px 12px; font-size: 14px; }
-.or { text-align: center; color: #999; margin: 10px 0; }
-.row { display: flex; gap: 8px; }
+.row { display: flex; gap: 8px; margin-top: 10px; }
 .row input { width: 110px; text-transform: uppercase; letter-spacing: 3px; font-weight: bold; }
 .row button { flex: 1; }
 #status { min-height: 22px; margin-top: 10px; color: #ffcf6a; }
@@ -234,7 +228,6 @@ img.coin { width: 18px; height: 18px; image-rendering: pixelated; vertical-align
 .fpvOsd.br { right: 6%; bottom: 20%; }
 .fpvOsd.bc { left: 50%; bottom: 20%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
 .fpvOsd.cc { left: 50%; top: 32%; transform: translateX(-50%); color: #ff4a3a; font-size: 30px; }
-.fpvOsd.help { left: 50%; bottom: 5%; transform: translateX(-50%); font-size: 13px; opacity: 0.75; white-space: nowrap; }
 #fpvBat.low { color: #ff4a3a; animation: fpvBlink 0.5s steps(2) infinite; }
 @keyframes fpvBlink { 50% { opacity: 0.2; } }
 #fpvThr { width: 140px; height: 12px; border: 2px solid #f2f2f2; box-shadow: 0 0 3px #000; }

@@ -214,7 +214,6 @@ const UI = {
         `<span class="tname">${it.name}</span><span class="tprice"></span>`;
       // покупаем сразу при нажатии (не ждём, пока кнопку отпустят) — так быстрее
       b.onpointerdown = (e) => { if (e.button === 0) Game.buy(i); };
-      b.title = it.desc || ''; // описание — только всплывашкой, если задержать мышку
       list.appendChild(b);
     });
     this.updateShop();

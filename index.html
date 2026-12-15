@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v1.04';
+  var BUILD = 'v1.05';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -24,26 +24,22 @@
 
     <!-- Главный экран меню: два режима -->
     <div id="menuMain" class="modeBtns">
-      <button id="goOnline" class="mode">
-        <b>Онлайн</b><span>Кровати 1 на 1 с другом — по коду комнаты</span>
-      </button>
-      <button id="goOffline" class="mode">
-        <b>Офлайн</b><span>Ты и твои рядовые против ботов — на тех же картах</span>
-      </button>
+      <button id="goOnline" class="mode">Онлайн</button>
+      <button id="goOffline" class="mode">Офлайн</button>
     </div>
 
-    <!-- Второй экран: после выбора режима (галочка «Тестовый режим» видна только здесь) -->
+    <!-- Второй экран: после выбора режима (галочка «Тестовый режим» видна только здесь).
+         v1.05 (решение владельца): в меню только действия — никаких пояснений, подписей и всплывашек -->
     <div id="menuSub" hidden>
       <!-- Онлайн: создать комнату или войти по коду -->
-      <!-- карта (v0.99): две общие карты для онлайна и офлайна; онлайн её выбирает тот, кто создаёт комнату -->
-      <div id="mapPick" class="mapPick" title="Онлайн карту выбирает тот, кто создаёт комнату">
-        <span>Карта:</span>
-        <button data-map="field">Большая Токмачка</button>
-        <button data-map="trench">Малая Токмачка</button>
+      <!-- карта (v0.99): две общие карты для онлайна и офлайна; онлайн её выбирает тот, кто создаёт комнату.
+           Превью — img/maps/<карта>.png, делает tools/make_previews.js (v1.05) -->
+      <div id="mapPick" class="mapPick">
+        <button data-map="field"><img src="img/maps/field.png" alt=""><b>Большая Токмачка</b></button>
+        <button data-map="trench"><img src="img/maps/trench.png" alt=""><b>Малая Токмачка</b></button>
       </div>
       <div id="menuOnline" hidden>
         <button id="create" class="big">Создать комнату</button>
-        <div class="or">или</div>
         <div class="row">
           <input id="code" placeholder="КОД" maxlength="5">
           <button id="join">Войти по коду</button>
@@ -52,10 +48,9 @@
       <!-- Офлайн (v0.99): та же карта, что онлайн, но вместо живого соперника — боты -->
       <div id="menuOffline" hidden>
         <button id="solo" class="big">В бой против ботов</button>
-        <div class="soloDesc">Враги держат оборону на своей половине, из их ангара идут атаки. Сломай их кровать — подкрепления кончатся, — и добей оставшихся.</div>
       </div>
-      <!-- Тестовый режим: онлайн его включает тот, кто создаёт комнату, — у друга тоже станет бесплатно -->
-      <label class="freeMode" title="Онлайн включает тот, кто создаёт комнату, — у друга тоже станет бесплатно"><input type="checkbox" id="modeFree"> Тестовый режим (всё бесплатно)</label>
+      <!-- Тестовый режим (всё бесплатно): онлайн его включает тот, кто создаёт комнату, — у друга тоже станет бесплатно -->
+      <label class="freeMode"><input type="checkbox" id="modeFree"> Тестовый режим</label>
       <button id="back" class="back">← Назад</button>
     </div>
     <div id="status"></div>
@@ -64,13 +59,12 @@
   <!-- Персонаж: крутится, можно повернуть мышкой; выбор команды (и скина — потом) -->
   <div class="panel" id="hero">
     <!-- ник прямо над персонажем: нажми и пиши -->
-    <input id="name" maxlength="14" spellcheck="false" title="Нажми, чтобы сменить ник">
+    <input id="name" maxlength="14" spellcheck="false">
     <canvas id="heroView"></canvas>
     <div class="teamPick">
       <button id="pickRed" class="red">Красные</button>
       <button id="pickBlue" class="blue">Синие</button>
     </div>
-    <div class="skinLine">Скин: <b>Обычный</b> · новые — скоро</div>
   </div>
 </div>
 
@@ -107,7 +101,6 @@
     <div class="fpvOsd bc">ГАЗ<div id="fpvThr"><i></i></div></div>
     <div class="fpvOsd cc" id="fpvMsg"></div>
     <div class="fpvCross"></div>
-    <div class="fpvOsd help">W/S — газ · Пробел — полный газ · мышь — нос и поворот · A/D — крен · ЛКМ — взорвать</div>
   </div>
   <div id="lobby"></div>
   <div id="beds"></div>
@@ -154,7 +147,7 @@
       <button data-o="follow">1 · За мной</button><button data-o="stay">2 · Стоять здесь</button><button data-o="bed" id="ordAtk1">3 · В атаку на кровать</button></div>
     <div class="orow"><span class="olabel">Всем (<span id="ordersAll"></span>)</span>
       <button data-o="follow" data-all="1">4 · За мной</button><button data-o="stay" data-all="1">5 · Стоять</button><button data-o="bed" data-all="1" id="ordAtk2">6 · В атаку</button></div>
-    <div class="shopKeys"><div id="ordersHint">«В атаку» — идёт к вражеской кровати, ломает стены на пути и саму кровать.</div><button id="ordersClose">Закрыть (Esc)</button></div>
+    <div class="shopKeys"><div></div><button id="ordersClose">Закрыть (Esc)</button></div>
   </div>
 </div>
 
