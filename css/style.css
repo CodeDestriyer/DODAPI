@@ -34,11 +34,11 @@ h1 { font-size: 34px; color: #ffd84a; }
 .teamPick button.red { background: #a83434; }
 .teamPick button.blue { background: #3450a8; }
 .teamPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
-/* выбор карты (v1.06): квадратное превью сверху, название под ним */
+/* выбор карты (v1.06): квадратное превью (3D-кадр карты, v1.08) сверху, название под ним */
 .mapPick { display: flex; gap: 10px; margin-bottom: 12px; }
 .mapPick button { flex: 1; padding: 8px; opacity: 0.55; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .mapPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
-.mapPick img { width: 150px; height: 150px; display: block; image-rendering: pixelated; border: 2px solid rgba(0,0,0,0.6); }
+.mapPick img { width: 150px; height: 150px; display: block; object-fit: cover; border: 2px solid rgba(0,0,0,0.6); }
 .mapPick b { font-size: 15px; }
 /* главный экран меню: две большие кнопки «Онлайн» / «Офлайн» */
 .modeBtns { display: flex; flex-direction: column; gap: 12px; }
