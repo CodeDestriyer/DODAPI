@@ -34,6 +34,10 @@ h1 { font-size: 34px; color: #ffd84a; }
 .teamPick button.red { background: #a83434; }
 .teamPick button.blue { background: #3450a8; }
 .teamPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
+.mapPick { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.mapPick span { color: #ccc; }
+.mapPick button { flex: 1; padding: 8px 6px; opacity: 0.55; }
+.mapPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
 .skinLine { margin-top: 10px; font-size: 13px; color: #aaa; }
 /* главный экран меню: две большие кнопки «Онлайн» / «Офлайн» */
 .modeBtns { display: flex; flex-direction: column; gap: 12px; }

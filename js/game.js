@@ -17,6 +17,7 @@ const Game = {
   free: false,        // тестовый режим: лавка бесплатная, монеток нет вообще
   phase: 'solo',      // 'solo' — один в комнате (тренировка), 'countdown', 'play', 'end'
   mode: 'beds',       // 'beds' — онлайн с кроватями, 'hunt' — одиночная «Зачистка», 'trench' — одиночная «Окопы»
+  map: 'field',       // карта «Кроватей» (v0.94): 'field' — «Поле», 'trench' — «Окопы» на двоих (выбирает хост)
   kills: 0,           // «Зачистка»: сколько террористов убил (ты и твои рядовые)
   deaths: 0,          // «Зачистка»: сколько раз умер
   huntStart: 0,       // «Зачистка»: когда начался бой (для времени на экране победы)
@@ -53,17 +54,18 @@ const Game = {
   time: 0,
 
   // ---------- Запуск ----------
-  init(name, team, mode) {
+  init(name, team, mode, map) {
     this.myName = name;
     this.myTeam = team;
     this.mode = MISSIONS[mode] ? mode : 'beds';
+    this.map = this.mode === 'beds' && map === 'trench' ? 'trench' : 'field';
     // враги одиночных миссий сильнее обычных боевиков — их числа накладываем поверх (config.js, HUNT / TRENCH)
     const M = this.mission();
     Object.assign(MOB, MOB_DEFAULT, M ? M.mob : {});
     Object.assign(MOB_AK, MOB_AK_DEFAULT, M ? M.ak : {});
     Object.assign(SOLDIER, SOLDIER_DEFAULT, M ? M.soldier : {});
-    setAtmosphere(this.mode); // небо, туман, пепел (main.js)
-    buildMap(App.world, this.mode); // карта режима нужна сразу: по ней расставляются торговцы, боевики, генераторы
+    setAtmosphere(this.map === 'trench' ? 'trench' : this.mode); // небо, туман, пепел (main.js); «Окопы» на двоих — та же погода
+    buildMap(App.world, this.mode, this.map); // карта режима нужна сразу: по ней расставляются торговцы, боевики, генераторы
     App.player.hand.setTeam(team);
     this.traders = [];
     MAP.shops.forEach((s, i) => { if (s) this.traders[i] = new Trader(App.scene, s, i); }); // в «Зачистке» торговец только твой
@@ -89,7 +91,7 @@ const Game = {
   },
 
   resetRound() {
-    buildMap(App.world, this.mode);
+    buildMap(App.world, this.mode, this.map);
     this.beds = [true, true];
     if (this.single()) { // одиночная миссия: вражеской кровати нет (своя стоит — на ней возрождаешься)
       const e = this.enemyTeam();
@@ -130,6 +132,7 @@ const Game = {
     UI.lobby('');
     if (this.mode === 'hunt') UI.feed('Зачистка: убей всех террористов в многоэтажке. Они не возвращаются.');
     if (this.mode === 'trench') UI.feed('Окопы: выбей врага из обеих линий траншей. Колючая проволока режет — обходи или режь.');
+    if (this.map === 'trench') UI.feed('Карта «Окопы»: ангар соперника на другом конце. Посреди полосы — генератор монеток, проволока режет.');
     UI.hud();
   },
 
@@ -1416,7 +1419,7 @@ const Game = {
         if (this.remote) this.remote.dispose();
         this.remote = new Avatar(App.scene, m.name, this.enemyTeam()); // гостю — команда, которую не выбрал хост
         UI.lobby(`Код комнаты: <b>${Net.code}</b> — против тебя: <b>${escapeHtml(m.name)}</b>`);
-        Net.send({ t: 'start', hostName: this.myName, hostTeam: this.myTeam, free: this.free }); // free — тестовый режим хоста, гостю тоже
+        Net.send({ t: 'start', hostName: this.myName, hostTeam: this.myTeam, free: this.free, map: this.map }); // free — тестовый режим хоста, гостю тоже; map — карта хоста
         this.startMatch();
         break;
       case 'start': // хост начал матч (видит только гость)

@@ -36,9 +36,9 @@ function setupScene() {
   const rnd = mulberry32(7);
   const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, fog: false });
   App.cloudMat = cloudMat;
-  for (let i = 0; i < 32; i++) { // облака и над тылом «Окопов» (карта до z 192)
+  for (let i = 0; i < 44; i++) { // облака и над тылами «Окопов» на двоих (карта до z 288, v0.94)
     const c = new THREE.Mesh(new THREE.BoxGeometry(6 + rnd() * 12, 1.5, 4 + rnd() * 10), cloudMat);
-    c.position.set(-40 + rnd() * 130, 46 + rnd() * 6, -30 + rnd() * 260);
+    c.position.set(-40 + rnd() * 130, 46 + rnd() * 6, -30 + rnd() * 350);
     scene.add(c);
   }
 
@@ -138,6 +138,12 @@ function setupMenu() {
   };
   $('goOnline').onclick = () => showScreen('online');
   $('goOffline').onclick = () => showScreen('offline');
+  // карта для игры с другом (v0.94): выбирает тот, кто создаёт комнату; гость получает её в 'start'
+  let mapPick = localStorage.getItem('nk_map') === 'trench' ? 'trench' : 'field';
+  const mapBtns = document.querySelectorAll('#mapPick button');
+  const showMap = () => mapBtns.forEach((b) => b.classList.toggle('on', b.dataset.map === mapPick));
+  mapBtns.forEach((b) => (b.onclick = () => { mapPick = b.dataset.map; localStorage.setItem('nk_map', mapPick); showMap(); }));
+  showMap();
   $('back').onclick = () => showScreen(null);
   if (params.get('join')) { $('code').value = params.get('join').toUpperCase(); showScreen('online'); } // пришёл по ссылке друга
   const busy = (text) => { $('status').textContent = text; $('create').disabled = $('join').disabled = $('back').disabled = !!text; };
@@ -161,7 +167,7 @@ function setupMenu() {
     busy('Создаю комнату…');
     const n = name();
     Net.on('ready', (code) => {
-      startGame(n, Hero.team, test()); // хост играет за ту команду, которую выбрал
+      startGame(n, Hero.team, test(), 'beds', mapPick); // хост играет за ту команду, которую выбрал, на выбранной карте
       const link = location.origin + location.pathname + '?join=' + code + (mode() === 'local' ? '&local' : '');
       UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
       $('copyLink').onclick = () => { navigator.clipboard.writeText(link); UI.feed('Ссылка скопирована — отправь её другу'); };
@@ -202,7 +208,7 @@ function setupMenu() {
     const team = 1 - (m.hostTeam === 1 ? 1 : 0); // старые версии не шлют hostTeam — хост красный
     const wanted = Hero.team, n = joining;
     joining = null;
-    startGame(n, team, !!m.free); // тестовый режим решает хост
+    startGame(n, team, !!m.free, 'beds', m.map); // тестовый режим и карту решает хост
     if (!!m.free !== test()) UI.feed(m.free ? 'Хост включил тестовый режим — всё бесплатно' : 'Хост играет без тестового режима — всё за монетки');
     const za = ['красных', 'синих'];
     if (team !== wanted) UI.feed(`За ${za[wanted]} уже играет соперник — ты за ${za[team]}`);
@@ -213,7 +219,7 @@ function setupMenu() {
   Hero.init();
   Hero.setName(name());
 
-  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName, hostTeam: Game.myTeam, free: Game.free }); Game.startMatch(); App.lock(); };
+  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName, hostTeam: Game.myTeam, free: Game.free, map: Game.map }); Game.startMatch(); App.lock(); };
   $('fatalBtn').onclick = () => location.href = location.pathname;
   $('pause').onclick = () => App.lock();
   $('shopClose').onclick = () => UI.closeShop();
@@ -221,14 +227,14 @@ function setupMenu() {
   document.querySelectorAll('#orders [data-o]').forEach((b) => (b.onclick = () => Soldiers.order(b.dataset.o, !!b.dataset.all)));
 }
 
-function startGame(name, team, free, mode) {
+function startGame(name, team, free, mode, map) {
   $('menu').hidden = true;
   $('hud').hidden = false;
   App.started = true;
   Hero.stop();
   UI.init();
   Game.free = !!free; // тестовый режим — всё бесплатно
-  Game.init(name, team, mode); // mode 'hunt' — «Зачистка», 'trench' — «Окопы», иначе обычная онлайн-игра
+  Game.init(name, team, mode, map); // mode 'hunt' — «Зачистка», 'trench' — «Окопы», иначе обычная онлайн-игра; map — карта онлайна
   App.lock();
 }
 

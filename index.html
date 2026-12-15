@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v0.93';
+  var BUILD = 'v0.94';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -36,6 +36,12 @@
     <div id="menuSub" hidden>
       <!-- Онлайн: создать комнату или войти по коду -->
       <div id="menuOnline" hidden>
+        <!-- карта (v0.94): выбирает тот, кто создаёт комнату -->
+        <div id="mapPick" class="mapPick" title="Карту выбирает тот, кто создаёт комнату">
+          <span>Карта:</span>
+          <button data-map="field">Поле</button>
+          <button data-map="trench">Окопы</button>
+        </div>
         <button id="create" class="big">Создать комнату</button>
         <div class="or">или</div>
         <div class="row">

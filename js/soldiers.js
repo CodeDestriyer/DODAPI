@@ -221,7 +221,10 @@ const Soldiers = {
           continue;
         }
         const c = this.stand(nx, y, nz, ctx);
-        if (c < Infinity) { visit(k0, g0, nx, y, nz, 1 + c); continue; }
+        if (c < Infinity) visit(k0, g0, nx, y, nz, 1 + c);
+        if (c === 0) continue;
+        // (v0.94) впереди можно пройти, только сломав блок, — всё равно смотрим и прыжок наверх: раньше в режиме «ломать»
+        // поиск никогда не запрыгивал на ступеньку и из траншеи вылезал только подкопом (тоннель под землёй до самой кровати)
         // вверх на блок (прыжок или ступенька): над головой должно быть место
         const t1 = W.get(nx, y, nz), stair = BLOCKS[t1] && BLOCKS[t1].stair;
         const head = stair ? 0 : this.blockCost(W.get(x, y + 2, z), ctx);
