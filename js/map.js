@@ -1,5 +1,5 @@
 // ============================================================
-// map.js — КАРТЫ: «Поле» (ангары у торцов, в центре заброшенная многоэтажка, фланги) и «Бахмут» (две траншеи)
+// map.js — КАРТЫ: «Лозд» (полуразрушенный город, ангары за городом) и «Бахмут» (две траншеи)
 // Карта строится кодом с одним и тем же «зерном», поэтому у обоих
 // игроков она получается одинаковой без пересылки по сети.
 // Синяя база — зеркальная копия красной (честно для обоих).
@@ -19,7 +19,7 @@ const MAP = {
 
 // v0.99 (решение владельца): карт ровно две, и они ОДИНАКОВЫЕ для игры с другом и офлайна — у обеих два ангара,
 // синяя половина — зеркало красной.
-//  map 'field'  — «Поле» (96×192): ангары у торцов, в центре многоэтажка и линия обороны, по бокам фланги;
+//  map 'field'  — «Лозд» (96×192, v1.00): ангары у торцов, за пустырём — полуразрушенный город, в центре площадь с многоэтажкой;
 //  map 'trench' — «Бахмут» (бывшие «Окопы», 48×288): у каждого тыл 96 с ангаром, посередине две траншеи друг против друга.
 // bots = true — офлайн: на синей половине ставятся посты ботов (MAP.mobs), генераторов нет (бюджет вместо фарма).
 // С другом ботов на карте нет — ни нейтральных, ни чьих-то.
@@ -27,30 +27,29 @@ function buildMap(world, map = 'field', bots = false) {
   const duel = map === 'trench';         // «Бахмут»
   // у «Бахмута» с каждой стороны тыл REAR с ангаром (rear()), середина — траншеи (trenchDuel())
   const REAR = duel ? TRENCH.rear : 0;
-  // v0.85: у «Поля» с КАЖДОЙ стороны тыл BEDS_REAR с ангаром. Базы — в ангарах у краёв,
-  // центр (многоэтажка, линия обороны, домики) сдвинут на BEDS_REAR — остаётся посередине.
-  const SHIFT = duel ? 0 : BEDS_REAR;    // на сколько сдвинут центр «Поля»
-  // v0.95: у «Поля» по бокам фланги по FLANK — тылы и центр строятся в «кадре» шириной XL,
-  // сдвинутом на OX вправо; слева от него — деревня, справа — промзона (flanks()). «Бахмут» — прежней ширины.
+  // «Лозд»: ангары, площадка базы и многоэтажка в центре строятся в «кадре» прежней карты 48×96: он сдвинут на OX вправо
+  // и на SHIFT вперёд (многоэтажка — посередине длинной карты). Город вокруг — city(), уже в настоящих координатах.
+  const SHIFT = duel ? 0 : BEDS_REAR;    // на сколько сдвинута многоэтажка
+  // «Бахмут» — прежней ширины 48, «Лозд» — 96.
   const XL = FIELD_X, OX = duel ? 0 : FLANK;
-  world.resize(FIELD_Z + 2 * REAR + 2 * SHIFT, XL + 2 * OX); // «Бахмут»: 96 + 96 + 96 = 288; «Поле» 96 × 192
-  // генераторы флангов (v0.95): в амбаре деревни и на складе промзоны; z 96 и 95 — один чуть ближе к синим, другой к красным (честно)
+  world.resize(FIELD_Z + 2 * REAR + 2 * SHIFT, XL + 2 * OX); // «Бахмут»: 96 + 96 + 96 = 288; «Лозд» 96 × 192
+  // генераторы «Лозда» в павильонах по краям площади; z 96 и 95 — один чуть ближе к синим, другой к красным (честно)
   const FLANK_GEN = [[11, WORLD.Z / 2], [OX + XL + 11, WORLD.Z / 2 - 1]];
   world.clear();
   const rnd = mulberry32(MAP_SEED);
   const MX = 24, TOP = 20;               // центр карты по x и высота поверхности
   let zLen = WORLD.Z;                     // длина «кадра», в котором строим (центр «Кроватей» строится в кадре длиной FIELD_Z)
   const mirrorZ = (z) => zLen - 1 - z;    // отражение для синей стороны
-  const mirrorX = (x) => XL - 1 - x;      // отражение слева-направо (внутри «кадра» прежней карты)
-  const H = [TOP, TOP + 4, TOP + 8];     // домики: пол, второй этаж, крыша
 
   // Поставить блок на красной стороне и зеркально на синей
   const setBoth = (x, y, z, type) => {
     world.set(x, y, z, type);
     world.set(x, y, mirrorZ(z), blueOf(type));
   };
-  // какой блок у синих вместо красного (шерсть, кровать, окантовка ангара)
+  // какой блок у синих вместо красного (шерсть, кровать, окантовка ангара; ступенька вдоль z смотрит в другую сторону)
   function blueOf(type) {
+    if (type === B.STAIR_PZ) return B.STAIR_NZ;
+    if (type === B.STAIR_NZ) return B.STAIR_PZ;
     if (type === B.WOOL_R) return B.WOOL_B;
     if (type === B.BED_R) return B.BED_B;
     if (type === B.BED_R_HEAD) return B.BED_B_HEAD;
@@ -93,22 +92,6 @@ function buildMap(world, map = 'field', bots = false) {
       for (let z = 0; z < WORLD.Z; z++) { world.set(0, y, z, t); world.set(WORLD.X - 1, y, z, t); }
     }
     for (let x = 0; x < WORLD.X; x++) for (let z = 0; z < WORLD.Z; z++) world.set(x, TOP - GROUND_DEPTH, z, B.BEDROCK);
-  }
-
-  // Остров: круглый «пирог» травы, снизу сужающийся конус из земли и скалы
-  function island(cx, cz, r, topBlock, both) {
-    const put = both ? setBoth : (x, y, z, t) => world.set(x, y, z, t);
-    for (let dz = -r - 1; dz <= r + 1; dz++)
-      for (let dx = -r - 1; dx <= r + 1; dx++) {
-        const d = Math.sqrt(dx * dx + dz * dz) + rnd() * 0.9;
-        if (d > r) continue;
-        const depth = Math.floor((r - d) * 1.3) + 2;
-        for (let k = 0; k < depth; k++) {
-          const y = TOP - k;
-          const t = k === 0 ? topBlock : k < 3 ? B.DIRT : B.STONE;
-          put(cx + dx, y, cz + dz, t);
-        }
-      }
   }
 
   // Дерево: ствол из брёвен и шапка листвы
@@ -174,57 +157,16 @@ function buildMap(world, map = 'field', bots = false) {
     world = real;
   }
   else {
-  // «Кровати» (v0.85): центр строим «как раньше» (z от 0 до 96), но через сдвинутый мир — встаёт на SHIFT дальше, посередине длинной карты.
-  // Отражение для синей стороны внутри центра — в его «кадре» длиной FIELD_Z (зеркало то же: середина карты).
-  const real = world;
-  world = { set: (x, y, z, t) => real.set(x, y, z + SHIFT, t), get: (x, y, z) => real.get(x, y, z + SHIFT),
-    block: (x, y, z) => real.block(x, y, z + SHIFT) };
-  zLen = FIELD_Z;
-  // ----- Центр: круг разбитого асфальта и заброшенная многоэтажка (офлайн в ней боты) -----
-  island(MX, 48, 12, B.ASPHALT, false); // на сплошной земле — просто асфальтовая площадь
-  // асфальт не сплошной: тут и там земля и обгоревшие куски
-  for (let x = MX - 12; x <= MX + 12; x++) for (let z = 36; z <= 60; z++) {
-    if (world.get(x, TOP, z) !== B.ASPHALT) continue;
-    const r = rnd();
-    if (r < 0.08) world.set(x, TOP, z, B.DIRT); else if (r < 0.13) world.set(x, TOP, z, B.CONCRETE_D);
+    // «Лозд»: в центре площади — старая заброшенная многоэтажка (4 этажа + крыша с генератором). Строим её «как раньше»
+    // в кадре длиной FIELD_Z, сдвинутом на SHIFT (посередине длинной карты), — она сама симметрична. Остальной город — city().
+    const real = world;
+    world = { set: (x, y, z, t) => real.set(x, y, z + SHIFT, t), get: (x, y, z) => real.get(x, y, z + SHIFT),
+      block: (x, y, z) => real.block(x, y, z + SHIFT) };
+    zLen = FIELD_Z;
+    building(0); // её посты не нужны: боты офлайна — в синих домах города
+    world = real; zLen = WORLD.Z;
+    mobs = [];
   }
-  mobs = building(0);
-
-  // мешки с песком перед обоими входами (укрытие от выстрелов из окон) и бочки
-  for (const z of [38, mirrorZ(38)]) {
-    for (let x = MX - 3; x <= MX + 3; x++) if (x !== MX) world.set(x, TOP + 1, z, B.SANDBAG);
-    world.set(MX - 3, TOP + 2, z, B.SANDBAG); world.set(MX + 3, TOP + 2, z, B.SANDBAG);
-  }
-  for (const [x, z] of [[MX - 9, 44], [MX + 9, 51], [MX - 8, 52], [MX + 8, 43], [MX + 7, 42]]) world.set(x, TOP + 1, z, B.BARREL);
-
-  // ----- Линия обороны поперёк карты (v0.17): пешком центр не обойти -----
-  // На z=47..48 (ровно посередине) от стены до стены — сплошные препятствия высотой 3 (не перепрыгнуть).
-  // Пройти можно только сквозь двери: многоэтажка в центре и два домика у стен (офлайн в домиках тоже боты).
-  // Всё, кроме коренной породы, ломается — можно пробиться киркой или перелезть по своим блокам, но это долго.
-  //   x 1..3   — бетонный забор      x 4..11  — левый домик     x 12..18 — контейнер
-  //   x 19..29 — многоэтажка          x 30..35 — бетонные блоки  x 36..43 — правый домик   x 44..46 — забор
-  // забор у стен (по краям обгоревший бетон для вида)
-  for (const x0 of [1, 2, 3]) for (const x of [x0, mirrorX(x0)])
-    for (let y = TOP + 1; y <= TOP + 3; y++) for (const z of [47, 48]) world.set(x, y, z, rnd() < 0.2 ? B.CONCRETE_D : B.CONCRETE);
-  // контейнер слева от многоэтажки: 7 × 4, высота 3, металлический
-  for (let x = 12; x <= 18; x++) for (let z = 46; z <= 49; z++) for (let y = TOP + 1; y <= TOP + 3; y++)
-    world.set(x, y, z, B.METAL);
-  // справа — ряд бетонных блоков с рваным верхом, перед ним с обеих сторон мешки
-  for (let x = 30; x <= 35; x++) {
-    for (const z of [47, 48]) {
-      for (let y = TOP + 1; y <= TOP + 3; y++) world.set(x, y, z, B.CONCRETE);
-      if (x % 2 === 0) world.set(x, TOP + 4, z, B.CONCRETE_D);
-    }
-    if (x !== 32) { world.set(x, TOP + 1, 45, B.SANDBAG); world.set(x, TOP + 1, mirrorZ(45), B.SANDBAG); }
-  }
-  // сгоревшие машины перед линией (укрытие на подходе), зеркально для обеих сторон
-  for (const [cx, cz] of [[14, 40], [33, 40]]) burntCar(cx, cz);
-
-  // Два домика у стен (левый строим, правый — зеркальный по x)
-  for (const flip of [false, true]) mobs.push(...house(flip, 0));
-  world = real; zLen = WORLD.Z;
-  for (const m of mobs) m.z += SHIFT;
-  } // конец обычного центра
 
   // ============================================================
   // «Бахмут» (бывшие «Окопы», v0.64): траншеи, нейтральная полоса, проволока, мёртвые деревья
@@ -486,103 +428,6 @@ function buildMap(world, map = 'field', bots = false) {
     world = real;
   }
 
-  // ----- Тыл «Поля» (v0.85, просьба владельца: «карту вдвое больше, ангары на удалении, как в Окопах») -----
-  // Строим красную сторону, синяя — зеркально (setBoth). Ангар над базой, от ворот — грунтовка до центра (~70 блоков),
-  // по сторонам укрытия на подходе: роща слева, холмы и разваленный сарай справа, сгоревшие машины, мешки.
-  // Пешком бегом от ангара до центра ~10 с — для этого в лавке есть вездеход.
-  function bedsRear() {
-    hangar();
-    const Z0 = HZ + 1, Z1 = SHIFT + 37;                    // от ворот ангара до края асфальта центра
-    const roadX = (z) => MX + 0.5 + Math.sin((z - Z0) * 0.09) * 3.5 * Math.sin(Math.PI * (z - Z0) / (Z1 - Z0));
-    for (let z = Z0; z <= Z1; z++) {
-      const c = roadX(z);
-      for (let x = Math.round(c - 1.6); x <= Math.round(c + 1.6); x++)
-        if (world.get(x, TOP, z) === B.GRASS) setBoth(x, TOP, z, B.PATH);
-    }
-    // к сгоревшим машинам перед линией обороны — тропинки, как раньше
-    path([[MX, SHIFT + 21], [MX - 4, SHIFT + 26], [18, SHIFT + 32], [15, SHIFT + 37]]);
-    path([[MX + 1, SHIFT + 25], [29, SHIFT + 30], [32, SHIFT + 37]]);
-
-    // прежние холмик и дерево базы — теперь в поле перед ангаром
-    hill(MX + 9, 24, 3);
-    tree(MX - 8, TOP + 1, 23);
-    // роща слева: укрытие на полпути
-    for (const [x, z] of [[5, 41], [10, 44], [4, 49], [12, 52], [7, 56], [11, 60], [4, 63]])
-      tree(x + Math.floor(rnd() * 2), TOP + 1, z + Math.floor(rnd() * 2));
-    // холмы справа
-    hill(39, 50, 4); hill(34, 60, 3);
-    // разваленный сарай справа: стены из камня и досок высотой 3, без крыши, с проломами; вход со стороны дороги
-    const SX0 = 33, SX1 = 41, SZ0 = 32, SZ1 = 38;
-    for (let x = SX0; x <= SX1; x++) for (let z = SZ0; z <= SZ1; z++) {
-      if (x !== SX0 && x !== SX1 && z !== SZ0 && z !== SZ1) { if (rnd() < 0.15) setBoth(x, TOP + 1, z, B.PLANKS); continue; } // внутри — обломки досок
-      if (x === SX0 && z >= 34 && z <= 35) continue;                    // дверь к дороге
-      const top = TOP + 3 - (rnd() < 0.35 ? 1 + Math.floor(rnd() * 2) : 0); // рваный верх
-      for (let y = TOP + 1; y <= top; y++) setBoth(x, y, z, y === TOP + 1 || rnd() < 0.4 ? B.STONE : B.PLANKS);
-    }
-    // сгоревшие машины и мешки — укрытия у дороги
-    burntCar(16, 66); burntCar(33, 70);
-    for (const [x0, z] of [[6, 72], [36, 78], [MX - 7, 20], [MX + 4, 20]])
-      for (let x = x0; x < x0 + 4; x++) { setBoth(x, TOP + 1, z, B.SANDBAG); if (x !== x0 + 1) setBoth(x, TOP + 2, z, B.SANDBAG); }
-    for (const [x, z] of [[15, 30], [30, 52], [9, 76]]) setBoth(x, TOP + 1, z, B.BARREL);
-  }
-
-  // Сгоревшая машина: кузов 2 × 4 из металла, кабина посередине, колёса-бочки. Ставится и для синей стороны
-  function burntCar(cx, cz, both = true) {
-    for (const z0 of both ? [cz, mirrorZ(cz) - 3] : [cz]) {
-      for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 3; dz++) {
-        world.set(cx + dx, TOP + 1, z0 + dz, rnd() < 0.3 ? B.CONCRETE_D : B.METAL);
-        if (dz === 1 || dz === 2) world.set(cx + dx, TOP + 2, z0 + dz, rnd() < 0.5 ? B.CONCRETE_D : B.METAL);
-      }
-    }
-  }
-
-  // Домик 8 × 8 (x 4..11, z 44..51), два этажа и плоская крыша с парапетом.
-  // Сквозные двери на обе стороны (как у многоэтажки), окна, лестница у стены, на 2-м этаже — двое боевиков.
-  // oz — сдвиг по z (сейчас всегда 0). Возвращает посты ботов (офлайн).
-  function house(flip, oz) {
-    const X = (lx) => (flip ? mirrorX(4 + lx) : 4 + lx); // lx 0..7 — x внутри домика
-    const Z0 = 44 + oz, Z1 = 51 + oz;
-    const STAIR = 6;                                       // столбец лестницы (у стены, подальше от двери)
-    // полы и крыша (в полу второго этажа — дыра над лестницей)
-    for (let k = 0; k < H.length; k++)
-      for (let lx = 0; lx <= 7; lx++) for (let z = Z0; z <= Z1; z++) {
-        if (k === 1 && lx === STAIR && z >= 46 + oz && z <= 48 + oz) continue;
-        world.set(X(lx), H[k], z, k === 2 ? B.CONCRETE : B.FLOOR);
-      }
-    // стены двух этажей
-    for (let k = 0; k < 2; k++)
-      for (let y = H[k] + 1; y <= H[k] + 3; y++)
-        for (let lx = 0; lx <= 7; lx++) for (let z = Z0; z <= Z1; z++) {
-          const onZ = z === Z0 || z === Z1, onX = lx === 0 || lx === 7;
-          if (!onZ && !onX) continue;
-          const corner = onZ && onX;
-          if (k === 0 && onZ && (lx === 3 || lx === 4) && y <= H[0] + 2) continue;        // дверь 2 × 2
-          const winCol = !corner && (onZ ? lx % 3 !== 0 : (z - Z0) % 3 !== 0);
-          if (winCol && (k === 1 || onX) && y === H[k] + 2) continue;                    // окно: 1 блок, на уровне глаз
-          if (!corner && rnd() < 0.04) continue;                                         // пробоина
-          world.set(X(lx), y, z, rnd() < 0.2 ? B.CONCRETE_D : B.CONCRETE);
-        }
-    // парапет на крыше
-    for (let lx = 0; lx <= 7; lx++) for (let z = Z0; z <= Z1; z++)
-      if ((lx === 0 || lx === 7 || z === Z0 || z === Z1) && rnd() < 0.75) world.set(X(lx), H[2] + 1, z, B.CONCRETE);
-    // лестница из ступенек (v0.26): идёшь по +z без прыжков. Под ступеньками — бетон,
-    // четвёртая ступенька встаёт на место пола второго этажа сразу за дырой
-    for (let i = 0; i < 3; i++) {
-      for (let y = H[0] + 1; y < H[0] + 1 + i; y++) world.set(X(STAIR), y, 46 + oz + i, B.CONCRETE);
-      world.set(X(STAIR), H[0] + 1 + i, 46 + oz + i, B.STAIR_PZ);
-    }
-    world.set(X(STAIR), H[1], 49 + oz, B.STAIR_PZ);
-    // хлам на первом этаже
-    world.set(X(1), H[0] + 1, Z0 + 1, B.CRATE); world.set(X(1), H[0] + 1, Z1 - 1, B.BARREL);
-    // боевики на втором этаже: один у окон на красную сторону, другой — на синюю; ходят вдоль x
-    const px = (lx) => (flip ? XL - (4 + lx + 0.5) : 4 + lx + 0.5); // центр клетки lx
-    const dir = flip ? -1 : 1;
-    return [
-      { x: px(1), y: H[1] + 1, z: Z0 + 1.5, yaw: 0, dx: dir, dz: 0, len: 4 },
-      { x: px(1), y: H[1] + 1, z: Z1 - 0.5, yaw: Math.PI, dx: dir, dz: 0, len: 4 },
-    ];
-  }
-
   // Многоэтажка: 4 этажа + плоская крыша. Перекрытия через 4 блока, внутри — лестница
   // зигзагом (пролёты по 3 ступеньки), окна в два блока, сквозные двери на обе стороны.
   // Угол верхнего этажа обрушен, стены местами пробиты и закопчены.
@@ -664,173 +509,316 @@ function buildMap(world, map = 'field', bots = false) {
   }
 
   // ============================================================
-  // Фланги «Поля» (v0.95, решение владельца: «приоритет флангам»). Карта шире на FLANK с каждой стороны,
-  // прежняя карта (тылы с ангарами, центр с многоэтажкой) — посередине, x OX..OX+47.
-  // Слева — ДЕРЕВНЯ: дорога от ангара, домики, сады, посередине амбар с генератором монеток.
-  // Справа — ПРОМЗОНА: бетонный забор, контейнеры, нефтебаза в тылу, посередине склад с генератором.
-  // Между флангом и центром — живая изгородь (слева) и забор (справа) с проходами: три «коридора» наступления,
-  // а линию обороны центра можно обойти по флангу. Строим только красную половину (z ≤ 95) через setBoth —
-  // синяя зеркальная; амбар и склад поперёк середины — тоже половинками, поэтому симметричны даже пробоины.
-  // Координаты здесь настоящие (x 0..95).
+  // «ЛОЗД» (v1.00, просьба владельца): полуразрушенный город. Улицы сеткой, 16 кварталов с заброшками в 2–5 этажей
+  // (обрушенные углы, пробоины, развалины, дворы), на улицах — «инсталляции»: сгоревшие машины и автобусы, баррикады,
+  // противотанковые ежи, фонари, рекламные щиты, воронки, памятники, павильоны. Посередине — площадь со старой многоэтажкой.
+  // Ангары — за городом: от ворот до первой улицы пустырь ~20 блоков с гаражами и блокпостом (как тылы «Бахмута», только ближе).
+  // Строим КРАСНУЮ половину (z ≤ 95) через setBoth — синяя зеркальная до блока. Координаты настоящие (x 0..95).
+  // Возвращает посты ботов (офлайн): в синих домах у окон, которые смотрят на площадь и красную половину.
   // ============================================================
-  function flanks() {
-    const HALF = WORLD.Z / 2 - 1;                   // 95 — последняя клетка красной половины
-    const RX = OX + XL;                             // 72 — первая клетка правого фланга
+  function city() {
+    const HALF = WORLD.Z / 2 - 1;                 // 95 — последняя клетка красной половины
+    const C0 = 38;                                // первая улица города; от ворот ангара (z 16) до неё — пустырь
+    const COLS = [[2, 16], [22, 42], [53, 73], [79, 93]]; // кварталы по x; между ними улицы, x 43..52 — проспект
+    const ROWS = [[42, 59], [65, 83]];            // кварталы по z; между ними улица z 60..64; z 38..41 — первая улица
+    const SQ = 84;                                // дальше (z 84..95 и зеркально) — площадь
+    const AV = [43, 52];                          // проспект: от ворот ангара через весь город
+    const F = (k) => TOP + 4 * k;                 // высота перекрытия k (0 — пол первого этажа)
+    const top = (x, z) => world.get(x, TOP, z);
+    const STREET = new Set([B.ASPHALT, B.CONCRETE, B.CONCRETE_D, B.FLOOR, B.GRASS, B.DIRT, B.PATH]);
+    // клетка улицы/двора, над которой пусто (сюда можно ставить машину, фонарь, мешки)
+    const open = (x, z) => x >= 1 && x <= WORLD.X - 2 && z >= 17 && z <= HALF &&
+      STREET.has(top(x, z)) && world.get(x, TOP + 1, z) === B.AIR && world.get(x, TOP + 2, z) === B.AIR;
+    const inBlock = (x, z) => COLS.some(([a, b]) => x >= a && x <= b) && ROWS.some(([a, b]) => z >= a && z <= b);
+    const buildings = [];                         // дома с этажами — из них выбираются посты ботов
 
-    // --- Деревенский домик w × d: низ из камня, стены из досок, углы — брёвна, окна, дверь 2 × 2 со стороны дороги
-    // (doorX +1 — дверь в правой стене, −1 — в левой), плоская крыша из досок. ruin — без крыши, стены обвалены.
-    function cottage(x0, z0, w, d, doorX, ruin) {
-      const x1 = x0 + w - 1, z1 = z0 + d - 1, zm = z0 + Math.floor(d / 2) - 1;
+    // ----- Мостовая: пустырь — трава с проплешинами, улицы — разбитый асфальт, площадь — плитка -----
+    for (let x = 1; x <= WORLD.X - 2; x++) for (let z = 17; z <= HALF; z++) {
+      if (top(x, z) !== B.GRASS || world.get(x, TOP + 1, z) !== B.AIR) continue; // уже построено (ангар, многоэтажка)
+      const r = rnd();
+      if (z < C0) { if (r < 0.12) setBoth(x, TOP, z, B.DIRT); continue; }
+      if (inBlock(x, z)) continue;                                                  // кварталы мостим ниже
+      if (z >= SQ) setBoth(x, TOP, z, r < 0.1 ? B.CONCRETE_D : (x + z) % 2 ? B.CONCRETE : B.FLOOR);
+      else setBoth(x, TOP, z, r < 0.06 ? B.DIRT : r < 0.12 ? B.CONCRETE_D : B.ASPHALT);
+    }
+    // дорога от ворот ангара до проспекта: разбитая грунтовка
+    for (let z = 17; z < C0; z++) for (let x = 46; x <= 49; x++) setBoth(x, TOP, z, rnd() < 0.2 ? B.DIRT : B.PATH);
+
+    // ----- Материалы домов: панель, кирпич, камень -----
+    const MATS = [{ wall: B.CONCRETE, alt: B.CONCRETE_D }, { wall: B.HARD, alt: B.CONCRETE_D }, { wall: B.STONE, alt: B.CONCRETE_D }];
+    const mat = () => { const r = rnd(); return MATS[r < 0.5 ? 0 : r < 0.8 ? 1 : 2]; };
+
+    // ----- Заброшка: x0..x0+w-1, z0..z0+d-1, floors этажей (1–5) -----
+    // Перекрытия через 4 блока, окна в 2 блока над подоконником, двери 2×2 с трёх сторон (с восточной — лестница).
+    // Лестница из ступенек у восточной стены, зигзагом до самой крыши (как в многоэтажке). Обрушенный угол — с западной стороны
+    // (подальше от лестницы): верхние 1–2 этажа там сложились, внизу кучи обломков.
+    function house(x0, z0, w, d, floors) {
+      const x1 = x0 + w - 1, z1 = z0 + d - 1, m = mat();
+      const stairs = floors >= 2;
+      const sx = (k) => (k % 2 === 0 ? x1 - 1 : x1 - 2);   // столбец пролёта с этажа k
+      const ruinK = stairs && rnd() < 0.65 ? Math.max(1, floors - 1 - (floors >= 4 && rnd() < 0.5 ? 1 : 0)) : 99; // с какого этажа обрушено
+      const cw = 2 + Math.floor(rnd() * Math.max(1, Math.floor(w / 2) - 1)), cd = 2 + Math.floor(rnd() * Math.max(1, Math.floor(d / 2) - 1));
+      const cHigh = rnd() < 0.5;                            // обрушен дальний (к площади) или ближний угол
+      const inCorner = (x, z) => x < x0 + cw && (cHigh ? z > z1 - cd : z < z0 + cd);
+      const wall = () => (rnd() < 0.18 ? m.alt : m.wall);
+      const mx = x0 + Math.floor(w / 2), mz = z0 + Math.floor(d / 2); // середины стен — двери
+      // перекрытия: 0 — пол, floors — крыша; над каждым пролётом лестницы дыра
+      for (let k = 0; k <= floors; k++) for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+        if (k > 0 && stairs && x === sx(k - 1) && z >= z0 + 2 && z <= z0 + 4) continue;
+        if (k > ruinK && inCorner(x, z)) continue;                    // обрушено
+        if (k === ruinK && inCorner(x, z) && rnd() < 0.5) continue;   // рваный край пола
+        setBoth(x, F(k), z, k === floors ? B.CONCRETE : B.FLOOR);
+      }
+      // стены этажей
+      for (let k = 0; k < floors; k++) for (let y = F(k) + 1; y <= F(k) + 3; y++)
+        for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+          const onZ = z === z0 || z === z1, onX = x === x0 || x === x1;
+          if (!onZ && !onX) continue;
+          const corner = onZ && onX;
+          if (k >= ruinK && inCorner(x, z) && (k > ruinK || y > F(k) + 1 + Math.floor(rnd() * 2))) continue; // рваный обвал
+          if (k === 0 && y <= F(0) + 2 && ((onZ && (x === mx || x === mx - 1)) || (x === x0 && (z === mz || z === mz - 1)))) continue; // двери
+          const win = !corner && (onZ ? (x - x0) % 3 !== 0 : (z - z0) % 3 !== 0);
+          if (win && y > F(k) + 1) continue;                  // проём окна
+          if (win) { setBoth(x, y, z, B.SILL); continue; }    // подоконник-половинка
+          if (!corner && rnd() < 0.05) continue;              // пробоина
+          setBoth(x, y, z, wall());
+        }
+      // парапет на крыше (с дырами)
+      for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++)
+        if ((x === x0 || x === x1 || z === z0 || z === z1) && !(floors > ruinK && inCorner(x, z)) && rnd() < 0.7) setBoth(x, F(floors) + 1, z, m.wall);
+      // лестница: пролёт с этажа k — 3 ступеньки (под ними бетон), четвёртая — в следующем перекрытии сразу за дырой.
+      // Чётные пролёты идут вверх по +z, нечётные — по −z. Последний выводит на крышу
+      if (stairs) for (let k = 0; k < floors; k++) {
+        const x = sx(k), up = k % 2 === 0, st = up ? B.STAIR_PZ : B.STAIR_NZ;
+        for (let i = 0; i < 3; i++) {
+          const z = up ? z0 + 2 + i : z0 + 4 - i;
+          for (let y = F(k) + 1; y < F(k) + 1 + i; y++) setBoth(x, y, z, B.CONCRETE);
+          setBoth(x, F(k) + 1 + i, z, st);
+        }
+        setBoth(x, F(k + 1), up ? z0 + 5 : z0 + 1, st);
+      }
+      // хлам на этажах: не у дверей, не у лестницы, не в последнем ряду у окон на площадь (там ходят боты)
+      for (let k = 0; k < floors; k++) for (let n = 1 + Math.floor(rnd() * 3); n > 0; n--) {
+        const x = x0 + 1 + Math.floor(rnd() * Math.max(1, w - 5)), z = z0 + 1 + Math.floor(rnd() * Math.max(1, d - 4));
+        if (Math.abs(x - mx) <= 1 || Math.abs(z - mz) <= 1 || (k >= ruinK && inCorner(x, z))) continue;
+        if (world.get(x, F(k), z) === B.AIR || world.get(x, F(k) + 1, z) !== B.AIR) continue;
+        const r = rnd();
+        setBoth(x, F(k) + 1, z, r < 0.35 ? B.CRATE : r < 0.55 ? B.BARREL : r < 0.75 ? B.SANDBAG : B.CONCRETE_D);
+      }
+      // обломки обвала: внутри угла и на улице под ним
+      if (ruinK < 99) for (let n = 0; n < 8; n++) {
+        const x = x0 - 2 + Math.floor(rnd() * (cw + 2)), z = cHigh ? z1 - Math.floor(rnd() * cd) : z0 + Math.floor(rnd() * cd);
+        if (open(x, z) || (inCorner(x, z) && world.get(x, F(0) + 1, z) === B.AIR && x > x0 && (cHigh ? z < z1 : z > z0)))
+          setBoth(x, TOP + 1, z, rnd() < 0.7 ? B.CONCRETE_D : m.wall);
+      }
+      if (stairs) buildings.push({ x0, z0, w, d, floors, ruinK, cw, cHigh });
+    }
+
+    // ----- Развалины: дом сложился — горка обломков и уцелевший кусок стены с окнами -----
+    function ruins(x0, x1, z0, z1) {
+      const m = mat(), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, R = Math.min(x1 - x0, z1 - z0) / 2 + 1;
       for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
-        setBoth(x, TOP, z, B.PLANKS);                 // пол
-        const wallX = x === x0 || x === x1, wallZ = z === z0 || z === z1;
-        if (!wallX && !wallZ) continue;
-        const corner = wallX && wallZ;
-        const door = (doorX > 0 ? x === x1 : x === x0) && (z === zm || z === zm + 1);
-        const top = ruin && !corner && rnd() < 0.5 ? TOP + 1 + Math.floor(rnd() * 2) : TOP + 3;
-        for (let y = TOP + 1; y <= top; y++) {
-          if (door && y <= TOP + 2) continue;
-          if (!corner && !door && y === TOP + 2 && (wallX ? (z - z0) % 2 === 1 : (x - x0) % 2 === 1)) continue; // окно
-          setBoth(x, y, z, corner ? B.LOG : y === TOP + 1 ? B.STONE : ruin && rnd() < 0.3 ? B.CONCRETE_D : B.PLANKS);
-        }
+        setBoth(x, TOP, z, B.FLOOR);
+        const h = Math.round((1 - Math.max(Math.abs(x - cx), Math.abs(z - cz)) / R) * 3 + rnd() * 0.9);
+        for (let y = 1; y <= h; y++) setBoth(x, TOP + y, z, rnd() < 0.55 ? B.CONCRETE_D : rnd() < 0.5 ? m.wall : B.CONCRETE);
       }
-      if (!ruin) for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) if (rnd() > 0.08) setBoth(x, TOP + 4, z, B.PLANKS);
-      setBoth(doorX > 0 ? x0 + 1 : x1 - 1, TOP + 1, z0 + 1, rnd() < 0.5 ? B.CRATE : B.BARREL); // хлам в углу
-    }
-    // Низкий заборчик из досок (1 блок — перепрыгнуть можно), кое-где выломан
-    const picket = (x0, x1, z0, z1) => {
-      for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) if (rnd() > 0.2) setBoth(x, TOP + 1, z, B.PLANKS);
-    };
-    // Живая изгородь: листва высотой 2–3 (не перепрыгнуть), кое-где ствол. gaps — где проходы шириной 3 (z начала)
-    function hedge(x0, x1, z0, z1, gaps) {
-      for (let z = z0; z <= Math.min(z1, HALF); z++) {
-        if (gaps.some((g) => z >= g && z < g + 3)) continue;
-        for (let x = x0; x <= x1; x++) {
-          const h = rnd() < 0.5 ? 3 : 2;
-          for (let y = TOP + 1; y <= TOP + h; y++) setBoth(x, y, z, z % 7 === 0 && x === x0 && y <= TOP + 2 ? B.LOG : B.LEAVES);
+      const zw = rnd() < 0.5 ? z0 : z1;                    // уцелевшая стена — вдоль одной стороны
+      for (let x = x0; x <= x1; x++) {
+        const h = 3 + Math.floor(rnd() * 5);
+        for (let y = TOP + 1; y <= TOP + h; y++) {
+          if ((x - x0) % 3 === 1 && (y - TOP) % 4 >= 2) continue; // окна
+          setBoth(x, y, zw, rnd() < 0.2 ? m.alt : m.wall);
         }
       }
     }
-    // Бетонный забор высотой 3 с рваным верхом. alongX — тянется вдоль x (иначе вдоль z); gaps — проходы шириной 3
-    function wall(a0, a1, c, alongX, gaps) {
-      for (let a = a0; a <= a1; a++) {
-        if (gaps.some((g) => a >= g && a < g + 3)) continue;
-        const x = alongX ? a : c, z = alongX ? c : a;
-        if (z > HALF) continue;
-        const h = rnd() < 0.25 ? 2 : 3;
-        for (let y = TOP + 1; y <= TOP + h; y++) setBoth(x, y, z, rnd() < 0.2 ? B.CONCRETE_D : B.CONCRETE);
+
+    // ----- Двор: дерево, хлам, проплешины -----
+    function yard(x0, x1, z0, z1) {
+      if (x1 < x0 || z1 < z0) return;
+      for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) if (rnd() < 0.25) setBoth(x, TOP, z, B.DIRT);
+      if (x1 - x0 >= 4 && z1 - z0 >= 4 && rnd() < 0.7) tree(Math.floor((x0 + x1) / 2), TOP + 1, Math.floor((z0 + z1) / 2));
+      for (let n = Math.floor(rnd() * 3); n > 0; n--) {
+        const x = x0 + Math.floor(rnd() * (x1 - x0 + 1)), z = z0 + Math.floor(rnd() * (z1 - z0 + 1));
+        if (open(x, z)) setBoth(x, TOP + 1, z, rnd() < 0.5 ? B.BARREL : B.CRATE);
       }
     }
-    // Контейнер 2 × 6 вдоль z, высотой h (1 — укрытие, через которое можно перелезть; 2 — нет)
-    const container = (x0, z0, h) => {
-      for (let x = x0; x <= x0 + 1; x++) for (let z = z0; z <= z0 + 5; z++) for (let y = TOP + 1; y <= TOP + h; y++) setBoth(x, y, z, B.METAL);
-    };
-    // Штабель ящиков 2 × 2 высотой h
-    const crates = (x0, z0, h) => {
-      for (let x = x0; x <= x0 + 1; x++) for (let z = z0; z <= z0 + 1; z++) for (let y = TOP + 1; y <= TOP + h; y++) setBoth(x, y, z, B.CRATE);
-    };
 
-    // ================= ЛЕВЫЙ ФЛАНГ — ДЕРЕВНЯ (x 1..23) =================
-    // дорога: от грунтовки у ангара влево, потом вдоль деревни до ворот амбара
-    path([[OX + MX - 2, 27], [OX + 12, 31], [24, 35], [14, 40], [12, 50], [13, 62], [12, 74], [11, 86]]);
-    // домики по обе стороны дороги (дверью к ней)
-    cottage(3, 44, 7, 6, 1, false);
-    cottage(16, 50, 6, 7, -1, false);
-    cottage(3, 58, 7, 7, 1, true);
-    cottage(16, 66, 6, 6, -1, true);
-    cottage(3, 72, 7, 6, 1, false);
-    cottage(16, 78, 6, 6, -1, false);
-    // сады: заборчики и яблони
-    picket(3, 9, 52, 52); picket(3, 9, 67, 67); picket(16, 21, 59, 59); picket(16, 21, 75, 75);
-    for (const [x, z] of [[6, 68], [18, 62], [7, 84], [5, 24], [13, 21], [19, 27], [4, 36]]) tree(x, TOP + 1, z);
-    hill(9, 30, 3);
-    // изгородь между деревней и центром: проходы на z 48, 62, 76 (дальше, у амбара, — открыто: обход линии обороны)
-    hedge(22, 23, 40, 86, [48, 62, 76]);
-
-    // Амбар поперёк середины: x 3..19, z 88..103. Доски на брёвнах, крыша двускатная ступеньками (дыры — свет внутри),
-    // ворота 5 × 3 с обоих торцов, боковые проёмы 4 × 3 (к центру и к лесу), окна под крышей.
-    const BX0 = 3, BX1 = 19, BZ0 = 88, bmid = (BX0 + BX1) / 2;
-    for (let x = BX0; x <= BX1; x++) for (let z = BZ0; z <= HALF; z++) {
-      setBoth(x, TOP, z, B.PLANKS);
-      const roofY = TOP + 6 - Math.floor(Math.abs(x - bmid) / 3); // середина TOP+6, к краям ниже
-      if (rnd() > 0.1) setBoth(x, roofY, z, B.PLANKS);
-      const wallX = x === BX0 || x === BX1, wallZ = z === BZ0;
-      if (!wallX && !wallZ) continue;
-      for (let y = TOP + 1; y < roofY; y++) {
-        if (wallZ && x >= bmid - 2 && x <= bmid + 2 && y <= TOP + 3) continue;   // ворота
-        if (wallX && z >= HALF - 1 && y <= TOP + 3) continue;                    // боковой проём (z 94..97)
-        if (y === TOP + 3 && (wallX ? z % 3 === 0 : x % 3 === 0)) continue;      // окна
-        setBoth(x, y, z, (wallX && z % 4 === 0) || (wallZ && (wallX || x % 4 === 0)) ? B.LOG : B.PLANKS);
+    // ----- Участок квартала: дом (иногда с двором), развалины или пустой двор -----
+    function lot(x0, x1, z0, z1) {
+      const r = rnd();
+      if (r < 0.07) { yard(x0, x1, z0, z1); return; }
+      if (z1 - z0 + 1 > 11) { // глубокий участок — дом к улице, за ним двор
+        const dd = 8 + Math.floor(rnd() * 2);
+        if (rnd() < 0.5) { yard(x0, x1, z0, z1 - dd); z0 = z1 - dd + 1; } else { yard(x0, x1, z0 + dd, z1); z1 = z0 + dd - 1; }
       }
+      if (x1 - x0 + 1 > 8 && rnd() < 0.4) { if (rnd() < 0.5) x0++; else x1--; } // не все дома в линию
+      if (r < 0.2) { ruins(x0, x1, z0, z1); return; }
+      const w = x1 - x0 + 1, d = z1 - z0 + 1, p = rnd();
+      const floors = w < 7 || d < 7 ? 1 : p < 0.15 ? 2 : p < 0.5 ? 3 : p < 0.85 ? 4 : 5; // маленький — лавка в один этаж
+      house(x0, z0, w, d, floors);
     }
-    // внутри — штабеля ящиков (укрытия), генератор монеток посередине
-    crates(5, 91, 2); crates(15, 91, 1); crates(6, 94, 1);
+
+    // ----- Кварталы: по краю тротуар, внутри 1–4 участка -----
+    for (const [qx0, qx1] of COLS) for (const [qz0, qz1] of ROWS) {
+      for (let x = qx0; x <= qx1; x++) for (let z = qz0; z <= qz1; z++) {
+        const edge = x === qx0 || x === qx1 || z === qz0 || z === qz1;
+        setBoth(x, TOP, z, edge ? (rnd() < 0.12 ? B.CONCRETE_D : B.CONCRETE) : rnd() < 0.2 ? B.DIRT : B.GRASS);
+      }
+      const x0 = qx0 + 1, x1 = qx1 - 1, z0 = qz0 + 1, z1 = qz1 - 1;
+      const xs = x1 - x0 + 1 >= 17 ? (() => { const a = 8 + Math.floor(rnd() * 3); return [[x0, x0 + a - 1], [x0 + a + 1, x1]]; })() : [[x0, x1]];
+      const zs = z1 - z0 + 1 >= 15 && rnd() < 0.75
+        ? (() => { const a = 7 + Math.floor(rnd() * 2), g = 1 + Math.floor(rnd() * 2); return [[z0, z0 + a - 1], [z0 + a + g, z1]]; })() : [[z0, z1]];
+      for (const [a, b] of xs) for (const [c, e] of zs) lot(a, b, c, e);
+    }
+
+    // ============ Инсталляции на улицах ============
+    // Сгоревшая машина 2×4 вдоль z (или x) — только на свободной мостовой
+    const car = (cx, cz, alongX) => {
+      const cells = [];
+      for (let a = 0; a <= 1; a++) for (let b = 0; b <= 3; b++) cells.push(alongX ? [cx + b, cz + a, b] : [cx + a, cz + b, b]);
+      if (!cells.every(([x, z]) => open(x, z))) return;
+      for (const [x, z, b] of cells) {
+        setBoth(x, TOP + 1, z, rnd() < 0.3 ? B.CONCRETE_D : B.METAL);
+        if (b === 1 || b === 2) setBoth(x, TOP + 2, z, rnd() < 0.5 ? B.CONCRETE_D : B.METAL);
+      }
+    };
+    // Сгоревший автобус 3×9 вдоль z: низ сплошной, борта с выбитыми окнами, крыша в дырах
+    const bus = (x0, z0) => {
+      for (let x = x0; x <= x0 + 2; x++) for (let z = z0; z <= z0 + 8; z++) if (!open(x, z)) return;
+      for (let x = x0; x <= x0 + 2; x++) for (let z = z0; z <= z0 + 8; z++) {
+        setBoth(x, TOP + 1, z, rnd() < 0.3 ? B.CONCRETE_D : B.METAL);
+        const side = x !== x0 + 1 || z === z0 || z === z0 + 8;
+        if (side && !((z - z0) % 2 === 1 && x !== x0 + 1)) setBoth(x, TOP + 2, z, rnd() < 0.4 ? B.CONCRETE_D : B.METAL);
+        if (rnd() < 0.7) setBoth(x, TOP + 3, z, rnd() < 0.4 ? B.CONCRETE_D : B.METAL);
+      }
+    };
+    // Фонарь: столб из металла и лампа; четверть — повалены поперёк улицы
+    const lamp = (x, z, dir) => {
+      if (!open(x, z)) return;
+      if (rnd() < 0.25) { for (let l = 0; l < 4 && open(x + dir * l, z); l++) setBoth(x + dir * l, TOP + 1, z, B.METAL); return; }
+      for (let y = TOP + 1; y <= TOP + 4; y++) setBoth(x, y, z, B.METAL);
+      setBoth(x, TOP + 5, z, B.LAMP);
+    };
+    // Баррикада поперёк улицы: мешки в 2 ряда по высоте, два прохода
+    const barricade = (x0, x1, z) => {
+      const g1 = x0 + 1 + Math.floor(rnd() * (x1 - x0 - 3)), g2 = x0 + Math.floor(rnd() * (x1 - x0));
+      for (let x = x0; x <= x1; x++) {
+        if (x === g1 || x === g1 + 1 || x === g2) continue;
+        if (!open(x, z)) continue;
+        setBoth(x, TOP + 1, z, rnd() < 0.15 ? B.CONCRETE : B.SANDBAG);
+        if (rnd() < 0.7) setBoth(x, TOP + 2, z, B.SANDBAG);
+      }
+    };
+    // Противотанковые ежи: металлические «кресты» по 2 блока в шахматном порядке
+    const hedgehogs = (x0, x1, z) => {
+      for (let x = x0; x <= x1; x += 3) {
+        const zz = z + ((x / 3) % 2 ? 1 : 0);
+        if (!open(x, zz)) continue;
+        setBoth(x, TOP + 1, zz, B.METAL);
+        if (open(x + 1, zz)) setBoth(x + 1, TOP + 2, zz, B.METAL);
+      }
+    };
+    // Рекламный щит: две ноги и дощатое полотно 5×2 (с дырами)
+    const billboard = (x0, z) => {
+      for (let x = x0; x <= x0 + 4; x++) if (!open(x, z)) return;
+      for (const x of [x0, x0 + 4]) for (let y = TOP + 1; y <= TOP + 3; y++) setBoth(x, y, z, B.METAL);
+      for (let x = x0; x <= x0 + 4; x++) for (const y of [TOP + 4, TOP + 5]) if (rnd() < 0.85) setBoth(x, y, z, B.PLANKS);
+    };
+    // Воронка в асфальте: яма 1–2 блока, по краю обломки
+    const crater = (cx, cz, r) => {
+      for (let x = Math.floor(cx - r - 1); x <= Math.ceil(cx + r + 1); x++) for (let z = Math.floor(cz - r - 1); z <= Math.ceil(cz + r + 1); z++) {
+        if (!open(x, z) || inBlock(x, z)) continue;
+        const dd = Math.hypot(x + 0.5 - cx, z + 0.5 - cz);
+        if (dd < r) {
+          const depth = dd < r * 0.5 ? 2 : 1;
+          for (let k = 0; k < depth; k++) setBoth(x, TOP - k, z, B.AIR);
+          setBoth(x, TOP - depth, z, rnd() < 0.5 ? B.DIRT : B.MUD);
+        } else if (dd < r + 0.9 && rnd() < 0.4) setBoth(x, TOP + 1, z, B.CONCRETE_D);
+      }
+    };
+    // Памятник на площади: постамент 3×3, колонна, фигура с отбитой рукой
+    const monument = (x, z) => {
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) setBoth(x + dx, TOP + 1, z + dz, B.STONE);
+      for (let y = TOP + 2; y <= TOP + 3; y++) setBoth(x, y, z, B.STONE);
+      for (let y = TOP + 4; y <= TOP + 5; y++) setBoth(x, y, z, B.CONCRETE);
+      setBoth(x + 1, TOP + 5, z, B.CONCRETE);
+      setBoth(x - 1, TOP + 2, z + 2, B.CONCRETE_D); // отбитый кусок у постамента
+    };
+
+    // проспект: фонари по обеим сторонам, машины, автобус, баррикады, ежи
+    for (let z = C0 + 2; z < SQ; z += 9) { lamp(AV[0], z, 1); lamp(AV[1], z + 4, -1); }
+    car(45, 47); car(49, 55); car(46, 69, false); car(48, 78);
+    bus(48, 43);
+    barricade(AV[0] + 1, AV[1] - 1, 62);
+    barricade(AV[0] + 1, AV[1] - 1, 80);
+    // поперечные улицы: машины, щиты, баррикады
+    car(5, 39, true); car(27, 61, true); car(60, 40, true); car(84, 62, true); car(66, 61, true);
+    bus(18, 50);
+    bus(75, 68);
+    barricade(17, 21, 46); barricade(74, 78, 72); barricade(3, 15, 61);
+    billboard(30, 40); billboard(82, 63);
+    // воронки на перекрёстках и улицах
+    crater(19.5, 62.5, 2); crater(76.5, 39.5, 1.8); crater(47.5, 63, 2.3); crater(8, 62.5, 1.6); crater(60, 62, 1.7); crater(19.5, 75, 1.5);
+    // площадь: памятники, павильоны с генераторами, мешки
+    monument(24, 88); monument(71, 88);
+    for (const [x0, x1] of [[8, 14], [80, 86]]) { // павильон (остановка/рынок): металлическая крыша на столбах, через середину площади
+      for (const x of [x0, x1]) for (let y = TOP + 1; y <= TOP + 3; y++) setBoth(x, y, 92, B.METAL);
+      for (let x = x0; x <= x1; x++) for (let z = 92; z <= HALF; z++) if (rnd() < 0.85) setBoth(x, TOP + 4, z, B.METAL);
+    }
+    barricade(30, 38, 86); barricade(57, 65, 86);
+    for (const [x, z] of [[35, 93], [60, 94], [5, 89], [90, 90]]) if (open(x, z)) setBoth(x, TOP + 1, z, B.BARREL);
+    // генераторы монеток в павильонах: z 96 и 95 — один чуть ближе к синим, другой к красным (честно)
     world.set(FLANK_GEN[0][0], TOP, FLANK_GEN[0][1], B.GOLD_PAD);
-
-    // ================= ПРАВЫЙ ФЛАНГ — ПРОМЗОНА (x 72..94) =================
-    // дорога: от грунтовки у ангара вправо, через ворота промзоны до склада
-    path([[OX + MX + 3, 27], [OX + MX + 13, 31], [RX, 34], [RX + 11, 38], [RX + 11, 86]]);
-    // нефтебаза в тылу: две цистерны (круглые, из металла) и бочки
-    for (const [cx, cz, r] of [[RX + 7, 25, 2.6], [RX + 16, 31, 2.2]])
-      for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) for (let z = Math.floor(cz - r); z <= Math.ceil(cz + r); z++)
-        if (Math.hypot(x + 0.5 - cx, z + 0.5 - cz) < r) for (let y = TOP + 1; y <= TOP + 4; y++) setBoth(x, y, z, B.METAL);
-    for (const [x, z] of [[RX + 11, 22], [RX + 12, 22], [RX + 12, 23], [RX + 3, 31], [RX + 20, 24]]) setBoth(x, TOP + 1, z, B.BARREL);
-    // забор промзоны: поперёк (z 40, ворота на дороге) и вдоль центра (x 73, проходы на z 50, 64, 78)
-    wall(RX + 1, WORLD.X - 2, 40, true, [RX + 9, RX + 12]);
-    wall(41, 86, RX + 1, false, [50, 64, 78]);
-    // контейнеры и ящики — укрытия на подходе к складу
-    container(RX + 4, 45, 2); container(RX + 17, 47, 2); container(RX + 5, 57, 1); container(RX + 16, 60, 2);
-    container(RX + 4, 70, 2); container(RX + 18, 73, 1); container(RX + 15, 80, 1);
-    crates(RX + 13, 52, 2); crates(RX + 7, 65, 1); crates(RX + 13, 68, 2);
-    for (const [x, z] of [[RX + 8, 52], [RX + 9, 53], [RX + 20, 57], [RX + 3, 81]]) setBoth(x, TOP + 1, z, B.BARREL);
-
-    // Склад поперёк середины: x 75..92, z 87..104. Бетонные стены высотой 5, крыша из металла с дырами,
-    // ворота 6 × 4 с обоих торцов, боковые проёмы (к центру — 6, к лесу — 4), окна под крышей.
-    const WX0 = RX + 3, WX1 = RX + 20, WZ0 = 87, wmid = (WX0 + WX1) / 2;
-    for (let x = WX0; x <= WX1; x++) for (let z = WZ0; z <= HALF; z++) {
-      setBoth(x, TOP, z, B.CONCRETE);
-      if (rnd() > 0.12) setBoth(x, TOP + 6, z, B.METAL);
-      const wallX = x === WX0 || x === WX1, wallZ = z === WZ0;
-      if (!wallX && !wallZ) continue;
-      for (let y = TOP + 1; y <= TOP + 5; y++) {
-        if (wallZ && Math.abs(x - wmid) < 3 && y <= TOP + 4) continue;              // ворота
-        if (wallX && z >= HALF - (x === WX0 ? 2 : 1) && y <= TOP + 3) continue;      // боковые проёмы
-        if (y === TOP + 4 && (wallX ? z % 3 === 0 : x % 3 === 0)) continue;           // окна
-        setBoth(x, y, z, rnd() < 0.2 ? B.CONCRETE_D : B.CONCRETE);
-      }
-    }
-    // внутри — ящики и контейнер (укрытия), генератор монеток посередине
-    crates(WX0 + 3, 91, 2); crates(WX1 - 4, 90, 1); container(WX1 - 3, 92, 1); crates(WX0 + 2, 94, 1);
     world.set(FLANK_GEN[1][0], TOP, FLANK_GEN[1][1], B.GOLD_PAD);
+
+    // ============ Пустырь между ангаром и городом ============
+    // Гаражи: ряд боксов 4×5 (ворота к городу), у некоторых провалилась крыша
+    const garages = (x0, n, z0) => {
+      for (let g = 0; g < n; g++) {
+        const gx = x0 + g * 4, fallen = rnd() < 0.3;
+        for (let x = gx; x <= gx + 4; x++) for (let z = z0; z <= z0 + 4; z++) {
+          setBoth(x, TOP, z, B.CONCRETE);
+          const wallCell = x === gx || x === gx + 4 || z === z0;
+          for (let y = TOP + 1; y <= TOP + 3; y++) {
+            if (z === z0 + 4 && x > gx && x < gx + 4 && y <= TOP + 2) continue; // ворота
+            if (wallCell || z === z0 + 4) setBoth(x, y, z, rnd() < 0.15 ? B.CONCRETE_D : B.CONCRETE);
+          }
+          if (!fallen || rnd() < 0.4) setBoth(x, TOP + 4, z, B.METAL);
+        }
+      }
+    };
+    garages(4, 6, 21); garages(68, 6, 21);
+    for (const [x, z, r] of [[14, 31, 3], [82, 31, 3]]) hill(x, z, r);
+    for (const [x, z] of [[33, 25], [62, 27], [30, 33], [66, 34], [8, 34], [89, 35]]) if (open(x, z)) tree(x, TOP + 1, z);
+    // блокпост у въезда в город: мешки по сторонам дороги, бетонные блоки, ежи поперёк пустыря (дорога и тропы — свободны)
+    for (const x0 of [42, 51]) for (let x = x0; x < x0 + 3; x++) for (const z of [33, 34]) if (open(x, z)) {
+      setBoth(x, TOP + 1, z, B.SANDBAG); if (z === 33) setBoth(x, TOP + 2, z, B.SANDBAG);
+    }
+    for (const x of [44, 52]) if (open(x, 30)) { setBoth(x, TOP + 1, 30, B.CONCRETE); setBoth(x, TOP + 2, 30, B.CONCRETE); }
+    hedgehogs(3, 38, 36); hedgehogs(57, 92, 36);
+    car(36, 28); car(56, 24, true);
+
+    // ============ Посты ботов (офлайн): в синих домах, ближних к площади, у окон на красных ============
+    // Дом строился на красной половине — синий двойник зеркальный: ряд у дальней (к площади) стены z1−1 → mirrorZ(z1 − 1).
+    // Ходят вдоль x, не заходя на лестницу (последние 2 столбца) и на обвал (если обрушен дальний угол).
+    const posts = [];
+    const cand = buildings.slice().sort((a, b) => (b.z0 + b.d) - (a.z0 + a.d));
+    for (const b of cand.slice(0, 10)) {
+      const k = b.floors >= 4 ? 2 : 1, x1 = b.x0 + b.w - 1, z1 = b.z0 + b.d - 1;
+      const px = b.cHigh && k >= b.ruinK ? b.x0 + b.cw : b.x0 + 1;
+      posts.push({ x: px + 0.5, y: F(k) + 1, z: mirrorZ(z1 - 1) + 0.5, yaw: 0, dx: 1, dz: 0, len: Math.max(1, x1 - 3 - px) });
+    }
+    return posts;
   }
 
-  // ----- Тропинки: «протоптанные» дорожки по траве, как будто тут часто ходят -----
-  // Ведём ломаную по точкам; кое-где дорожка шире на клетку, чтобы не была как по линейке.
-  // Тропинка ложится только на траву, над которой пусто (под кроватью, деревом, машинами — нет).
-  const tread = (x, z) => {
-    if (world.get(x, TOP, z) === B.GRASS && world.get(x, TOP + 1, z) === B.AIR) setBoth(x, TOP, z, B.PATH);
-  };
-  function path(points) {
-    for (let i = 0; i + 1 < points.length; i++) {
-      let [x, z] = points[i];
-      const [x1, z1] = points[i + 1];
-      tread(x, z);
-      while (x !== x1 || z !== z1) {
-        // шаг по той оси, где осталось идти дальше (дорожка без «дыр» по диагонали)
-        if (Math.abs(x1 - x) >= Math.abs(z1 - z)) x += Math.sign(x1 - x); else z += Math.sign(z1 - z);
-        tread(x, z);
-        if (rnd() < 0.3) { const s = rnd() < 0.5 ? 1 : -1; if (rnd() < 0.5) tread(x + s, z); else tread(x, z + s); }
-      }
-    }
-  }
   if (duel) rear();  // тыл «Бахмута»: ангар, дорога к своей траншее (с обеих сторон)
-  else bedsRear();   // тыл «Поля» (v0.85): ангар, дорога к центру, укрытия в поле
+  else hangar();     // «Лозд»: ангары у торцов, пустырь и город вокруг — city() ниже
 
   // Охрана синего ангара (офлайн, v0.99): трое у их кровати — ходят по ангару лицом к воротам (yaw 0 — на −z, к красным)
   const guard = (x, z, len) => ({ x: x + 0.5, y: TOP + 1, z: mirrorZ(z) + 0.5, yaw: 0, dx: 1, dz: 0, len });
   mobs.push(guard(MX + 5, 6, 3), guard(MX - 8, 9, 3), guard(MX - 1, 14, 2));
   world = realWorld; // дальше — настоящие координаты
-  if (OX) flanks();  // «Поле» (v0.95): деревня слева, промзона справа
+  const cityPosts = duel ? [] : city(); // «Лозд» (v1.00): город, пустырь, посты ботов в синих домах
 
   // ----- Описание карты для правил игры -----
   MAP.spawns = [
@@ -864,7 +852,8 @@ function buildMap(world, map = 'field', bots = false) {
     for (const sh of MAP.shops) if (sh) { sh.x += OX; sh.face.x += OX; }
     for (const g of MAP.gens) g.x += OX;
     for (const m of mobs) m.x += OX;
-    // генераторы флангов: в амбаре деревни и на складе промзоны. z 96 и 95 — один чуть ближе к синим, другой к красным (честно)
+    mobs.push(...cityPosts); // посты города — уже в настоящих координатах
+    // генераторы в павильонах по краям площади. z 96 и 95 — один чуть ближе к синим, другой к красным (честно)
     MAP.gens.push({ type: 'flank_coin', team: -1, x: FLANK_GEN[0][0], y: TOP + 1, z: FLANK_GEN[0][1] },
       { type: 'flank_coin', team: -1, x: FLANK_GEN[1][0], y: TOP + 1, z: FLANK_GEN[1][1] });
   }

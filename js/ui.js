@@ -425,7 +425,7 @@ const UI = {
     $('endText').textContent = `Победили «${TEAMS[winner].name}».`;
     if (Game.single()) {
       const sec = Math.floor(Game.time - Game.huntStart), tr = Game.map === 'trench';
-      $('endTitle').textContent = won ? (tr ? '🏆 БАХМУТ ВЗЯТ!' : '🏆 ПОЛЕ ЗА ТОБОЙ!') : 'Поражение';
+      $('endTitle').textContent = won ? (tr ? '🏆 БАХМУТ ВЗЯТ!' : '🏆 ЛОЗД ВЗЯТ!') : 'Поражение';
       $('endText').textContent = won
         ? `Кровать врага сломана, все добиты за ${clockText(sec)}. Убито врагов: ${Game.kills}. Смертей: ${Game.deaths}.`
         : `Ты погиб, а кровать не стояла. Убито врагов: ${Game.kills}.`;
