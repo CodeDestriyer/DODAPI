@@ -221,7 +221,7 @@ const Drone = {
     const hit = this.sweep(d.pos, d.vel, dt);
     if (hit) {
       this.explode(d, hit.at, hit.wall, hit.dir, hit.direct);
-      if (hit.car) Car.directHit(hit.car.team);
+      if (hit.car) Car.directHit(hit.car.team, hit.car.kind);
       return;
     }
     d.pos.addScaledVector(d.vel, dt);
@@ -262,11 +262,11 @@ const Drone = {
     if (mob && mob.dist < hd) { hd = mob.dist; hitWall = null; direct = mob.i; }
     const sol = Soldiers.rayHit(pos, dir, Math.min(hd, reach));
     if (sol && sol.dist < hd) { hd = sol.dist; hitWall = null; direct = 'S' + sol.s.id; }
-    // вездеход (v0.86): врезался прямо в машину — экипаж погибает, машина горит (Car.directHit)
+    // машина (v0.86): врезался прямо в машину — экипаж погибает, машина горит (Car.directHit)
     let carHit = null;
     const car = Car.rayHitAny(pos, dir, Math.min(hd + 0.3, reach));
     if (car && car.dist <= hd + 0.3) { carHit = car; if (car.dist < hd) { hd = car.dist; hitWall = null; direct = null; } }
-    if (direct === 'remote' && G.remote.sit && Car.others.has(G.enemyTeam())) carHit = { team: G.enemyTeam() };
+    if (direct === 'remote' && G.remote.sit) carHit = Car.enemyCar(G.enemyTeam(), G.remote.pos) || carHit; // сидит — его машина ближайшая к нему
     if (hd > reach) return null;
     return { at: pos.clone().addScaledVector(dir, Math.max(0, hd - R * 0.5)), wall: hitWall, dir, direct, car: carHit };
   },
@@ -555,7 +555,7 @@ const Drone = {
     const hit = this.sweep(b.pos, b.vel, dt);
     if (hit) {
       this.botExplode(b, hit.at, hit.wall, hit.dir, hit.direct);
-      if (hit.car) Car.directHit(hit.car.team);
+      if (hit.car) Car.directHit(hit.car.team, hit.car.kind);
       return;
     }
     b.pos.addScaledVector(b.vel, dt);

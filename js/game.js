@@ -630,12 +630,12 @@ const Game = {
         let carHit = null;
         const car = Car.rayHitAny(r.pos, r.dir, Math.min(dist + 0.3, step));
         if (car && car.dist <= dist + 0.3) { carHit = car; if (car.dist < dist) { dist = car.dist; hitWall = null; direct = null; } }
-        if (direct === 'remote' && this.remote.sit && Car.others.has(this.enemyTeam())) carHit = { team: this.enemyTeam() };
+        if (direct === 'remote' && this.remote.sit) carHit = Car.enemyCar(this.enemyTeam(), this.remote.pos) || carHit; // сидит — его машина ближайшая к нему
         if (dist <= step || (r.life -= dt) <= 0) {
           const at = r.pos.clone().addScaledVector(r.dir, Math.min(dist, step));
           App.scene.remove(r.m);
           this.rocketBoom(r.id, at, hitWall, r.dir, dist <= step ? direct : null);
-          if (carHit && dist <= step) Car.directHit(carHit.team);
+          if (carHit && dist <= step) Car.directHit(carHit.team, carHit.kind);
           return false;
         }
       } else if ((r.life -= dt) <= 0) { App.scene.remove(r.m); return false; } // чужая — ждём 'boom', но не вечно
@@ -1320,8 +1320,8 @@ const Game = {
       const price = this.free ? 0 : item.cost.coin, coins = this.coins();
       return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { soldier: true };
     }
-    if (item.car) { // вездеход тоже не в инвентарь — приезжает на базу (v0.81). Один на игрока
-      if (Car.mine) return { why: 'owned', msg: CAR.name + ' у тебя уже есть', line: 'have' };
+    if (item.car) { // машина не в инвентарь — приезжает на базу (v0.81). Каждого вида — одна на игрока (v1.11: вездеход и пикап)
+      if (Car.my[item.car]) return { why: 'owned', msg: CARS[item.car].name + ' у тебя уже есть', line: 'have' };
       const price = this.free ? 0 : item.cost.coin, coins = this.coins();
       return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { car: true };
     }
@@ -1369,10 +1369,10 @@ const Game = {
       return;
     }
     if (plan.car) {
-      if (!Car.buy()) { UI.shopMsg('У базы нет места для машины — отойди, освободи площадку'); UI.shopResult(i, false); Sound.play('deny'); return; }
+      if (!Car.buy(item.car)) { UI.shopMsg('У базы нет места для машины — отойди, освободи площадку'); UI.shopResult(i, false); Sound.play('deny'); return; }
       this.pay(item.cost.coin);
-      UI.shopMsg(CAR.name + ' ждёт у базы! Подойди — ПКМ по нему или F');
-      UI.feed(CAR.name + ' ждёт у базы: ПКМ по нему или F рядом — сесть');
+      UI.shopMsg(CARS[item.car].name + ' ждёт у базы!');
+      UI.feed(CARS[item.car].name + ' ждёт у базы');
       tr.react('buy');
       Sound.play('coin');
       UI.hud();
@@ -1440,7 +1440,7 @@ const Game = {
         Car.onNet(m, this.enemyTeam());
         break;
       case 'carHit': // соперник попал ракетой/дроном прямо в мою машину (v0.86) — сгорает, я в ней — тоже
-        if (m.team === this.myTeam) Car.destroyMine(true);
+        if (m.team === this.myTeam) Car.destroyMine(m.kd || (Car.cur ? Car.cur.kind : 'jeep'), true);
         break;
       case 'carWreck': // машина соперника сгорела — остов вот здесь (v0.86)
         Car.onWreck(m, this.enemyTeam());

@@ -448,17 +448,17 @@ const Soldiers = {
     return cells ? Math.hypot(cells[0][0] + 0.5 - pos.x, cells[0][2] + 0.5 - pos.z) : 0;
   },
 
-  // Клетки, где стоят вездеходы (v0.93): машина твёрдая, а поиск пути о ней не знает — без этого боец
+  // Клетки, где стоят машины (v0.93): машина твёрдая, а поиск пути о ней не знает — без этого боец
   // упирался в борт, вместо того чтобы обойти к нужной двери. Свои «тут не пройти» добавит plan
   carBan(s) {
     const ban = new Map(), p = s.body.pos, m = 0.25; // m — запас: полтела бойца
     for (const c of Car.solids()) {
       if (Math.hypot(c.pos.x - p.x, c.pos.z - p.z) > 40) continue;
-      const R = Math.ceil(CAR.length / 2 + 1), cx = Math.floor(c.pos.x), cz = Math.floor(c.pos.z), cy = Math.floor(c.pos.y + 0.55);
+      const R = Math.ceil(c.len / 2 + 1), cx = Math.floor(c.pos.x), cz = Math.floor(c.pos.z), cy = Math.floor(c.pos.y + 0.55);
       const co = Math.cos(c.yaw), si = Math.sin(c.yaw);
       for (let x = cx - R; x <= cx + R; x++) for (let z = cz - R; z <= cz + R; z++) {
         const dx = x + 0.5 - c.pos.x, dz = z + 0.5 - c.pos.z;
-        if (Math.abs(dx * co - dz * si) > CAR.width / 2 + m || Math.abs(dx * si + dz * co) > CAR.length / 2 + m) continue;
+        if (Math.abs(dx * co - dz * si) > CAR.width / 2 + m || Math.abs(dx * si + dz * co) > c.len / 2 + m) continue;
         for (const y of [cy - 1, cy, cy + 1]) ban.set(this.key(x, y, z), Infinity);
       }
     }
@@ -621,7 +621,7 @@ const Soldiers = {
     }
     // ----- за ним место в вездеходе: идём к двери, дошли и машина почти стоит — садимся -----
     if (!riding && s.seat) {
-      const c = Car.mine, d = c && this.door(c, s.seat, s.body);
+      const c = Car.cur && Car.cur.kind === s.carKind ? Car.cur : null, d = c && this.door(c, s.seat, s.body);
       if (!d) s.seat = null; // к двери не подойти (машина у стены) — пешком
       else {
         goal = d; want = true;
@@ -767,7 +767,7 @@ const Soldiers = {
       s.pitch = 0;
       if (s.dig) s.yaw = Math.atan2(-(s.dig.x + 0.5 - pos.x), -(s.dig.z + 0.5 - pos.z));
       else if (dir) s.yaw = Math.atan2(-dir.x, -dir.z);
-      else if (s.ride && Car.mine) s.yaw = Car.mine.yaw; // едет — смотрит вперёд
+      else if (s.ride && Car.my[s.carKind]) s.yaw = Car.my[s.carKind].yaw; // едет — смотрит вперёд
     }
     s.view.root.position.copy(pos);
     s.view.setTarget(pos.x, pos.y, pos.z, s.yaw);
@@ -873,9 +873,9 @@ const Soldiers = {
     const list = [], c = MAP.chests[s.team];
     if (c && s.team === Game.myTeam && Inv.count(Game.chest, 'fpv'))
       list.push({ kind: 'chest', at: 'box', p: new THREE.Vector3(c.x + 0.5, c.y, c.z + 0.5), r: UAV.reach, cells: Game.chest });
-    const car = Car.mine;
-    if (car && Inv.count(car.cells, 'fpv') && Math.abs(car.speed) < 1) // едущую машину не догоняет
-      list.push({ kind: 'chest', at: 'car', p: car.pos.clone(), r: Math.max(CAR.width, CAR.length) / 2 + UAV.reach, cells: car.cells });
+    for (const car of Car.mine()) // хранилища моих машин (вездеход, пикап)
+      if (Inv.count(car.cells, 'fpv') && Math.abs(car.speed) < 1) // едущую машину не догоняет
+        list.push({ kind: 'chest', at: 'car', p: car.pos.clone(), r: Math.max(CAR.width, Car.spec(car).length) / 2 + UAV.reach, cells: car.cells });
     let best = null, bd = Infinity;
     for (const o of list) {
       const d = Math.hypot(o.p.x - pos.x, o.p.z - pos.z);
@@ -903,7 +903,7 @@ const Soldiers = {
       if (Math.hypot(c.p.x - pos.x, c.p.z - pos.z) <= c.r + 0.6 && Math.abs(c.p.y - pos.y) < 2) {
         if (Inv.take(c.cells, 'fpv', 1)) {
           s.uavHas = true;
-          UI.feed(`Оператор БПЛА взял дрон из ${c.at === 'car' ? 'кузова пикапа' : 'сундука'}`);
+          UI.feed(`Оператор БПЛА взял дрон из ${c.at === 'car' ? 'машины' : 'сундука'}`);
           Sound.play('click', { x: pos.x - 0.5, y: pos.y + 0.5, z: pos.z - 0.5 });
           if (Game.chestOpen && UI.chestCells === c.cells) UI.renderInv(); // ты как раз смотришь в этот сундук
         }
@@ -1280,7 +1280,7 @@ const Soldiers = {
   // СЕТЬ
   // ============================================================
   // Хозяин рассылает своих: [id, x, y, z, yaw, наклон, здоровье, медик: 0 — нет, 1 — с АК, 2 — бинтует,
-  //   место в вездеходе: 0 — идёт пешком, иначе номер в Car.SEATS + 1 (v0.93), 1 — сержант (v0.97),
+  //   место в вездеходе: 0 — идёт пешком, иначе номер в Car.seatList() + 1 ('вид:место', v1.11), 1 — сержант (v0.97),
   //   оператор БПЛА (v1.05): 0 — нет, 1 — с АК, 2 — ведёт дрон (пульт в руках)]
   broadcast(dt) {
     if (!Net.peers.size || (this.sendT -= dt) > 0) return;
@@ -1289,7 +1289,7 @@ const Soldiers = {
     if (!mine.length && !this.sentAny) return;
     this.sentAny = mine.length > 0;
     const r = (v) => Math.round(v * 100) / 100;
-    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp, s.medic ? (s.healing ? 2 : 1) : 0, s.ride ? Object.keys(Car.SEATS).indexOf(s.ride) + 1 : 0, s.sgt ? 1 : 0, s.uav ? (s.uavD ? 2 : 1) : 0]) });
+    Net.send({ t: 'sol', s: mine.map((s) => [s.id, r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), r(s.yaw), r(s.pitch), s.hp, s.medic ? (s.healing ? 2 : 1) : 0, s.ride ? Car.seatList().indexOf(s.carKind + ':' + s.ride) + 1 : 0, s.sgt ? 1 : 0, s.uav ? (s.uavD ? 2 : 1) : 0]) });
   },
 
   // Пришёл список рядовых соперника
@@ -1307,9 +1307,10 @@ const Soldiers = {
       if (s.uav) s.view.setPilot(uav === 2);
       s.view.setSergeant(!!sgt); // лычки сержанта видит и соперник
       // сидит в машине соперника: место ставит Car.updateOthers → seatIn (без отставания от машины)
-      s.ride = seat ? Object.keys(Car.SEATS)[seat - 1] || null : null;
+      const sk = seat ? (Car.seatList()[seat - 1] || '').split(':') : []; // 'вид:место' (v1.11)
+      s.carKind = sk[0] || null; s.ride = sk[1] || null;
       s.view.sit = !!s.ride;
-      if (s.ride && !Car.others.has(team)) s.view.seatYaw = yaw; // машины не видно — хоть сидит лицом туда же
+      if (s.ride && !Car.others.has(team + ':' + s.carKind)) s.view.seatYaw = yaw; // машины не видно — хоть сидит лицом туда же
     }
     // кого нет в списке — убрали (новый матч)
     for (const s of this.list) if (!s.mine && s.alive && !seen.has(s.id)) { s.alive = false; s.removeT = 0; s.view.setAlive(false); }
@@ -1362,14 +1363,15 @@ const Soldiers = {
   // ============================================================
   // ВЕЗДЕХОД (v0.93): рядовые «за мной» садятся к тебе на свободные места
   // ============================================================
-  // Раздать места: ты сидишь в своей машине — свободное пассажирское (не твоё) получает ближайший рядовой «за мной».
-  // За руль не садятся. v1.09: машина — пикап, место для бойца одно (в кузове — ящики, не люди). Ты вышел / умер / машины нет / приказ другой — высаживаются.
+  // Раздать места: ты сидишь в своей машине — её свободные места для бойцов (Car.KIND.crew, не твоё) получают ближайшие рядовые «за мной»:
+  // в вездеходе — два задних, в пикапе — пассажирское (в кузове ящики, не люди). За руль не садятся.
+  // Ты вышел / умер / машины нет / приказ другой — высаживаются. s.carKind — в какой машине его место.
   seats() {
-    const c = Car.mine, on = !!c && Car.inCar() && Game.alive;
+    const c = Car.cur, on = !!c && Game.alive;
     const mine = this.mine();
-    const free = on ? ['front'].filter((k) => k !== Car.seatId) : [];
+    const free = on ? Car.spec(c).crew.filter((k) => k !== Car.seatId) : [];
     for (const s of mine) {
-      if (s.mode === 'follow' && s.seat && free.includes(s.seat) && !s.uavD) continue;
+      if (s.mode === 'follow' && s.seat && on && s.carKind === c.kind && free.includes(s.seat) && !s.uavD) continue;
       if (s.ride) this.unboard(s);
       s.seat = null;
     }
@@ -1381,15 +1383,15 @@ const Soldiers = {
         const d = s.body.pos.distanceTo(c.pos);
         if (d < bd) { bd = d; best = s; }
       }
-      if (best) { best.seat = k; best.path = []; best.pathT = 0; }
+      if (best) { best.seat = k; best.carKind = c.kind; best.path = []; best.pathT = 0; }
     }
   },
 
   // Куда встать, чтобы сесть на место key (или где вылезти): у двери своей стороны, занято — у другой, сзади.
   // body — чьё тело проверяем (столкновения как у игрока). null — подойти некуда
   door(c, key, body) {
-    const [sx, sz] = Car.SEATS[key], side = Math.sign(sx) || 1;
-    const hw = CAR.width / 2 + 0.5, hl = CAR.length / 2 + 0.5;
+    const S = Car.spec(c), [sx, sz] = S.SEATS[key], side = Math.sign(sx) || 1;
+    const hw = CAR.width / 2 + 0.5, hl = S.length / 2 + 0.5;
     for (const [lx, lz] of [[side * hw, sz], [side * hw, 0], [-side * hw, sz], [0, hl]]) {
       const p = Car.toWorld(c.pos.x, c.pos.z, c.yaw, lx, lz);
       for (const dy of [0, 1, -1]) {
@@ -1407,18 +1409,17 @@ const Soldiers = {
     s.view.sit = true;
     const p = s.body.pos;
     Sound.play('door', { x: p.x - 0.5, y: p.y, z: p.z - 0.5 });
-    if (!this.toldCar) { this.toldCar = true; UI.feed('Боец садится к тебе в пикап на пассажирское место. Остальные идут пешком'); }
-    this.seatIn(s.team, Car.mine);
+    this.seatIn(s.team, Car.my[s.carKind]);
     this.sendT = 0;
   },
 
   // Вылезти из машины у своей двери (машины уже нет — просто перестаёт сидеть и падает, где был)
   unboard(s) {
-    const key = s.ride, c = Car.mine;
+    const key = s.ride, c = Car.my[s.carKind]; // машина ещё стоит (ты вышел) — вылезает у своей двери
     s.ride = null; s.view.sit = false;
     s.path = []; s.pathT = 0; s.body.vel.set(0, 0, 0);
     if (!c || !key) return;
-    const d = this.door(c, key, s.body) || new THREE.Vector3(c.pos.x, c.pos.y + 1.9, c.pos.z); // всё занято — на крышу
+    const d = this.door(c, key, s.body) || new THREE.Vector3(c.pos.x, c.pos.y + (Car.spec(c).roof || 1.85) + 0.05, c.pos.z); // всё занято — наверх
     s.body.pos.copy(d);
     s.view.snap(d.x, d.y, d.z, s.yaw);
     Sound.play('door', { x: d.x - 0.5, y: d.y, z: d.z - 0.5 });
@@ -1430,8 +1431,10 @@ const Soldiers = {
   seatIn(team, c) {
     if (!c) return;
     for (const s of this.list) {
-      if (s.team !== team || !s.alive || !s.ride) continue;
-      const [lx, lz, dy] = Car.SEATS[s.ride];
+      if (s.team !== team || !s.alive || !s.ride || s.carKind !== c.kind) continue;
+      const place = Car.spec(c).SEATS[s.ride];
+      if (!place) continue;
+      const [lx, lz, dy] = place;
       const w = Car.toWorld(c.pos.x, c.pos.z, c.yaw, lx, lz), y = c.pos.y + dy;
       s.body.pos.set(w.x, y, w.z);
       s.body.onGround = true;
@@ -1442,20 +1445,22 @@ const Soldiers = {
   },
 
   // Ты пересел по ПКМ (Car.switchSeat) с места from на место to, а там сидит (или идёт туда) рядовой — меняетесь:
-  // ему твоё прежнее место, если оно пассажирское; с руля — вылезает (за руль бойцы не садятся)
+  // ему твоё прежнее место, если на нём сидят бойцы; с руля — вылезает (за руль бойцы не садятся)
   swapSeat(to, from) {
+    const c = Car.cur;
+    if (!c) return;
     for (const s of this.mine()) {
-      if (s.seat !== to) continue;
-      if (from === 'front') {
+      if (s.seat !== to || s.carKind !== c.kind) continue;
+      if (Car.spec(c).crew.includes(from)) {
         s.seat = from;
-        if (s.ride) { s.ride = from; this.seatIn(s.team, Car.mine); this.sendT = 0; }
+        if (s.ride) { s.ride = from; this.seatIn(s.team, c); this.sendT = 0; }
       } else { if (s.ride) this.unboard(s); s.seat = null; }
     }
   },
 
   // Мою машину подбили (прямое попадание): кто сидел — сгорел вместе с ней. byTeam — чья ракета/дрон (−1 — своя)
-  carBurned(byTeam) {
-    for (const s of this.mine()) if (s.ride) this.kill(s, byTeam, 'сгорел в пикапе');
+  carBurned(byTeam, kind) {
+    for (const s of this.mine()) if (s.ride && s.carKind === kind) this.kill(s, byTeam, 'сгорел в машине');
   },
 
   // ============================================================
