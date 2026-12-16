@@ -163,11 +163,19 @@ function setupMenu() {
   Net.on('join', (id) => Game.onPeerJoin(id));
   Net.on('leave', (id) => Game.onPeerLeave(id));
 
+  // Стартовые монетки с другом (v1.13): ползунок над «Создать комнату», решает хост. Выбор запоминаем
+  const cashIn = $('startCash'), cashShow = () => ($('startCashVal').textContent = cashIn.value);
+  if (localStorage.getItem('nk_cash') !== null) cashIn.value = localStorage.getItem('nk_cash');
+  $('startCashIco').src = itemIconURL('coin', 0);
+  cashShow();
+  cashIn.oninput = () => { cashShow(); localStorage.setItem('nk_cash', cashIn.value); };
+
   $('create').onclick = () => {
     if (mode() === 'online' && typeof Peer === 'undefined') { $('status').textContent = 'Не загрузилась библиотека PeerJS.'; return; }
     busy('Создаю комнату…');
     const n = name();
     Net.on('ready', (code) => {
+      Game.startCash = +cashIn.value || 0; // уйдут гостю в 'start'
       startGame(n, Hero.team, test(), 'beds', mapPick); // хост играет за ту команду, которую выбрал, на выбранной карте
       const link = location.origin + location.pathname + '?join=' + code + (mode() === 'local' ? '&local' : '');
       UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
@@ -214,7 +222,7 @@ function setupMenu() {
   Hero.init();
   Hero.setName(name());
 
-  $('again').onclick = () => { Net.send({ t: 'start', hostName: Game.myName, hostTeam: Game.myTeam, free: Game.free, map: Game.map }); Game.startMatch(); App.lock(); };
+  $('again').onclick = () => { Net.send(Game.startMsg()); Game.startMatch(); App.lock(); };
   $('fatalBtn').onclick = () => location.href = location.pathname;
   $('pause').onclick = () => App.lock();
   $('shopClose').onclick = () => UI.closeShop();

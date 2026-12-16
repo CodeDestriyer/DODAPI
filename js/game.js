@@ -17,6 +17,7 @@
 
 const Game = {
   free: false,        // тестовый режим: лавка бесплатная, монеток нет вообще
+  startCash: 0,       // с другом: стартовые монетки (v1.13) — решает хост ползунком в меню, гостю приходят в 'start'
   phase: 'solo',      // 'solo' — один в комнате (тренировка), 'countdown', 'play', 'end'
   mode: 'beds',       // 'beds' — с другом по сети, 'bots' — офлайн против ботов (v0.99)
   map: 'field',       // карта: 'field' — «Большая Токмачка», 'trench' — «Малая Токмачка» (онлайн выбирает хост)
@@ -113,7 +114,8 @@ const Game = {
     Soldiers.clear(); // рядовые — только на один матч
     App.player.spawnAt(MAP.spawns[this.myTeam]);
     if (this.remote) { this.remote.setVisible(true); this.remote.lastPos.set(0, 0, 0); }
-    this.cash = this.single() ? this.mission().budget : 0; // офлайн: бюджет на весь бой, не в ячейках
+    // кошелёк — монетки НЕ в ячейках: офлайн — бюджет на весь бой, с другом — стартовые монетки хоста (v1.13)
+    this.cash = this.single() ? this.mission().budget : this.startCash;
   },
 
   // Хост и гость вызывают это одновременно по сообщению 'start'
@@ -842,14 +844,19 @@ const Game = {
     UI.hud();
   },
 
-  // Сколько монеток можно потратить: в «Зачистке» — бюджет штурма, иначе — монетки в ячейках
-  coins() { return this.single() ? this.cash : Inv.count(this.inv, 'coin'); },
-  // Заплатить (inv — черновик инвентаря, если покупаем «на черновике»)
+  // Сколько монеток можно потратить: кошелёк (бюджет офлайна / стартовые монетки с другом) + монетки в ячейках
+  coins() { return this.cash + (this.single() ? 0 : Inv.count(this.inv, 'coin')); },
+  // Заплатить (inv — черновик инвентаря, если покупаем «на черновике»).
+  // Сначала монетки из ячеек (освобождаются ячейки), остальное — из кошелька. Возвращает, сколько взято из кошелька
   pay(n, inv = this.inv) {
-    if (this.free) return;
-    if (this.single()) { if (inv === this.inv) this.cash -= n; } // бюджет не в ячейках — черновику не мешает
-    else Inv.take(inv, 'coin', n);
+    if (this.free) return 0;
+    const fromCells = this.single() ? 0 : Math.min(n, Inv.count(inv, 'coin'));
+    if (fromCells) Inv.take(inv, 'coin', fromCells);
+    if (inv === this.inv) this.cash -= n - fromCells; // кошелёк не в ячейках — черновику не мешает
+    return n - fromCells;
   },
+  // Сообщение 'start': тестовый режим, карту, команду и стартовые монетки решает хост
+  startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, free: this.free, map: this.map, cash: this.startCash }; },
 
   // Лучший меч в инвентаре (-1 — нет)
   bestSword() {
@@ -1335,7 +1342,7 @@ const Game = {
     // даже когда и монеток мало (иначе игрок накопит, а купить всё равно не сможет).
     // Монетки снимаем заранее — вдруг их ячейка опустеет и как раз освободит место.
     const tmp = Inv.clone(this.inv);
-    this.pay(price, tmp);
+    const fromCash = this.pay(price, tmp); // на черновике снимаются только ячейки, кошелёк — в buy()
     let id, n = 1, at = -1;
     if (item.sword !== undefined) {
       id = 'sword' + item.sword;
@@ -1347,7 +1354,7 @@ const Game = {
     if (at >= 0) tmp[at] = { id, n };
     else if (Inv.add(tmp, id, n) > 0) return { why: 'full', msg: 'Нет места в инвентаре — освободи ячейку', line: 'full' };
     if (coins < price) return { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' };
-    return { inv: tmp, id };
+    return { inv: tmp, id, cash: fromCash };
   },
 
   buy(i) {
@@ -1381,7 +1388,7 @@ const Game = {
     }
     const tmp = plan.inv, id = plan.id;
     this.inv = tmp; // монетки из ячеек уже сняты на черновике
-    if (this.single()) this.pay(item.cost.coin); // а бюджет одиночной миссии — здесь
+    this.cash -= plan.cash; // а часть из кошелька (бюджет офлайна / стартовые монетки) — здесь
     // v0.44 (решение владельца): пистолет и АК приходят с ПУСТЫМ магазином — патроны покупай отдельно.
     // РПГ одноразовая, её заряд один и перезарядки нет — она приходит заряженной.
     if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
@@ -1424,11 +1431,12 @@ const Game = {
         if (this.remote) this.remote.dispose();
         this.remote = new Avatar(App.scene, m.name, this.enemyTeam()); // гостю — команда, которую не выбрал хост
         UI.lobby(`Код комнаты: <b>${Net.code}</b> — против тебя: <b>${escapeHtml(m.name)}</b>`);
-        Net.send({ t: 'start', hostName: this.myName, hostTeam: this.myTeam, free: this.free, map: this.map }); // free — тестовый режим хоста, гостю тоже; map — карта хоста
+        Net.send(this.startMsg()); // free — тестовый режим хоста, гостю тоже; map — карта хоста; cash — стартовые монетки
         this.startMatch();
         break;
       case 'start': // хост начал матч (видит только гость)
         this.free = !!m.free; // тестовый режим решает хост (у старых версий поля нет — обычная игра)
+        this.startCash = Math.max(0, m.cash | 0); // стартовые монетки тоже (у старых версий поля нет — 0)
         if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam()); }
         UI.lobby(`Комната <b>${Net.code}</b> — против тебя: <b>${escapeHtml(this.remoteName)}</b>`);
         this.startMatch();

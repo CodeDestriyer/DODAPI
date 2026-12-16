@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v1.12';
+  var BUILD = 'v1.13';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -39,6 +39,9 @@
         <button data-map="trench"><img src="img/maps/trench.png" alt=""><b>Малая Токмачка</b></button>
       </div>
       <div id="menuOnline" hidden>
+        <!-- стартовые монетки (v1.13): решает тот, кто создаёт комнату. Без подписи — только монетка и число (решение владельца v1.06) -->
+        <label class="startCash"><img id="startCashIco" alt=""> <b id="startCashVal">1000</b>
+          <input type="range" id="startCash" min="0" max="3000" step="50" value="1000"></label>
         <button id="create" class="big">Создать комнату</button>
         <div class="row">
           <input id="code" placeholder="КОД" maxlength="5">
