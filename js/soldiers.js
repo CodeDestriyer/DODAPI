@@ -41,8 +41,9 @@
 // ============================================================
 
 const ORDER_NAMES = { follow: 'за мной', stay: 'стоит', bed: '⚔ кровать', clear: '⚔ зачистка' };
-// Третий приказ: атака на вражескую кровать; офлайн, когда кровать ботов уже сломана, — зачистка (добить оставшихся ботов)
-const thirdOrder = () => (Game.single() && !Game.bedStanding(Game.enemyTeam()) ? 'clear' : 'bed');
+// Третий приказ: атака на вражескую кровать; когда она уже сломана — зачистка (добить оставшихся ботов и чужих рядовых).
+// v1.15: и с другом тоже — там зачищают его рядовых
+const thirdOrder = () => (!Game.bedStanding(Game.enemyTeam()) ? 'clear' : 'bed');
 
 const Soldiers = {
   list: [],         // все рядовые на карте: свои (mine) и соперника
@@ -81,7 +82,7 @@ const Soldiers = {
       id, team, mine, medic, uav, view, alive: true, hp: SOLDIER.hp, removeT: 0,
       uavHas: false, uavD: null, uavGo: null, uavKey: null, // оператор: дрон в руках / дрон в воздухе / куда идёт (к сундуку, под небо)
       patient: null, patientKey: null, healT: 0, healing: false, drawT: 0, // медик: кого лечит, сколько ещё брать АК
-      mode: 'follow', stay: null, hunt: -1, huntT: 0, digPath: false, skip: new Map(),
+      mode: 'follow', stay: null, hunt: null, huntT: 0, digPath: false, skip: new Map(),
       seat: null, ride: null, // вездеход (v0.93): какое место за ним / на каком сидит
       ft: 0, sq: 0, ftn: 0, sgt: false, joined: ++this.joinSeq, fwd: null, line: false, slotAt: null, slotT: 0, // огневая группа (v0.97)
       body: {
@@ -443,7 +444,7 @@ const Soldiers = {
   // Сколько идти до цели по прямой (кто в группе впереди)
   goalDist(s) {
     const pos = s.body.pos;
-    if (s.mode === 'clear') { const m = Mobs.list[s.hunt]; return m ? Math.hypot(m.x - pos.x, m.z - pos.z) : 0; }
+    if (s.mode === 'clear') { const m = this.huntAt(s.hunt); return m ? Math.hypot(m.x - pos.x, m.z - pos.z) : 0; }
     const cells = MAP.beds[1 - s.team];
     return cells ? Math.hypot(cells[0][0] + 0.5 - pos.x, cells[0][2] + 0.5 - pos.z) : 0;
   },
@@ -476,7 +477,8 @@ const Soldiers = {
     let goal, h;
     if (mode === 'clear') {
       // зачистка: дойти до места в 5 клетках от террориста, на его этаже (±1), ОТКУДА ЕГО ВИДНО — и там стрелять
-      const m = Mobs.list[s.hunt];
+      const m = this.huntAt(s.hunt);
+      if (!m) { s.path = []; return false; } // цель только что погибла — новую выберет pickHunt
       const gx = Math.floor(m.x), gy = Math.floor(m.y + 0.1), gz = Math.floor(m.z);
       const chest = new THREE.Vector3(m.x, m.y + 1.2, m.z), seen = new Map();
       goal = (x, y, z) => {
@@ -577,10 +579,7 @@ const Soldiers = {
     let goal = null, want = false;
     const enemy = 1 - s.team;
     if (riding) { s.path = []; s.dig = null; }
-    else if (s.mode === 'bed' && !Game.bedStanding(enemy)) {
-      this.setMode(s, 'follow');
-      UI.feed('Рядовой: «Вражеской кровати нет — возвращаюсь к вам!»');
-    }
+    else if (s.mode === 'bed' && !Game.bedStanding(enemy)) this.bedGone(s);
     // в строю огневой группы (v0.97): тот же приказ, что у сержанта, — идёт за ним клином, а путь к цели ищет сержант
     const L = this.leaderOf(s);
     if (L && s.mode === 'clear' && L.mode !== 'clear') this.setMode(s, L.mode); // у сержанта зачистка кончилась — и у группы
@@ -604,10 +603,10 @@ const Soldiers = {
       want = Math.hypot(s.stay.x - pos.x, s.stay.z - pos.z) > 0.6 || Math.abs(s.stay.y - pos.y) > 1;
     } else if (s.mode === 'clear') {
       if (this.pickHunt(s, dt)) {
-        const m = Mobs.list[s.hunt];
+        const m = this.huntAt(s.hunt);
         goal = new THREE.Vector3(m.x, m.y, m.z);
         // свою цель видно и она близко — стоим и стреляем, дальше не лезем
-        want = !s.dig && !(s.cur && s.cur.kind === 'M' && s.cur.i === s.hunt && Math.hypot(m.x - pos.x, m.z - pos.z) < 8);
+        want = !s.dig && !(s.cur && s.cur.key === s.hunt && Math.hypot(m.x - pos.x, m.z - pos.z) < 8);
       }
     } else if (s.mode === 'bed') {
       want = !s.dig;
@@ -944,30 +943,60 @@ const Soldiers = {
     return g + (s.healing ? '✚ лечит' : '✚ ' + ORDER_NAMES[s.mode]);
   },
 
-  // Зачистка: какого террориста идём брать (s.hunt — номер в Mobs.list). Ближайшего, и сначала — на нижних этажах
-  // (разница по высоте «стоит» вчетверо дороже). Цель держит, пока жив; раз в 3 с смотрит, нет ли заметно ближе.
-  // Живых не осталось — возвращается к тебе. Возвращает true, если цель есть.
+  // Зачистка: кого идём брать. s.hunt — ключ цели, как в targets(): 'M3' — бот (номер в Mobs.list), 'S12' — чужой рядовой
+  // (v1.15: с другом зачищают его рядовых). Ближайшего, и сначала — на нижних этажах (разница по высоте «стоит» вчетверо дороже).
+  // Цель держит, пока жива; раз в 3 с смотрит, нет ли заметно ближе. Живых не осталось — возвращается к тебе. true — цель есть.
   pickHunt(s, dt) {
-    const pos = s.body.pos, cur = Mobs.list[s.hunt];
-    if (cur && cur.alive && (s.huntT -= dt) > 0) return true;
+    const pos = s.body.pos, cur = this.huntAt(s.hunt);
+    if (cur && (s.huntT -= dt) > 0) return true;
     s.huntT = 3;
-    let best = -1, bestS = Infinity, left = 0;
-    Mobs.list.forEach((m, i) => {
-      if (!m.alive) return;
+    const score = (m) => Math.hypot(m.x - pos.x, m.z - pos.z) + Math.abs(m.y - pos.y) * 4;
+    let best = null, bestS = Infinity, left = 0;
+    for (const { key, at } of this.huntList(s.team)) {
       left++;
-      if ((s.skip.get(i) || 0) > Game.time) return; // до него не дойти — пока пропускаем
-      const sc = Math.hypot(m.x - pos.x, m.z - pos.z) + Math.abs(m.y - pos.y) * 4;
-      if (sc < bestS) { bestS = sc; best = i; }
-    });
-    if (best < 0) {
+      if ((s.skip.get(key) || 0) > Game.time) continue; // до него не дойти — пока пропускаем
+      const sc = score(at);
+      if (sc < bestS) { bestS = sc; best = key; }
+    }
+    if (best === null) {
       this.setMode(s, 'follow');
-      UI.feed(left ? 'Рядовой: «До остальных не добраться — возвращаюсь к вам!»' : 'Рядовой: «Чисто! Возвращаюсь к вам!»');
+      this.say(left ? 'Рядовой: «До остальных не добраться — возвращаюсь к вам!»' : 'Рядовой: «Чисто! Возвращаюсь к вам!»');
       return false;
     }
     // старая цель жива и почти так же близко — не дёргаемся
-    if (cur && cur.alive && best !== s.hunt && !(s.skip.get(s.hunt) > Game.time) && bestS > 0.7 * (Math.hypot(cur.x - pos.x, cur.z - pos.z) + Math.abs(cur.y - pos.y) * 4)) best = s.hunt;
+    if (cur && best !== s.hunt && !(s.skip.get(s.hunt) > Game.time) && bestS > 0.7 * score(cur)) best = s.hunt;
     if (best !== s.hunt) { s.hunt = best; s.path = []; s.pathT = 0; }
     return true;
+  },
+  // Где цель зачистки (x, y, z — ноги) или null, если погибла / пропала
+  huntAt(key) {
+    if (typeof key !== 'string') return null;
+    if (key[0] === 'M') { const m = Mobs.list[+key.slice(1)]; return m && m.alive ? m : null; }
+    const o = this.byId(+key.slice(1));
+    return o && o.alive ? o.view.root.position : null;
+  },
+  // Все, кого зачищать бойцу команды team: живые боты (офлайн) и чужие рядовые (с другом)
+  huntList(team) {
+    const out = [];
+    Mobs.list.forEach((m, i) => { if (m.alive) out.push({ key: 'M' + i, at: m }); });
+    for (const o of this.list) if (o.alive && o.team !== team) out.push({ key: 'S' + o.id, at: o.view.root.position });
+    return out;
+  },
+  // Вражеской кровати больше нет (сломал он, товарищ или ты): есть кого добивать — зачистка, иначе — к тебе (v1.15)
+  bedGone(s) {
+    if (this.huntList(s.team).length) {
+      this.setMode(s, 'clear');
+      this.say('Рядовые: «Кровать готова — зачищаем оставшихся!»');
+    } else {
+      this.setMode(s, 'follow');
+      this.say('Рядовой: «Вражеской кровати нет — возвращаюсь к вам!»');
+    }
+  },
+  // Сообщение в ленту не чаще раза в 2 с: иначе десяток бойцов, сменивших приказ разом, завалит ленту одним и тем же
+  say(text) {
+    if (this.sayText === text && Game.time - this.sayT < 2) return;
+    this.sayText = text; this.sayT = Game.time;
+    UI.feed(text);
   },
 
   // Физика тела — как у игрока (те же столкновения и перешагивание ступенек)
@@ -1034,7 +1063,7 @@ const Soldiers = {
       Game.destroyBed(bt, false);
       Net.send({ t: 'bed', team: bt });
       UI.feed('Твой рядовой сломал вражескую кровать!');
-      this.setMode(s, 'follow');
+      this.bedGone(s); // дальше — зачистка оставшихся (v1.15; раньше просто шёл к тебе)
       return;
     }
     Game.spawnDebris(d.x, d.y, d.z, t);
@@ -1062,7 +1091,7 @@ const Soldiers = {
       // кто стрелял в него — первым; дальше держит свою цель и добивает раненых, а не раскидывает огонь по всем
       let mul = t.key === s.hitBy && s.hitT > 0 ? 0.3 : 1;
       if (t.key === s.tgt) mul *= 0.6;
-      if (s.mode === 'clear' && t.kind === 'M' && t.i === s.hunt) mul *= 0.5; // зачистка: сначала того, кого идём брать
+      if (s.mode === 'clear' && t.key === s.hunt) mul *= 0.5; // зачистка: сначала того, кого идём брать
       if (t.kind === 'M' && Mobs.list[t.i]) mul *= 0.5 + 0.5 * Math.max(0, Mobs.list[t.i].hp) / MOB.hp;
       // боевика — в грудь, а если грудь закрыта подоконником — в голову (та же важность, но после груди)
       const ks = t.kind === 'M' ? MOB_AIMS : SOLDIER_AIMS;
@@ -1468,7 +1497,7 @@ const Soldiers = {
   // ============================================================
   setMode(s, mode) {
     if (mode !== 'follow') { if (s.ride) this.unboard(s); s.seat = null; } // другой приказ — вылезает из машины
-    s.mode = mode; s.path = []; s.pathT = 0; s.dig = null; s.digPath = mode === 'bed'; s.hunt = -1; s.huntT = 0; s.skip.clear();
+    s.mode = mode; s.path = []; s.pathT = 0; s.dig = null; s.digPath = mode === 'bed'; s.hunt = null; s.huntT = 0; s.skip.clear();
     if (mode === 'stay') s.stay = s.body.pos.clone();
     if (s.tag) this.setTag(s.tag, this.tagText(s));
   },
@@ -1497,7 +1526,7 @@ const Soldiers = {
     App.lock();
   },
 
-  // Приказ: mode — follow / stay / bed / clear (только офлайн, когда кровать ботов сломана), all — всем своим рядовым (иначе тому, по кому кликнули)
+  // Приказ: mode — follow / stay / bed / clear (когда вражеская кровать не стоит), all — всем своим рядовым (иначе тому, по кому кликнули)
   order(mode, all) {
     const list = all ? this.mine() : this.ordering && this.ordering.alive ? this.fireTeam(this.ordering) : []; // приказ — всей его группе (v0.97)
     if (mode === 'bed' && !Game.bedStanding(Game.enemyTeam())) {
@@ -1506,7 +1535,7 @@ const Soldiers = {
       this.closeOrders();
       return;
     }
-    if (mode === 'clear' && !Mobs.list.some((m) => m.alive)) {
+    if (mode === 'clear' && !this.huntList(Game.myTeam).length) {
       Sound.play('deny');
       UI.feed('Врагов не осталось — зачищать некого');
       this.closeOrders();
