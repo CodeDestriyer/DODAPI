@@ -49,7 +49,7 @@ button.mode { width: 100%; padding: 22px 20px; font-size: 26px; font-weight: bol
 #goOffline:hover, #solo:hover { background: #7e5a38; }
 #menu label.startCash { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 16px; color: #ffcf6a; }
 #menu label.startCash img { width: 20px; height: 20px; image-rendering: pixelated; }
-#menu label.startCash b { min-width: 42px; }
+#menu label.startCash b { min-width: 56px; }
 #menu label.startCash input { flex: 1; }
 #menu label.freeMode { display: block; margin: 14px 0 0; font-size: 14px; color: #ccc; cursor: pointer; }
 button.back { margin-top: 14px; padding: 6px 12px; font-size: 14px; }

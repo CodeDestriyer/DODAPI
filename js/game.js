@@ -839,6 +839,7 @@ const Game = {
   give(id, n) {
     if (this.free && id === 'coin') return; // в тестовом режиме монетки не нужны
     if (this.single() && id === 'coin') return; // в одиночных миссиях фарма нет — только бюджет (v0.64)
+    if (id === 'coin') { this.cash += n; UI.hud(); return; } // v1.14 (решение владельца): все монетки — в кошелёк, не в ячейки
     const left = Inv.add(this.inv, id, n);
     if (left > 0) UI.feed(`Инвентарь полон — ${ITEMS[id].name.toLowerCase()} ×${left} пропало`);
     UI.hud();
@@ -1270,20 +1271,20 @@ const Game = {
       if (g.count <= 0) return;
       const dx = p.x - (g.x + 0.5), dz = p.z - (g.z + 0.5);
       if (Math.hypot(dx, dz) > PICKUP_RADIUS || Math.abs(p.y - g.y) > 1.5) return;
-      const room = Inv.room(this.inv, g.res); // берём столько, сколько влезет
+      const room = g.res === 'coin' ? Infinity : Inv.room(this.inv, g.res); // монетки — в кошелёк (без предела), прочее — сколько влезет
       if (room <= 0) {
         if (this.time - (this.fullT || -99) > 3) { this.fullT = this.time; UI.feed('Инвентарь полон'); }
         return;
       }
       if (Net.isHost) {
         const n = Math.min(g.count, room);
-        Inv.add(this.inv, g.res, n);
+        this.give(g.res, n);
         g.count -= n; this.gensChanged = true;
         Sound.play('coin');
         UI.hud();
       } else if (this.time - this.pickT[i] > 0.5) {
         this.pickT[i] = this.time;
-        Net.send({ t: 'pick', g: i, room });
+        Net.send({ t: 'pick', g: i, room: room === Infinity ? undefined : room }); // без room — хост отдаёт всё
       }
     });
   },

@@ -165,10 +165,10 @@ function setupMenu() {
 
   // Стартовые монетки с другом (v1.13): ползунок над «Создать комнату», решает хост. Выбор запоминаем
   const cashIn = $('startCash'), cashShow = () => ($('startCashVal').textContent = cashIn.value);
-  if (localStorage.getItem('nk_cash') !== null) cashIn.value = localStorage.getItem('nk_cash');
+  if (localStorage.getItem('nk_coins') !== null) cashIn.value = localStorage.getItem('nk_coins'); // v1.14: новый ключ — у всех снова 5000 по умолчанию
   $('startCashIco').src = itemIconURL('coin', 0);
   cashShow();
-  cashIn.oninput = () => { cashShow(); localStorage.setItem('nk_cash', cashIn.value); };
+  cashIn.oninput = () => { cashShow(); localStorage.setItem('nk_coins', cashIn.value); };
 
   $('create').onclick = () => {
     if (mode() === 'online' && typeof Peer === 'undefined') { $('status').textContent = 'Не загрузилась библиотека PeerJS.'; return; }
