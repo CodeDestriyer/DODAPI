@@ -293,7 +293,12 @@ const UI = {
         g.appendChild(d);
       }
     };
-    grid('chestGrid', 'chest', 0, CHEST_SIZE);
+    this.chestGridOf = (n) => { // ячеек сверху столько, сколько в открытом хранилище (v1.12: в кузове пикапа их больше)
+      if ($('chestGrid').children.length === n) return;
+      grid('chestGrid', 'chest', 0, n);
+      $('chestGrid').style.gridTemplateColumns = `repeat(${n > CHEST_SIZE ? Math.ceil(n / 2) : 5}, 44px)`; // всегда 2 ряда
+    };
+    this.chestGridOf(CHEST_SIZE);
     grid('hotGrid', 'inv', 0, INV_SIZE);
     const win = $('chest');
     win.oncontextmenu = (e) => e.preventDefault();
@@ -311,6 +316,7 @@ const UI = {
   openChest(cells, title) {
     if (!Game.alive || Game.panelOpen()) return;
     this.chestCells = cells || Game.chest;
+    this.chestGridOf(this.chestCells.length);
     document.querySelector('#chestPart h3').textContent = title || 'Армейский сундук';
     Game.chestOpen = true;
     this.cursor = null;

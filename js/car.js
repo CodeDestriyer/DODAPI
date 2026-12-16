@@ -4,7 +4,7 @@
 // Два вида (Car.KIND, числа — CARS и CAR в config.js), у игрока может быть по одной каждого (v1.11, решение владельца:
 // «должно быть два — и пикап, и вездеход»):
 //  • Вездеход (v0.81, просьба владельца: «квадратный внедорожник без крыши»): водитель + 2 задних места,
-//    на переднем пассажирском — сундук (CHEST_SIZE ячеек).
+//    на переднем пассажирском — сундук (CARS.jeep.slots ячеек).
 //  • Пикап (v1.09): кабина с крышей на двоих (водитель + пассажир), сзади открытый кузов — он и есть хранилище,
 //    каждая занятая ячейка видна в кузове ящиком (Car.cargo). Сопернику ящики видно: строка в сообщении 'car' (поле k).
 //
@@ -331,17 +331,14 @@ const Car = {
     if (!grp || c.cargoK === key) return;
     c.cargoK = key;
     for (const o of [...grp.children]) { grp.remove(o); o.traverse((m) => m.geometry && m.geometry.dispose()); }
-    const n = Math.min(key.length, CHEST_SIZE);
+    const n = Math.min(key.length, this.KIND.pickup.slots), per = CARGO.across * CARGO.along; // ящиков в ярусе
     const P = this.KIND.pickup, x0 = -(CAR.width - 0.2) / 2, w = (CAR.width - 0.2) / CARGO.across;       // клетки на полу кузова
     const z0 = P.CAB.z1 + 0.06, l = (P.length / 2 - 0.08 - z0) / CARGO.along;
     for (let k = 0; k < n; k++) {
       const cr = new THREE.Group();
-      if (k < CARGO.floor) {     // нижний ярус: 3 поперёк × 2 вдоль
-        cr.position.set(x0 + w * ((k % CARGO.across) + 0.5), 0.6, z0 + l * (Math.floor(k / CARGO.across) + 0.5));
-      } else {                   // верхний ярус: 2 × 2, каждый лежит на двух нижних
-        const j = k - CARGO.floor;
-        cr.position.set((j % 2 ? 1 : -1) * w / 2, 0.6 + 0.33 * CARGO.tall, z0 + l * (Math.floor(j / 2) + 0.5));
-      }
+      // ярусы по 3 поперёк × 2 вдоль, снизу вверх (v1.12: в кузове 14 ячеек — 6 + 6 + 2)
+      const layer = Math.floor(k / per), j = k % per;
+      cr.position.set(x0 + w * ((j % CARGO.across) + 0.5), 0.6 + 0.33 * CARGO.tall * layer, z0 + l * (Math.floor(j / CARGO.across) + 0.5));
       cr.scale.y = CARGO.tall; // повыше — чтобы из-за бортов было видно
       cr.rotation.y = (((k * 37) % 7) - 3) * 0.025; // чуть вразнобой — не по линейке
       this.crate(cr, key[k]);
@@ -497,7 +494,7 @@ const Car = {
     if (!s) return false;
     const m = this.buildModel(Game.myTeam, kind);
     App.scene.add(m);
-    const c = { kind, m, pos: new THREE.Vector3(s.x, s.y, s.z), yaw: s.yaw, speed: 0, steer: 0, vy: 0, sendT: 0, spin: 0, engine: null, cells: Inv.make(CHEST_SIZE), cargoK: '' };
+    const c = { kind, m, pos: new THREE.Vector3(s.x, s.y, s.z), yaw: s.yaw, speed: 0, steer: 0, vy: 0, sendT: 0, spin: 0, engine: null, cells: Inv.make(S.slots), cargoK: '' };
     this.my[kind] = c;
     this.place(c);
     this.send(c, true);
@@ -804,7 +801,7 @@ const Car = {
       this.others.set(key, o);
     }
     o.tp.set(...m.p); o.tyaw = m.y; o.steer = m.s || 0; o.speed = m.v || 0; o.drv = m.d;
-    o.kinds = typeof m.k === 'string' ? m.k.slice(0, CHEST_SIZE) : ''; // ящики в его кузове
+    o.kinds = typeof m.k === 'string' ? m.k.slice(0, this.spec(o).slots) : ''; // ящики в его кузове
     o.seen = performance.now();
     if (o.drv && !o.engine) o.engine = Sound.engine();
   },
