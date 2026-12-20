@@ -33,6 +33,7 @@ const Game = {
   alive: true,
   eliminated: false,
   respawnT: 0,
+  blackT: 0,          // сколько ещё держать чёрный экран после смерти (v1.38)
   beds: [true, true],
   gens: [],
   remote: null,        // Avatar соперника
@@ -180,9 +181,12 @@ const Game = {
     }
 
     // смерть и возрождение
-    if (!this.alive && !this.eliminated && this.fighting()) {
+    this.blackT = Math.max(0, (this.blackT || 0) - dt);
+    const waiting = !this.alive && !this.eliminated && this.fighting();
+    UI.setBlack(waiting || this.blackT > 0); // первую секунду — чёрный (и при выбывании), потом на чёрном — отсчёт
+    if (waiting) {
       this.respawnT -= dt;
-      UI.setRespawn(Math.ceil(this.respawnT));
+      UI.setRespawn(this.blackT > 0 ? 0 : Math.ceil(this.respawnT));
       if (this.respawnT <= 0) {
         if (this.bedStanding(this.myTeam)) this.respawn();
         else { // кровать сломали (или она не стоит), пока мы ждали возрождения — выбываем
@@ -524,7 +528,7 @@ const Game = {
     if (sol && sol.dist < dist) { dist = sol.dist; target = { kind: 'sol', s: sol.s }; }
     const dr = Drone.rayHit(eye, dir, dist); // вражеский FPV-дрон — можно сбить
     if (dr && dr.dist < dist) { dist = dr.dist; target = { kind: 'drone', id: dr.id, shahed: dr.shahed }; }
-    const mh = Mines.rayHit(eye, dir, dist); // мина — обезвредить выстрелами (v1.37)
+    const mh = Mines.rayHit(eye, dir, dist); // мина — обезвредить выстрелами (v1.38)
     if (mh && mh.dist < dist) { dist = mh.dist; target = { kind: 'mine', mn: mh.mn }; }
     const end = eye.clone().addScaledVector(dir, dist);
 
@@ -923,7 +927,7 @@ const Game = {
     return n - fromCells;
   },
   // Сообщение 'start': тестовый режим, карту, команду и стартовые монетки решает хост
-  startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, hostHat: Hero.hat, hostFace: Hero.face, free: this.free, map: this.map, cash: this.startCash }; },
+  startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, hostHat: Hero.hat, hostFace: Hero.face, hostSuit: Hero.suit, free: this.free, map: this.map, cash: this.startCash }; },
 
   blockOf(item) {
     if (item === 'bed') return this.myTeam ? B.BED_B_HEAD : B.BED_R_HEAD;
@@ -1295,6 +1299,9 @@ const Game = {
     App.player.spawnAt({ x: s.x, y: s.y + 8, z: s.z, yaw: s.yaw });
     App.player.pitch = -0.6;
     App.player.frozen = true;
+    this.blackT = PLAYER.deathBlack; // резко — чёрный экран
+    UI.setBlack(true);
+    UI.setRespawn(0);
     if (final) {
       this.eliminated = true;
       UI.center('ТЫ ВЫБЫЛ', 3);
@@ -1314,6 +1321,7 @@ const Game = {
     App.player.spawnAt(this.spawnPoint());
     App.player.frozen = false;
     UI.setRespawn(0);
+    this.blackT = 0; UI.setBlack(false);
     Net.send({ t: 'respawn' });
     Radio.say('died'); // база ворчит по рации
     UI.hud();
@@ -1505,7 +1513,7 @@ const Game = {
       case 'hello': // гость представился (видит только хост)
         this.remoteName = m.name;
         if (this.remote) this.remote.dispose();
-        this.remote = new Avatar(App.scene, m.name, this.enemyTeam(), m.hat, m.face); // m.hat / m.face — что у гостя на голове и на лице (у старых версий нет — каска); гостю — команда, которую не выбрал хост
+        this.remote = new Avatar(App.scene, m.name, this.enemyTeam(), m.hat, m.face, m.suit); // m.hat / m.face — что у гостя на голове и на лице (у старых версий нет — каска); гостю — команда, которую не выбрал хост
         UI.lobby(`Код комнаты: <b>${Net.code}</b> — против тебя: <b>${escapeHtml(m.name)}</b>`);
         Net.send(this.startMsg()); // free — тестовый режим хоста, гостю тоже; map — карта хоста; cash — стартовые монетки
         this.startMatch();
@@ -1513,7 +1521,7 @@ const Game = {
       case 'start': // хост начал матч (видит только гость)
         this.free = !!m.free; // тестовый режим решает хост (у старых версий поля нет — обычная игра)
         this.startCash = Math.max(0, m.cash | 0); // стартовые монетки тоже (у старых версий поля нет — 0)
-        if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam(), m.hostHat, m.hostFace); }
+        if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam(), m.hostHat, m.hostFace, m.hostSuit); }
         UI.lobby(`Комната <b>${Net.code}</b> — против тебя: <b>${escapeHtml(this.remoteName)}</b>`);
         this.startMatch();
         break;

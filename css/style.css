@@ -35,6 +35,7 @@ h1 { font-size: 34px; color: #ffd84a; }
   background: transparent; color: rgba(255,255,255,0.45); font-size: 40px; line-height: 34px; font-weight: bold;
   text-shadow: 0 2px 3px rgba(0,0,0,0.8); cursor: pointer; transition: color 0.12s, transform 0.12s; }
 .hatArrow.face { top: 84px; height: 30px; font-size: 30px; line-height: 28px; } /* у глаз — что на лице (v1.33) */
+.hatArrow.suit { top: 140px; } /* у груди — одежда (v1.41) */
 .hatArrow.left { left: 22px; }
 .hatArrow.right { right: 22px; }
 .hatArrow:hover { background: transparent; color: #ffd84a; transform: scale(1.15); }
@@ -108,8 +109,11 @@ details p { margin: 6px 0; }
 #ammo.low b { color: #ff6a5a; }
 #ammo .rl { color: #ffd84a; }
 #ammo.none .left { color: #ff6a5a; }   /* запас патронов кончился */
-#center { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font-size: 48px; font-weight: 900; text-shadow: 4px 4px 0 #000; opacity: 0; transition: opacity 0.3s; }
+#center { position: absolute; z-index: 2; left: 0; right: 0; top: 30%; text-align: center; font-size: 48px; font-weight: 900; text-shadow: 4px 4px 0 #000; opacity: 0; transition: opacity 0.3s; }
 #center.show { opacity: 1; }
+/* чёрный экран после смерти (v1.38) — поверх всего HUD; «ТЫ ВЫБЫЛ» (#center) — над ним */
+#deathBlack { display: none; position: absolute; inset: 0; background: #000; z-index: 1; }
+#deathBlack.show { display: block; }
 #respawn { display: none; position: absolute; left: 0; right: 0; top: 42%; text-align: center; font-size: 26px; text-shadow: 2px 2px 0 #000; }
 #damage { position: absolute; inset: 0; background: radial-gradient(transparent 50%, rgba(255,0,0,0.5)); opacity: 0; }
 #damage.hit { animation: dmg 0.45s; }

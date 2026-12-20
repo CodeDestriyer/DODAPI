@@ -11,7 +11,9 @@ const Hero = {
   team: 0,          // выбранная команда: 0 — красные, 1 — синие
   HATS: ['helmet', 'cap'], // что можно надеть, по порядку стрелок; новый убор — сюда и в Avatar
   FACES: ['none', 'aviators'], // что на лице, по порядку нижних стрелок; новое — сюда и в Avatar (v1.33)
-  face: 'none',     // 'none' — ничего, 'aviators' — очки-авиаторы (соперник тоже видит)
+  face: 'none',
+  SUITS: ['camo', 'coat'], // одежда, по порядку стрелок у груди; новое — сюда и в Avatar (v1.41)
+  suit: 'camo',     // 'camo' — камуфляж, 'coat' — генеральское пальто с медалями (соперник тоже видит)     // 'none' — ничего, 'aviators' — очки-авиаторы (соперник тоже видит)
   hat: 'helmet',    // что на голове: 'helmet' — каска, 'cap' — генеральская фуражка (соперник тоже видит)
   name: '',
   running: false,
@@ -19,6 +21,7 @@ const Hero = {
   init() {
     const t = Number(localStorage.getItem('nk_team'));
     this.team = t === 1 ? 1 : 0;
+    this.suit = this.SUITS.includes(localStorage.getItem('nk_suit')) ? localStorage.getItem('nk_suit') : 'camo';
     this.face = this.FACES.includes(localStorage.getItem('nk_face')) ? localStorage.getItem('nk_face') : 'none';
     this.hat = ['cap', 'papakha'].includes(localStorage.getItem('nk_hat')) ? 'cap' : 'helmet'; // была папаха (v1.23) — теперь фуражка
 
@@ -63,6 +66,10 @@ const Hero = {
     const flipFace = (d) => this.setFace(Hero.FACES[(Hero.FACES.indexOf(this.face) + d + Hero.FACES.length) % Hero.FACES.length]);
     $('facePrev').onclick = () => flipFace(-1);
     $('faceNext').onclick = () => flipFace(1);
+    // стрелки у груди — листать одежду (SUITS)
+    const flipSuit = (d) => this.setSuit(Hero.SUITS[(Hero.SUITS.indexOf(this.suit) + d + Hero.SUITS.length) % Hero.SUITS.length]);
+    $('suitPrev').onclick = () => flipSuit(-1);
+    $('suitNext').onclick = () => flipSuit(1);
     this.setHat(this.hat);
     this.setTeam(this.team);
 
@@ -93,6 +100,12 @@ const Hero = {
     this.rebuild();
   },
 
+  setSuit(suit) {
+    this.suit = suit;
+    localStorage.setItem('nk_suit', suit);
+    this.rebuild();
+  },
+
   setFace(face) {
     this.face = face;
     localStorage.setItem('nk_face', face);
@@ -105,7 +118,7 @@ const Hero = {
   rebuild() {
     if (!this.scene) return;
     if (this.avatar) this.avatar.dispose();
-    this.avatar = new Avatar(this.scene, this.name || 'Игрок', this.team, this.hat, this.face);
+    this.avatar = new Avatar(this.scene, this.name || 'Игрок', this.team, this.hat, this.face, this.suit);
     this.t = 0;
   },
 
