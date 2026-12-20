@@ -190,7 +190,8 @@ const Cig = {
 
   // ---------- дым ----------
   // клуб дыма в мире: pos, скорость, размер от s0 до s1 за life секунд, прозрачность a
-  puff(pos, vel, s0, s1, life, a, gray = 0.86) {
+  // fade — как быстро клуб проявляется (выдох — быстрее, иначе у самого рта дыма не видно)
+  puff(pos, vel, s0, s1, life, a, gray = 0.86, fade = 8) {
     if (this.puffs.length > 220) { const o = this.puffs.shift(); App.scene.remove(o.s); o.s.material.dispose(); }
     const mat = new THREE.SpriteMaterial({ map: Smoke.puffTexture(), transparent: true, depthWrite: false, opacity: 0 });
     mat.color.setScalar(gray);
@@ -199,7 +200,7 @@ const Cig = {
     s.position.copy(pos);
     s.scale.setScalar(s0);
     App.scene.add(s);
-    this.puffs.push({ s, vel: vel.clone(), t: 0, life, s0, s1, a, spin: (Math.random() - 0.5) * 0.8 });
+    this.puffs.push({ s, vel: vel.clone(), t: 0, life, s0, s1, a, fade, spin: (Math.random() - 0.5) * 0.8 });
   },
 
   // тонкая струйка с кончика: тянется вверх и чуть сносится
@@ -220,20 +221,23 @@ const Cig = {
     this.emit = null;
   },
 
-  // откуда и куда дышим: рот чуть ниже глаз, вперёд по взгляду
+  // откуда дышим: рот — у фильтра сигареты, чуть ниже нижнего края экрана (CIG.mouth, как у камеры).
+  // q — поворот камеры: скорость дыма задаём «как у камеры» (вперёд и чуть вверх), чтобы он выходил снизу, изо рта,
+  // а не появлялся посреди экрана (так было до v1.44 — точка была перед глазами по центру, облако летело в прицел)
   mouth() {
-    const P = App.player, dir = P.lookDir();
-    return { at: P.eyePos().addScaledVector(dir, 0.16).add(new THREE.Vector3(0, -0.08, 0)), dir };
+    const cam = App.player.camera;
+    cam.updateMatrixWorld();
+    return { at: new THREE.Vector3(...CIG.mouth).applyMatrix4(cam.matrixWorld), q: cam.getWorldQuaternion(new THREE.Quaternion()) };
   },
 
   updateEmit(dt) {
     if (this.emit && Game.alive) {
-      const e = this.emit, { at, dir } = this.mouth(), n = Math.ceil(dt * 30);
+      const e = this.emit, { at, q } = this.mouth(), n = Math.ceil(dt * 30);
       for (let i = 0; i < n; i++) {
-        const v = dir.clone().multiplyScalar(0.9 + Math.random() * 0.7 + e.amt * 0.15)
-          .add(new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.05 + Math.random() * 0.15, (Math.random() - 0.5) * 0.25))
-          .add(App.player.vel.clone().multiplyScalar(0.8));
-        this.puff(at, v, 0.05, 0.35 + e.amt * 0.18 + Math.random() * 0.2, 1.6 + Math.random() * 1.2 + e.amt * 0.3, 0.3);
+        // как у камеры: вперёд струёй, вверх (из-под нижнего края экрана в поле зрения), чуть в стороны
+        const v = new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.08 + Math.random() * 0.12, -(0.5 + Math.random() * 0.4 + e.amt * 0.12))
+          .applyQuaternion(q).add(App.player.vel.clone().multiplyScalar(0.8));
+        this.puff(at, v, 0.04, 0.24 + e.amt * 0.14 + Math.random() * 0.16, 1.6 + Math.random() * 1.2 + e.amt * 0.3, 0.32, 0.86, 20);
       }
       if ((e.left -= dt) <= 0) this.emit = null;
     }
@@ -243,11 +247,10 @@ const Cig = {
       Sound.cig('cough');
       const P = App.player;
       P.shake = Math.max(P.shake || 0, 0.07);
-      const { at, dir } = this.mouth();
+      const { at, q } = this.mouth();
       for (let i = 0; i < 10; i++) {
-        const v = dir.clone().multiplyScalar(1 + Math.random() * 1.5)
-          .add(new THREE.Vector3((Math.random() - 0.5), (Math.random() - 0.3) * 0.6, (Math.random() - 0.5)));
-        this.puff(at, v, 0.06, 0.3 + Math.random() * 0.25, 1.2 + Math.random(), 0.3);
+        const v = new THREE.Vector3((Math.random() - 0.5), 0.2 + Math.random() * 0.5, -(1 + Math.random() * 1.5)).applyQuaternion(q);
+        this.puff(at, v, 0.05, 0.3 + Math.random() * 0.25, 1.2 + Math.random(), 0.3, 0.86, 20);
       }
     }
   },
@@ -264,7 +267,7 @@ const Cig = {
       const g = 1 - (1 - k) * (1 - k);               // быстро растёт, потом медленнее
       p.s.scale.setScalar(p.s0 + (p.s1 - p.s0) * g);
       p.s.material.rotation += p.spin * dt;
-      p.s.material.opacity = p.a * Math.min(1, p.t * 8) * (1 - k);
+      p.s.material.opacity = p.a * Math.min(1, p.t * p.fade) * (1 - k);
     }
   },
 
@@ -378,13 +381,13 @@ const Cig = {
   remoteExhale(r, amt) {
     const av = r.av;
     av.root.updateMatrixWorld(true);
-    const at = av.head.localToWorld(new THREE.Vector3(0, 0.1, -0.35));
+    const at = av.head.localToWorld(new THREE.Vector3(0.02, 0.08, -0.24)); // прямо перед ртом (рот — y 0.08, лицо — z −0.21)
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(av.head.getWorldQuaternion(new THREE.Quaternion()));
     for (let i = 0; i < 10 + amt * 14; i++) {
       const v = dir.clone().multiplyScalar(0.8 + Math.random() * 0.8)
         .add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.05 + Math.random() * 0.15, (Math.random() - 0.5) * 0.3));
-      const p = at.clone().addScaledVector(v, Math.random() * 0.25);
-      this.puff(p, v, 0.08, 0.45 + amt * 0.2 + Math.random() * 0.2, 1.8 + Math.random() * 1.2, 0.3);
+      const p = at.clone().addScaledVector(v, Math.random() * 0.06);
+      this.puff(p, v, 0.05, 0.45 + amt * 0.2 + Math.random() * 0.2, 1.8 + Math.random() * 1.2, 0.3, 0.86, 20);
     }
     Sound.cig('exhale', { x: at.x - 0.5, y: at.y - 0.5, z: at.z - 0.5 }, amt);
   },
