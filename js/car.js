@@ -155,7 +155,7 @@ const Car = {
     // колёса: «восьмиугольные» (два бруска, один повёрнут на 45°), передние поворачиваются
     g.userData.wheels = [];
     g.userData.front = [];
-    for (const s of [-1, 1]) for (const z of [-1.15, 1.15]) {
+    for (const s of [-1, 1]) for (const z of [-CARS.jeep.axle, CARS.jeep.axle]) {
       const piv = new THREE.Group();
       piv.position.set(s * (hw - 0.12), 0.42, z);
       g.add(piv);
@@ -280,7 +280,7 @@ const Car = {
     // колёса: «восьмиугольные» (два бруска, один повёрнут на 45°), передние поворачиваются
     g.userData.wheels = [];
     g.userData.front = [];
-    for (const s of [-1, 1]) for (const z of [-1.4, 1.4]) {
+    for (const s of [-1, 1]) for (const z of [-CARS.pickup.axle, CARS.pickup.axle]) {
       const piv = new THREE.Group();
       piv.position.set(s * (hw - 0.12), 0.42, z);
       g.add(piv);

@@ -515,7 +515,6 @@ const Soldiers = {
       goal = (x, y, z) => Math.max(Math.abs(x - gx), Math.abs(z - gz)) <= r && y === gy; // рядом и на твоём уровне
       h = (x, y, z) => Math.hypot(x - gx, z - gz) + Math.abs(y - gy) * 0.7;
     }
-    Mines.ban(ctx.ban, s.team); // свои мины обходят (v1.35)
     // чистим старые «тут не пройти»
     for (const [k, until] of s.ban) if (until < Game.time) s.ban.delete(k);
     for (const [k, until] of s.ban) ctx.ban.set(k, until);
@@ -1508,7 +1507,7 @@ const Soldiers = {
     if (mode === 'stay') s.stay = s.body.pos.clone();
     s.mapGo = false;   // приказ с карты (tacmap.js) — ставит moveTo уже после setMode
     s.squadGo = false; // по приказу с карты идёт в строю за своим сержантом (v1.34)
-    s.queue = [];      // следующие точки маршрута с карты (Shift+ПКМ, v1.37): дошёл до s.stay — берёт следующую
+    s.queue = [];      // следующие точки маршрута с карты (Shift+ПКМ, v1.38): дошёл до s.stay — берёт следующую
     if (s.tag) this.setTag(s.tag, this.tagText(s));
   },
 
@@ -1563,7 +1562,7 @@ const Soldiers = {
   // Сержант в списке (v1.34) — приказ всей его огневой группе: он идёт к точке, остальные — в строю за ним
   // и встают клином вокруг. Боец, выбранный сам по себе (без своего сержанта), — идёт один и выходит из строя.
   // Каждому, кто идёт сам (сержант или одиночка), — своя клетка рядом, на одном уровне с точкой. false — встать там негде.
-  // add (v1.37, Shift+ПКМ) — не вместо прежнего приказа, а в очередь: сначала дойдёт до прежних точек, потом сюда
+  // add (v1.38, Shift+ПКМ) — не вместо прежнего приказа, а в очередь: сначала дойдёт до прежних точек, потом сюда
   moveTo(list, x, z, add = false) {
     const ctx = { ban: new Map(), dig: false, team: Game.myTeam };
     const leaders = list.filter((s) => s.sgt);

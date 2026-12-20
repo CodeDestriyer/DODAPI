@@ -524,6 +524,8 @@ const Game = {
     if (sol && sol.dist < dist) { dist = sol.dist; target = { kind: 'sol', s: sol.s }; }
     const dr = Drone.rayHit(eye, dir, dist); // вражеский FPV-дрон — можно сбить
     if (dr && dr.dist < dist) { dist = dr.dist; target = { kind: 'drone', id: dr.id, shahed: dr.shahed }; }
+    const mh = Mines.rayHit(eye, dir, dist); // мина — обезвредить выстрелами (v1.37)
+    if (mh && mh.dist < dist) { dist = mh.dist; target = { kind: 'mine', mn: mh.mn }; }
     const end = eye.clone().addScaledVector(dir, dist);
 
     // след пули из дула и сообщение сопернику (он нарисует трассер и услышит выстрел)
@@ -546,6 +548,11 @@ const Game = {
       else Net.send({ t: 'fpvHit', id: target.id });
       UI.hitMarker(false); Sound.play('hitmark');
       UI.feed(target.shahed ? `Попал в ${SHAHED.name.toLowerCase()}!` : 'Вражеский дрон сбит!'); // шахед держит SHAHED.hp попаданий
+      if (this.ammo[id] === 0) this.reload();
+      return;
+    }
+    if (target.kind === 'mine') {
+      Mines.shot(target.mn);
       if (this.ammo[id] === 0) this.reload();
       return;
     }
