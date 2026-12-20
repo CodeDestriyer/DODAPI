@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v1.19';
+  var BUILD = 'v1.24';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -68,6 +68,10 @@
       <button id="pickRed" class="red">Красные</button>
       <button id="pickBlue" class="blue">Синие</button>
     </div>
+    <div class="teamPick hatPick">
+      <button id="pickHelmet">Каска</button>
+      <button id="pickPapakha">Папаха</button>
+    </div>
   </div>
 </div>
 
@@ -122,6 +126,7 @@
   </div>
 </div>
 
+<canvas id="tacmap" hidden></canvas>
 <div id="fps" hidden></div>
 <div id="pause" hidden>
   <div class="panel">
@@ -192,7 +197,7 @@
 <script>
   // порядок важен, как в таблице файлов в CLAUDE.md
   ['config', 'inventory', 'textures', 'voices', 'sound', 'world', 'map',
-   'grass', 'forest', 'minimap', 'player', 'avatars', 'mobs', 'soldiers', 'drone', 'shahed', 'car', 'smoke', 'cigarette',
+   'grass', 'forest', 'minimap', 'tacmap', 'player', 'avatars', 'mobs', 'soldiers', 'drone', 'shahed', 'car', 'smoke', 'cigarette',
    'net', 'game', 'ui', 'hero', 'main'
   ].forEach(function (f) { document.write('<script src="js/' + f + '.js?v=' + BUILD + '"><\/script>'); });
 </script>

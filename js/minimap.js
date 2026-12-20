@@ -138,15 +138,19 @@ const Minimap = {
       this.canvas.style.width = this.canvas.style.height = MINIMAP.size + 'px';
     }
     // во время полёта дрона (свой экран) и после конца матча — не показываем
-    const show = App.started && Game.phase !== 'end' && !(typeof Drone !== 'undefined' && Drone.piloting());
+    // и пока открыта большая карта (M, tacmap.js) — она закрывает весь экран
+    const show = App.started && Game.phase !== 'end' && !Game.mapOpen && !(typeof Drone !== 'undefined' && Drone.piloting());
     this.canvas.hidden = !show;
     if (!show) return;
     this.t -= dt;
     if (this.t > 0) return;
     this.t = 1 / MINIMAP.fps;
-    if (this.need) this.full(); else this.flush();
+    this.refresh();
     this.draw();
   },
+
+  // Местность — в порядок: вся заново (новая карта) или только изменённые столбцы. Зовут миникарта и большая карта
+  refresh() { if (this.need) this.full(); else this.flush(); },
 
   draw() {
     const cv = this.canvas, dpr = Math.min(2, window.devicePixelRatio || 1), S = Math.round(MINIMAP.size * dpr);
@@ -164,9 +168,15 @@ const Minimap = {
     ctx.translate(-P.pos.x, -P.pos.z);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.terr, 0, 0);
+    this.drawUnits(ctx, 1);
+  },
 
+  // Свои на карте (в координатах мира): рядовые и ты. u — размер значков в блоках (миникарта — 1,
+  // большая карта — столько, чтобы на экране значки были одного размера при любом приближении), me — то же для стрелки «ты»
+  drawUnits(ctx, u, me = u) {
+    const P = App.player, team = Game.myTeam || 0;
     // свои рядовые: точки (сержант — крупнее с белой обводкой, медик — с красным крестиком)
-    const r = 1.1;
+    const r = 1.1 * u;
     for (const s of Soldiers.list) {
       if (!s.mine || !s.alive) continue;
       const p = s.body.pos;
@@ -174,18 +184,18 @@ const Minimap = {
       ctx.arc(p.x, p.z, s.sgt ? r * 1.35 : r, 0, Math.PI * 2);
       ctx.fillStyle = s.medic ? '#f2f2f2' : '#ffd23f';
       ctx.fill();
-      ctx.lineWidth = 0.35;
+      ctx.lineWidth = 0.35 * u;
       ctx.strokeStyle = s.sgt ? '#ffffff' : '#000000';
       ctx.stroke();
       if (s.medic) {
         ctx.fillStyle = '#d42020';
-        ctx.fillRect(p.x - 0.5, p.z - 0.15, 1, 0.3);
-        ctx.fillRect(p.x - 0.15, p.z - 0.5, 0.3, 1);
+        ctx.fillRect(p.x - 0.5 * u, p.z - 0.15 * u, u, 0.3 * u);
+        ctx.fillRect(p.x - 0.15 * u, p.z - 0.5 * u, 0.3 * u, u);
       }
     }
 
     // ты: стрелка цвета команды, острый конец — куда смотришь
-    const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = -fz, rz = fx, a = 2.2;
+    const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = -fz, rz = fx, a = 2.2 * me;
     const x = P.pos.x, z = P.pos.z;
     ctx.beginPath();
     ctx.moveTo(x + fx * a, z + fz * a);
@@ -195,7 +205,7 @@ const Minimap = {
     ctx.closePath();
     ctx.fillStyle = TEAMS[team].css;
     ctx.fill();
-    ctx.lineWidth = 0.45;
+    ctx.lineWidth = 0.45 * me;
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
   },

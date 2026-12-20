@@ -393,7 +393,7 @@ const Sound = {
   },
 
   // Прочие звуки
-  // Сигарета (v1.19, cigarette.js): kind — lighter / drag / exhale / cough / spit. amt — сила выдоха (секунды затяжки).
+  // Сигарета (v1.24, cigarette.js): kind — lighter / drag / exhale / cough / spit. amt — сила выдоха (секунды затяжки).
   // Тихие звуки: слышно в паре десятков блоков (кашель — дальше)
   cig(kind, pos, amt = 1) {
     if (!this.ensure()) return;

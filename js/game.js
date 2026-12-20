@@ -51,6 +51,7 @@ const Game = {
   shopOpen: false,
   chestOpen: false,
   ordersOpen: false,  // окно приказов рядовому (soldiers.js)
+  mapOpen: false,     // большая карта на весь экран (M, tacmap.js)
   chest: null,        // ячейки своего сундука (хранятся только у себя, смерть их не трогает)
   chestAlive: [false, false],
   traders: [],
@@ -227,7 +228,7 @@ const Game = {
     this.updateParticles(dt);
     this.updateRockets(dt);
     Smoke.update(dt); // дымовые гранаты и облака (v0.84)
-    Cig.update(dt);   // сигарета на X (v1.19)
+    Cig.update(dt);   // сигарета на X (v1.24)
     UI.binoc(P.binoc && P.aiming && this.alive ? this.rangeFind() : null); // бинокль: маска и дальномер
     Drone.update(dt); // FPV-дрон: полёт, камера, помехи; дроны соперника
     Shahed.update(dt); // шахеды (v1.16): свои в полёте и соперника
@@ -238,7 +239,7 @@ const Game = {
     if (this.sendT <= 0 && Net.peers.size) {
       this.sendT = 1 / NET_SEND_RATE;
       const r = (v) => Math.round(v * 100) / 100;
-      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, ln: r(P.lean ? P.leanSide : 0), held: Car.driving ? '' : itemCode(this.heldItem()), car: Car.driving ? 1 : Car.passenger ? 2 : 0, cg: Cig.code() }); // car: 1 — за рулём, 2 — сзади; cg — сигарета (v1.19)
+      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, ln: r(P.lean ? P.leanSide : 0), held: Car.driving ? '' : itemCode(this.heldItem()), car: Car.driving ? 1 : Car.passenger ? 2 : 0, cg: Cig.code() }); // car: 1 — за рулём, 2 — сзади; cg — сигарета (v1.24)
     }
     if (Net.isHost && this.gensChanged && (this.gensSendT -= dt) <= 0) {
       this.gensSendT = 0.25; this.gensChanged = false;
@@ -259,7 +260,7 @@ const Game = {
 
   // ---------- Удары, стройка, поломка ----------
   canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.panelOpen() && !Drone.piloting() && !Car.driving; }, // за рулём — не стреляем и не строим
-  panelOpen() { return this.shopOpen || this.chestOpen || this.ordersOpen; },
+  panelOpen() { return this.shopOpen || this.chestOpen || this.ordersOpen || this.mapOpen; },
 
   // Как в Майнкрафте:
   //  ЛКМ — удар (соперник/боевик в прицеле) или ломание блока (зажать). Что в руке — неважно, блок тоже.
@@ -622,7 +623,7 @@ const Game = {
     for (const s of this.smoke || []) App.scene.remove(s.m);
     this.smoke = [];
     Smoke.clear(); // дымовые гранаты и облака (v0.84)
-    Cig.clear();   // сигарета, дым и бычки (v1.19)
+    Cig.clear();   // сигарета, дым и бычки (v1.24)
   },
 
   updateRockets(dt) {
@@ -901,7 +902,7 @@ const Game = {
     return n - fromCells;
   },
   // Сообщение 'start': тестовый режим, карту, команду и стартовые монетки решает хост
-  startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, free: this.free, map: this.map, cash: this.startCash }; },
+  startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, hostHat: Hero.hat, free: this.free, map: this.map, cash: this.startCash }; },
 
   // Лучший меч в инвентаре (-1 — нет)
   bestSword() {
@@ -1474,7 +1475,7 @@ const Game = {
       case 'hello': // гость представился (видит только хост)
         this.remoteName = m.name;
         if (this.remote) this.remote.dispose();
-        this.remote = new Avatar(App.scene, m.name, this.enemyTeam()); // гостю — команда, которую не выбрал хост
+        this.remote = new Avatar(App.scene, m.name, this.enemyTeam(), m.hat); // m.hat — что у гостя на голове (у старых версий нет — каска); гостю — команда, которую не выбрал хост
         UI.lobby(`Код комнаты: <b>${Net.code}</b> — против тебя: <b>${escapeHtml(m.name)}</b>`);
         Net.send(this.startMsg()); // free — тестовый режим хоста, гостю тоже; map — карта хоста; cash — стартовые монетки
         this.startMatch();
@@ -1482,7 +1483,7 @@ const Game = {
       case 'start': // хост начал матч (видит только гость)
         this.free = !!m.free; // тестовый режим решает хост (у старых версий поля нет — обычная игра)
         this.startCash = Math.max(0, m.cash | 0); // стартовые монетки тоже (у старых версий поля нет — 0)
-        if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam()); }
+        if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam(), m.hostHat); }
         UI.lobby(`Комната <b>${Net.code}</b> — против тебя: <b>${escapeHtml(this.remoteName)}</b>`);
         this.startMatch();
         break;

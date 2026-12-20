@@ -193,7 +193,7 @@ function setupMenu() {
       // команду решает хост: он выбрал свою, гостю достаётся другая (её узнаем из 'start')
       busy('Подключено, ждём хоста…');
       joining = n;
-      Net.send({ t: 'hello', name: n, team: Hero.team });
+      Net.send({ t: 'hello', name: n, team: Hero.team, hat: Hero.hat });
     });
     Net.join(mode(), code);
   };
@@ -246,6 +246,11 @@ function setupKeys() {
   addEventListener('keydown', (e) => {
     if (!App.started || e.repeat) return;
     const digit = e.code.startsWith('Digit') ? Number(e.code.slice(5)) : 0;
+    if (e.code === 'KeyN') { UI.feed(Sound.toggleMute() ? 'Звук выключен' : 'Звук включён'); return; } // N — звук (v1.22: M теперь карта)
+    if (Game.mapOpen) { // большая карта (tacmap.js): M или Esc — закрыть
+      if (e.code === 'KeyM' || e.code === 'Escape') TacMap.close();
+      return;
+    }
     if (Game.chestOpen) { // окно сундука
       if (e.code === 'Escape' || e.code === 'KeyE') UI.closeChest();
       if (digit >= 1 && digit <= INV_HOTBAR) UI.hotSwap(digit - 1);
@@ -267,11 +272,11 @@ function setupKeys() {
       if (e.code === 'KeyB' || e.code === 'Escape') UI.closeShop();
       return;
     }
-    if (e.code === 'KeyM') { UI.feed(Sound.toggleMute() ? 'Звук выключен (M — включить)' : 'Звук включён'); return; }
     if (Drone.piloting()) return; // летим на дроне — клавиши управляют им (drone.js), а не игроком
     // вездеход: F — сесть/выйти (v1.02, решение владельца: E занята наклоном Q/E), ещё садятся ПКМ по машине
     if (e.code === 'KeyF' && Input.locked && Game.alive && Game.fighting()) { Car.toggle(); return; }
     if (Car.driving) return;      // за рулём W/A/S/D и Пробел — у машины (car.js), лавку и ячейки не трогаем
+    if (e.code === 'KeyM') { TacMap.open(); return; } // большая карта на весь экран (v1.22)
     if (digit >= 1 && digit <= INV_HOTBAR) { Game.slot = digit - 1; UI.hud(); }
     if (e.code === 'KeyB' && Input.locked) UI.openShop();
     if (e.code === 'KeyR' && Input.locked && Game.heldItem() && Game.heldItem().kind === 'gun') Game.reload();
@@ -308,6 +313,7 @@ function loop(now) {
   Grass.update(dt);
   Ash.update(dt);
   Minimap.update(dt);
+  TacMap.update(dt);
   Input.endFrame();
   App.renderer.render(App.scene, App.camera);
   // рука с предметом — поверх мира (стираем глубину), чтобы не проваливалась в блоки (v0.52)
