@@ -60,10 +60,11 @@ const Shahed = {
   handle() {
     if (Input.mouseRightPressed) { if (this.tablet) this.closeTablet(); else this.openTablet(); return; }
     if (!this.tablet) return;
-    // мышь двигает точку (пиксели экрана → блоки карты), противник на карте всегда сверху
-    const f = Game.myTeam === 0 ? -1 : 1, s = 1 / (this.ppb || 2);
-    this.aim.x = Math.max(1, Math.min(WORLD.X - 2, this.aim.x + f * Input.dx * s));
-    this.aim.z = Math.max(1, Math.min(WORLD.Z - 2, this.aim.z + f * Input.dy * s));
+    // мышь двигает точку (пиксели экрана → блоки карты). Карта лежит боком (v1.17): противник всегда справа,
+    // мышь вправо — к противнику (по z), вверх-вниз — поперёк карты (по x)
+    const f = Game.myTeam === 0 ? 1 : -1, s = 1 / (this.ppb || 2);
+    this.aim.z = Math.max(1, Math.min(WORLD.Z - 2, this.aim.z + f * Input.dx * s));
+    this.aim.x = Math.max(1, Math.min(WORLD.X - 2, this.aim.x - f * Input.dy * s));
     if (Input.mouseLeftPressed) this.launch();
     this.draw();
   },
@@ -97,20 +98,22 @@ const Shahed = {
     if (this.cv) this.cv.hidden = true;
   },
 
-  // Карта на планшете: вся местность (картинка миникарты), твоя база, ты, твои шахеды, линия полёта и точка с кругом взрыва
+  // Карта на планшете (боком, противник справа — v1.17): вся местность (картинка миникарты), твоя база, ты, твои шахеды, линия полёта и точка с кругом взрыва
   draw() {
     if (!this.cv || !Minimap.terr) return;
     const X = WORLD.X, Z = WORLD.Z, dpr = Math.min(2, window.devicePixelRatio || 1);
-    const H = Math.round(innerHeight * SHAHED.mapSize), ppb = Math.min(H / Z, innerWidth * 0.8 / X); // CSS-пикселей на блок
+    // карта лежит боком (v1.17): длина карты (z) — по ширине экрана, ширина (x) — по высоте. Так она вдвое крупнее
+    const ppb = Math.min(innerWidth * SHAHED.mapWide / Z, innerHeight * SHAHED.mapSize / X); // CSS-пикселей на блок
     this.ppb = ppb;
-    const w = Math.round(X * ppb), h = Math.round(Z * ppb);
-    if (this.cv.width !== Math.round(w * dpr)) { this.cv.width = Math.round(w * dpr); this.cv.height = Math.round(h * dpr); this.cv.style.width = w + 'px'; this.cv.style.height = h + 'px'; }
+    const w = Math.round(Z * ppb), h = Math.round(X * ppb);
+    if (this.cv.width !== Math.round(w * dpr) || this.cv.height !== Math.round(h * dpr)) { this.cv.width = Math.round(w * dpr); this.cv.height = Math.round(h * dpr); this.cv.style.width = w + 'px'; this.cv.style.height = h + 'px'; }
     const ctx = this.ctx, k = ppb * dpr, team = Game.myTeam || 0;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.cv.width, this.cv.height);
-    // мир → экран: у красных поворот на 180° (противник сверху), как на миникарте
-    if (team === 0) ctx.setTransform(-k, 0, 0, -k, this.cv.width, this.cv.height);
-    else ctx.setTransform(k, 0, 0, k, 0, 0);
+    // мир → экран: противник справа. Красные: экран x = z, экран y = X − x (миникарта, повёрнутая на 90° по часовой);
+    // синие: экран x = Z − z, экран y = x
+    if (team === 0) ctx.setTransform(0, -k, k, 0, 0, X * k);
+    else ctx.setTransform(0, k, -k, 0, Z * k, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(Minimap.terr, 0, 0);
     const lw = 1.2 / ppb; // толщина линии ~1 пиксель

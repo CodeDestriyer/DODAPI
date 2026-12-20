@@ -2,7 +2,8 @@
 // minimap.js — МИНИКАРТА справа снизу (v1.04, решение владельца)
 // Только местность (вид сверху) и СВОИ: ты (стрелка) и твои рядовые (точки). Врагов на ней нет.
 // Карта повёрнута так, что противник всегда сверху (у красных вверх — +z, у синих — −z).
-// Местность рисуется один раз в маленькую картинку «1 пиксель = 1 столбец блоков»; когда блок
+// Местность рисуется один раз в маленькую картинку «1 пиксель = 1 столбец блоков» (v1.17 — своя палитра,
+// сглаженная земля, края крыш и тени домов: чтобы была карта, а не рябь); когда блок
 // ставят или ломают, перерисовывается только этот столбец (World.set сообщает сюда через onSet).
 // ============================================================
 
@@ -11,7 +12,7 @@ const Minimap = {
   canvas: null, ctx: null,
   terr: null, tctx: null, img: null, // картинка местности WORLD.X × WORLD.Z
   heights: null,                     // высота верхнего блока каждого столбца
-  colors: {},                        // цвет блока сверху (средний цвет его верхней картинки из атласа)
+  types: null,                      // тип верхнего блока каждого столбца
   dirtyFlag: null, dirtyList: [],    // столбцы, которые надо перерисовать
   need: true,                        // карта построена заново — перерисовать всё
   t: 0,
@@ -31,19 +32,15 @@ const Minimap = {
     this.dirtyList.push(i);
   },
 
-  // Средний цвет верхней картинки блока (r, g, b от 0 до 255)
+  // Цвет блока на карте (v1.17): своя ровная палитра, как на тактической карте, а не средний цвет текстуры —
+  // иначе каждая клетка земли среди травы давала крапинку и карта рябила. Числа — MINIMAP.colors в config.js
   colorOf(t) {
-    if (this.colors[t]) return this.colors[t];
-    let c = [120, 120, 120];
-    const info = BLOCKS[t], tile = info && info.tiles && info.tiles[0];
-    if (tile !== undefined && TILE_INDEX[tile] !== undefined && App.atlas) {
-      const d = App.atlas.canvas.getContext('2d').getImageData(TILE_INDEX[tile] * TILE, 0, TILE, TILE).data;
-      let r = 0, g = 0, b = 0, n = 0;
-      for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 100) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
-      if (n) c = [r / n, g / n, b / n];
-    }
-    return (this.colors[t] = c);
+    const c = MINIMAP.colors[t];
+    return c || MINIMAP.colors.other;
   },
+
+  // Земля (трава, грунт, грязь): её сглаживаем с соседями, чтобы пятна были мягкими, а не крапинками
+  isGround(t) { return MINIMAP.ground.includes(t); },
 
   // Самый верхний видимый блок столбца: [тип, высота]. Чаща по краю невидима — её пропускаем
   top(x, z) {
@@ -55,15 +52,47 @@ const Minimap = {
     return [B.AIR, 0];
   },
 
-  // Посчитать столбец и записать его пиксель. Тень от соседа «сверху на карте»: выше соседа — светлее, ниже — темнее
+  // Записать тип и высоту столбца
+  sample(i) {
+    const x = i % WORLD.X, z = (i - x) / WORLD.X;
+    const [t, y] = this.top(x, z);
+    this.types[i] = t; this.heights[i] = y;
+  },
+
+  // Пиксель столбца: цвет блока (земля — в среднем с соседней землёй), светлее чем выше,
+  // тёмный край у крыши (сосед ниже на 2+ блока) и тень от высоких соседей (свет падает от −x −z)
   paint(x, z) {
-    const i = x + z * WORLD.X, h = this.heights[i];
-    const [t] = this.top(x, z);
-    const c = this.colorOf(t);
-    const zn = Math.min(WORLD.Z - 1, z + 1), hn = this.heights[x + zn * WORLD.X];
-    const k = Math.max(0.55, Math.min(1.45, 1 + (h - hn) * 0.12 + (h - 20) * 0.012));
-    const d = this.img.data, p = i * 4;
-    d[p] = Math.min(255, c[0] * k); d[p + 1] = Math.min(255, c[1] * k); d[p + 2] = Math.min(255, c[2] * k); d[p + 3] = 255;
+    const X = WORLD.X, Z = WORLD.Z, M = MINIMAP;
+    const i = x + z * X, h = this.heights[i], t = this.types[i];
+    let r, g, b;
+    if (this.isGround(t)) {
+      r = g = b = 0; let n = 0;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, zz = z + dz;
+        if (xx < 0 || zz < 0 || xx >= X || zz >= Z) continue;
+        const j = xx + zz * X, tj = this.types[j];
+        if (!this.isGround(tj) || Math.abs(this.heights[j] - h) > 1) continue;
+        const c = this.colorOf(tj), wgt = dx || dz ? 1 : 2; // свой цвет весит больше
+        r += c[0] * wgt; g += c[1] * wgt; b += c[2] * wgt; n += wgt;
+      }
+      r /= n; g /= n; b /= n;
+    } else [r, g, b] = this.colorOf(t);
+    let k = 1 + (h - M.groundY) * M.heightLight;
+    // край крыши/стены: рядом обрыв вниз
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const xx = x + dx, zz = z + dz;
+      if (xx < 0 || zz < 0 || xx >= X || zz >= Z) continue;
+      if (h - this.heights[xx + zz * X] >= 2) { k *= M.edge; break; }
+    }
+    // тень: кто-то выше по диагонали к свету заслоняет
+    for (let d = 1; d <= M.shadowLen; d++) {
+      const xx = x - d, zz = z - d;
+      if (xx < 0 || zz < 0) break;
+      if (this.heights[xx + zz * X] - h >= d + 1) { k *= M.shadow; break; }
+    }
+    k = Math.max(0.35, Math.min(1.5, k));
+    const dd = this.img.data, p = i * 4;
+    dd[p] = Math.min(255, r * k); dd[p + 1] = Math.min(255, g * k); dd[p + 2] = Math.min(255, b * k); dd[p + 3] = 255;
   },
 
   // Нарисовать всю местность заново
@@ -76,27 +105,27 @@ const Minimap = {
       this.img = this.tctx.createImageData(X, Z);
     }
     this.heights = new Uint8Array(X * Z);
+    this.types = new Uint8Array(X * Z);
     this.dirtyFlag = new Uint8Array(X * Z);
     this.dirtyList = [];
-    for (let z = 0; z < Z; z++) for (let x = 0; x < X; x++) this.heights[x + z * X] = this.top(x, z)[1];
+    for (let i = 0; i < X * Z; i++) this.sample(i);
     for (let z = 0; z < Z; z++) for (let x = 0; x < X; x++) this.paint(x, z);
     this.tctx.putImageData(this.img, 0, 0);
     this.need = false;
   },
 
-  // Перерисовать изменённые столбцы (и соседа ниже — у него поменялась тень)
+  // Перерисовать изменённые столбцы и соседей вокруг: у них поменялись сглаживание, край и тень
   flush() {
     if (!this.dirtyList.length) return;
+    const X = WORLD.X, Z = WORLD.Z, L = MINIMAP.shadowLen, todo = new Set();
     for (const i of this.dirtyList) {
-      const x = i % WORLD.X, z = (i - x) / WORLD.X;
-      this.heights[i] = this.top(x, z)[1];
+      this.sample(i);
       this.dirtyFlag[i] = 0;
+      const x = i % X, z = (i - x) / X;
+      for (let zz = Math.max(0, z - 1); zz <= Math.min(Z - 1, z + L); zz++)
+        for (let xx = Math.max(0, x - 1); xx <= Math.min(X - 1, x + L); xx++) todo.add(xx + zz * X);
     }
-    for (const i of this.dirtyList) {
-      const x = i % WORLD.X, z = (i - x) / WORLD.X;
-      this.paint(x, z);
-      if (z > 0) this.paint(x, z - 1);
-    }
+    for (const j of todo) { const x = j % X; this.paint(x, (j - x) / X); }
     this.dirtyList = [];
     this.tctx.putImageData(this.img, 0, 0);
   },
@@ -126,7 +155,7 @@ const Minimap = {
     const k = S / MINIMAP.blocks;                 // пикселей на блок
     const rot = team === 0 ? Math.PI : 0;         // красные: +z вверх (поворот на 180°), синие: −z вверх
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#1d211c';
+    ctx.fillStyle = MINIMAP.outside; // за краем карты — лес, а не чёрная пустота
     ctx.fillRect(0, 0, S, S);
     // мир → экран: сдвиг к игроку, масштаб, поворот
     ctx.setTransform(1, 0, 0, 1, S / 2, S / 2);
