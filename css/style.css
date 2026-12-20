@@ -29,12 +29,19 @@ h1 { font-size: 34px; color: #ffd84a; }
 #hero #name:focus { outline: none; border-color: #ffd84a; }
 #heroView { width: 220px; height: 300px; display: block; margin: 0 auto 10px; cursor: grab; }
 #heroView:active { cursor: grabbing; }
+/* стрелки по бокам головы персонажа (v1.31): сменить головной убор */
+.heroStage { position: relative; width: 220px; margin: 0 auto; }
+.hatArrow { position: absolute; top: 62px; width: 30px; height: 44px; padding: 0; border: none; box-shadow: none;
+  background: transparent; color: rgba(255,255,255,0.45); font-size: 40px; line-height: 40px; font-weight: bold;
+  text-shadow: 0 2px 3px rgba(0,0,0,0.8); cursor: pointer; transition: color 0.12s, transform 0.12s; }
+.hatArrow.left { left: 22px; }
+.hatArrow.right { right: 22px; }
+.hatArrow:hover { background: transparent; color: #ffd84a; transform: scale(1.15); }
+.hatArrow:active { transform: scale(0.95); }
 .teamPick { display: flex; gap: 8px; }
 .teamPick button { flex: 1; padding: 8px 6px; opacity: 0.55; }
 .teamPick button.red { background: #a83434; }
 .teamPick button.blue { background: #3450a8; }
-.hatPick { margin-top: 8px; }
-.hatPick button { background: #4a4d58; }
 .teamPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
 /* выбор карты (v1.06): квадратное превью (3D-кадр карты, v1.08) сверху, название под ним */
 .mapPick { display: flex; gap: 10px; margin-bottom: 12px; }

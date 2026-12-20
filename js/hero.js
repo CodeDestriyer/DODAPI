@@ -3,11 +3,12 @@
 // Тот же человечек, что видит соперник (Avatar из avatars.js), над ним — поле с ником,
 // в своей маленькой 3D-сцене: медленно крутится, его можно повернуть мышкой.
 // Кнопки «Красные / Синие» — за кого хочешь играть (запоминается).
-// Под ними — «Каска / Фуражка»: что на голове (запоминается, соперник видит).
+// Стрелки ‹ › у головы — что на голове: каска / генеральская фуражка (запоминается, соперник видит).
 // ============================================================
 
 const Hero = {
   team: 0,          // выбранная команда: 0 — красные, 1 — синие
+  HATS: ['helmet', 'cap'], // что можно надеть, по порядку стрелок; новый убор — сюда и в Avatar
   hat: 'helmet',    // что на голове: 'helmet' — каска, 'cap' — генеральская фуражка (соперник тоже видит)
   name: '',
   running: false,
@@ -50,8 +51,10 @@ const Hero = {
 
     $('pickRed').onclick = () => this.setTeam(0);
     $('pickBlue').onclick = () => this.setTeam(1);
-    $('pickHelmet').onclick = () => this.setHat('helmet');
-    $('pickCap').onclick = () => this.setHat('cap');
+    // стрелки у головы — листать головные уборы по кругу (HATS)
+    const flip = (d) => this.setHat(Hero.HATS[(Hero.HATS.indexOf(this.hat) + d + Hero.HATS.length) % Hero.HATS.length]);
+    $('hatPrev').onclick = () => flip(-1);
+    $('hatNext').onclick = () => flip(1);
     this.setHat(this.hat);
     this.setTeam(this.team);
 
@@ -79,8 +82,6 @@ const Hero = {
   setHat(hat) {
     this.hat = hat;
     localStorage.setItem('nk_hat', hat);
-    $('pickHelmet').classList.toggle('on', hat === 'helmet');
-    $('pickCap').classList.toggle('on', hat === 'cap');
     this.rebuild();
   },
 
