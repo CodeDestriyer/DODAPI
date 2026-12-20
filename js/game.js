@@ -73,6 +73,7 @@ const Game = {
     setAtmosphere(this.map); // небо, туман, пепел (main.js)
     buildMap(App.world, this.map, this.single()); // карта нужна сразу: по ней расставляются склады, боты, генераторы
     App.player.hand.setTeam(team);
+    App.player.hand.setSuit(Hero.suit); // рукав под одежду из меню (v1.43)
     this.depots = [];
     MAP.shops.forEach((s, i) => { if (s) this.depots[i] = new Depot(App.scene, s, i); }); // склад там, где раньше стоял торговец
     Mobs.init(App.scene);
