@@ -1554,7 +1554,7 @@ const Soldiers = {
     this.closeOrders();
   },
 
-  // Приказ с большой карты (v1.28, tacmap.js): бойцы list идут к точке (x, z) и стоят там.
+  // Приказ с большой карты (v1.30, tacmap.js): бойцы list идут к точке (x, z) и стоят там.
   // Каждому — своя клетка рядом (через TACMAP.spread блоков), на одном уровне с точкой. false — встать там негде
   moveTo(list, x, z) {
     const ctx = { ban: new Map(), dig: false, team: Game.myTeam };

@@ -1050,8 +1050,10 @@ const Game = {
   placeBed(x, y, z) {
     const d = this.myTeam ? -1 : 1;
     const tries = [[[x, y, z], [x, y, z + d]], [[x, y, z - d], [x, y, z]]];
-    const cells = tries.find((c) => c.every(([cx, cy, cz]) => this.canPlaceAt(cx, cy, cz)));
-    if (!cells) { Sound.play('deny'); UI.feed('Кровати нужно две свободные клетки'); return false; }
+    // над кроватью должно быть свободно на 2 клетки — под низкий потолок не спрятать (v1.28)
+    const W = App.world, open = (cx, cy, cz) => !W.solid(cx, cy + 1, cz) && !W.solid(cx, cy + 2, cz);
+    const cells = tries.find((c) => c.every(([cx, cy, cz]) => this.canPlaceAt(cx, cy, cz) && open(cx, cy, cz)));
+    if (!cells) { Sound.play('deny'); UI.feed('Кровати нужно две свободные клетки и место над ней'); return false; }
     this.putBedBlocks(this.myTeam, cells);
     this.useHeld();
     App.player.hand.swing();
@@ -1090,6 +1092,9 @@ const Game = {
     if (Soldiers.occupies(x, y, z)) return false;
     for (const s of MAP.shops) // в склад (v1.27, поддон ~1.8×1.8) нельзя
       if (x + 1 > s.x - 0.9 && x < s.x + 0.9 && z + 1 > s.z - 0.9 && z < s.z + 0.9 && y >= s.y && y < s.y + 2) return false;
+    // над кроватью (любой команды) два блока строить нельзя — не замуровать её сверху (v1.28, решение владельца)
+    for (const c of MAP.beds) if (c)
+      for (const [bx, by, bz] of c) if (bx === x && bz === z && (y === by + 1 || y === by + 2)) return false;
     // нельзя закрывать генераторы
     for (const g of this.gens) if (g.x === x && g.z === z && (y === g.y || y === g.y + 1)) return false;
     return true;
