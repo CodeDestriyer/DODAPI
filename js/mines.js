@@ -17,8 +17,8 @@ const Mines = {
   checkT: 0,
 
   // ---------- модель: оливковый «блин», утопленный в землю, сверху тёмный взрыватель ----------
-  // own — своя: рядом красно-белый флажок (видит только своя команда — у соперника флажка нет)
-  model(own) {
+  // Свои и чужие выглядят одинаково (v1.36, владелец: «убери флажок») — где свои, помни сам
+  model() {
     const g = new THREE.Group(), lam = (c) => new THREE.MeshLambertMaterial({ color: c });
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.09, 12), lam(0x4a4f2e));
     body.position.y = 0.015; g.add(body);
@@ -26,21 +26,13 @@ const Mines = {
     cap.position.y = 0.075; g.add(cap);
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.175, 0.012, 12), lam(0x3a3e24));
     rim.position.y = 0.062; g.add(rim);
-    if (own) {
-      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.55, 0.025), lam(0x6b5a3a));
-      pole.position.set(0.32, 0.27, 0); g.add(pole);
-      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.11, 0.18), lam(0xd02a20));
-      flag.position.set(0.32, 0.48, 0.09); g.add(flag);
-      const band = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.035, 0.18), lam(0xf0f0ea));
-      band.position.set(0.32, 0.48, 0.09); g.add(band);
-    }
     g.rotation.y = Math.random() * Math.PI;
     return g;
   },
 
   add(id, team, x, y, z, armIn) {
     if (this.list.some((q) => q.id === id)) return;
-    const m = this.model(team === Game.myTeam);
+    const m = this.model();
     m.position.set(x, y - 0.03, z); // чуть утоплена
     App.scene.add(m);
     this.list.push({ id, team, x, y, z, armAt: Game.time + armIn, m, dig: 0 });
