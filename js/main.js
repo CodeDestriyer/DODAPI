@@ -193,7 +193,7 @@ function setupMenu() {
       // команду решает хост: он выбрал свою, гостю достаётся другая (её узнаем из 'start')
       busy('Подключено, ждём хоста…');
       joining = n;
-      Net.send({ t: 'hello', name: n, team: Hero.team, hat: Hero.hat });
+      Net.send({ t: 'hello', name: n, team: Hero.team, hat: Hero.hat, face: Hero.face });
     });
     Net.join(mode(), code);
   };
