@@ -230,6 +230,7 @@ const Game = {
     this.updateParticles(dt);
     this.updateRockets(dt);
     Smoke.update(dt); // дымовые гранаты и облака (v0.84)
+    Mines.update(dt); // мины (v1.28): взвод, кто наступил/наехал, цепочка взрывов
     Cig.update(dt);   // сигарета на X (v1.24)
     UI.binoc(P.binoc && P.aiming && this.alive ? this.rangeFind() : null); // бинокль: маска и дальномер
     Drone.update(dt); // FPV-дрон: полёт, камера, помехи; дроны соперника
@@ -281,7 +282,7 @@ const Game = {
     // за рулём действовать нельзя, но ПКМ по другому месту в машине — пересесть (v0.91)
     if (Car.driving && Input.mouseRightPressed && Input.locked && this.alive && !this.panelOpen()) Car.click(P.eyePos(), P.lookDir(), Infinity);
     P.canLean = false; // наклон Q/E — только со стволом в руке (ниже; с v1.07 и без прицела)
-    if (!this.canAct()) { this.breaking = null; P.aiming = false; return; }
+    if (!this.canAct()) { this.breaking = null; P.aiming = false; Mines.stopDefuse(); return; }
 
     const eye = P.eyePos(), dir = P.lookDir();
     const hit = W.raycast(eye, dir, PLAYER.reach, true); // true — видим и проволоку (её режут рукой)
@@ -318,6 +319,7 @@ const Game = {
       P.canLean = !!G.lean && !Car.inCar(); // Q/E — выглянуть из-за угла (пистолет, АК; v1.01), в вездеходе — нет
       if (Input.mouseLeftPressed || (G.auto && Input.mouseLeft)) this.shoot(held.gun, Input.mouseLeftPressed);
       this.breaking = null;
+      Mines.stopDefuse();
       return;
     }
     P.aiming = false;
@@ -328,6 +330,22 @@ const Game = {
       P.aiming = P.binoc = Input.mouseRight; // aiming: не бежишь, идёшь медленно, камера — BINOC.fov
       P.aimFov = BINOC.fov;
       if (P.binoc) { this.breaking = null; return; } // смотришь — не бьёшь и не ломаешь
+    }
+
+    // ---------- мина под прицелом (v1.28): держи ЛКМ — снять (любую, и чужую) ----------
+    const mh = !fight && depot < 0 ? Mines.rayHit(eye, dir, PLAYER.reach) : null;
+    if (mh && (!hit || mh.dist <= hit.dist + 0.05)) {
+      this.highlight.visible = false; // подсвечен был блок под миной
+      if (Input.mouseLeft) { this.breaking = null; Mines.defuse(mh.mn, dt); return; }
+    }
+    Mines.stopDefuse();
+
+    // ---------- мина в руке (v1.28): ПКМ — поставить на верх блока, ПКМ по складу/сундуку — открыть ----------
+    if (held && held.kind === 'mine') {
+      this.breaking = null;
+      if (Input.mouseRightPressed && !fight && this.useStation(depot, block)) return;
+      if (Input.mouseRightPressed && block) Mines.place(block);
+      return;
     }
 
     // ---------- дымовая граната (v0.84): ЛКМ — бросить (smoke.js), ПКМ — склад/сундук как обычно ----------
@@ -616,6 +634,7 @@ const Game = {
     for (const s of this.smoke || []) App.scene.remove(s.m);
     this.smoke = [];
     Smoke.clear(); // дымовые гранаты и облака (v0.84)
+    Mines.clear(); // мины (v1.28)
     Cig.clear();   // сигарета, дым и бычки (v1.24)
   },
 
@@ -713,6 +732,7 @@ const Game = {
   // mul — во сколько раз сильнее взрыв рядом (v0.72: у FPV-дрона FPV.splashMul, у РПГ 1)
   // foe = true (v1.10) — это дрон вражеского оператора БПЛА (офлайн): тебя бьёт в полную силу, ботов (его команду) не трогает
   // blast (v1.16, шахед) — { radius, cells, big }: свой радиус урона, готовый список сносимых блоков, огненный шар
+  //   (v1.28, мина) + selfMul — во сколько бьёт тебя самого (у ракеты RPG.selfMul), quiet — без отметки попадания
   rocketBoom(id, at, wall, dir, direct = null, how = 'подорвался на своей ракете', mul = 1, foe = false, blast = null) {
     const cells = blast ? blast.cells : this.blastCells(wall, dir);
     const R = blast ? blast.radius : RPG.radius;
@@ -752,13 +772,14 @@ const Game = {
       const isDirect = direct === 'S' + s.id, k = isDirect ? 1 : hurtK(s.view.root.position);
       if (k >= 0) { Soldiers.hit(s.id, hurt(k, isDirect), at, foe ? this.enemyTeam() : this.myTeam); hitAny = true; }
     }
-    if (hitAny && !foe) { UI.hitMarker(false); Sound.play('hitmark'); }
+    if (hitAny && !foe && !(blast && blast.quiet)) { UI.hitMarker(false); Sound.play('hitmark'); } // мина (quiet) — не мой выстрел, отметки нет
+    Mines.chain(at, R); // мины рядом рвутся следом (v1.28)
     // себя тоже задевает (свой взрыв — вполсилы, вражеский дрон — в полную)
     const P = App.player, k = hurtK(P.pos);
     if (k >= 0 && this.alive) {
       const kb = push(P.pos, k);
       P.vel.x += kb.kx; P.vel.z += kb.kz; P.vel.y = Math.max(P.vel.y, kb.ky); P.onGround = false;
-      const dmg = Math.round(hurt(k, false) * (foe ? 1 : RPG.selfMul));
+      const dmg = Math.round(hurt(k, false) * (foe ? 1 : blast && blast.selfMul !== undefined ? blast.selfMul : RPG.selfMul)); // мина бьёт в полную (v1.28)
       if (dmg > 0 && (this.phase === 'play' || this.phase === 'solo')) {
         this.hp -= dmg; this.lastHitAt = this.time;
         UI.flashDamage(); Sound.play('hurt'); UI.hud();
@@ -1436,7 +1457,7 @@ const Game = {
     // РПГ одноразовая, её заряд один и перезарядки нет — она приходит заряженной.
     if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
     // новый нож/ствол попал в руки — сразу берём его
-    if (plan.where === 'hand' && (item.sword !== undefined || item.gun || id === 'fpv' || id === 'shahed' || id === 'binoc' || id === 'smoke')) { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
+    if (plan.where === 'hand' && (item.sword !== undefined || item.gun || id === 'fpv' || id === 'shahed' || id === 'binoc' || id === 'smoke' || id === 'mine')) { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
     const what = item.name + (item.count ? ' ×' + item.count : '');
     UI.shopMsg(plan.where === 'hand' ? 'Куплено: ' + what : what + ' — на складе');
     Radio.say(id === 'ammo' ? (Math.random() < 0.5 ? 'ammo' : 'buy') : id === 'rpg' ? 'rpg' : item.gun && Math.random() < 0.6 ? 'gun' : 'buy');
@@ -1542,6 +1563,9 @@ const Game = {
       case 'fpv': // где его FPV-дрон (рисуем и слышим)
         Drone.onNet(m);
         break;
+      case 'mn': // соперник поставил мину (p, tm) или снял (x) — v1.28
+        Mines.onNet(m);
+        break;
       case 'smk': // соперник бросил дымовую гранату (p, v) или она задымила (pop) — v0.84
         Smoke.onNet(m);
         break;
@@ -1551,8 +1575,9 @@ const Game = {
       case 'shd': // где его шахед (рисуем и слышим, v1.16)
         Shahed.onNet(m);
         break;
-      case 'boom': { // его ракета (или дрон) взорвалась: убираем её, рисуем взрыв, сносим те же блоки
+      case 'boom': { // его ракета (или дрон, или мина — v1.28) взорвалась: убираем её, рисуем взрыв, сносим те же блоки
         Drone.remove(m.id);
+        Mines.remove(m.id);
         Shahed.removeOther(m.id);
         const r = (this.rockets || []).find((q) => q.id === m.id);
         if (r) { App.scene.remove(r.m); this.rockets = this.rockets.filter((q) => q !== r); }

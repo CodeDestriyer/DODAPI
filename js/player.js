@@ -332,6 +332,13 @@ const ItemMeshes = {
       box(0.06, 0.035, 0.06, 0x2a2c30, 0, 0.12, 0);                 // крышка-запал
       box(0.02, 0.15, 0.025, 0x8a8c88, 0.05, 0.06, 0);              // рычаг вдоль корпуса
       box(0.04, 0.04, 0.008, 0xb0b2ae, -0.04, 0.15, 0);             // кольцо чеки
+    } else if (what.kind === 'mine') {
+      // мина (v1.28): оливковый «блин» с тёмным взрывателем сверху, держим ребром к себе
+      const cyl = (r0, r1, h, c, y) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 12), basic(c)); m.position.y = y; g.add(m); return m; };
+      cyl(0.11, 0.125, 0.06, 0x4a4f2e, 0);
+      cyl(0.115, 0.115, 0.008, 0x3a3e24, 0.031);
+      cyl(0.04, 0.04, 0.03, 0x24261f, 0.04);
+      g.rotation.x = 0.6;
     } else if (what.kind === 'medkit') {
       // аптечка: оливковая сумка-коробка, белый крест на боку, ручка сверху, застёжки
       const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); g.add(m); return m; };
@@ -495,6 +502,7 @@ function itemCode(what) {
   if (what.kind === 'medkit') return 'm';
   if (what.kind === 'binoc') return 'o';
   if (what.kind === 'smoke') return 'd';
+  if (what.kind === 'mine') return 'n';
   return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : what.gun === 'ak' ? 'a' : what.gun === 'rpg' ? 'r' : 'g';
 }
 function itemFromCode(code) {
@@ -509,6 +517,7 @@ function itemFromCode(code) {
   if (code[0] === 'm') return { kind: 'medkit' };
   if (code[0] === 'o') return { kind: 'binoc' };
   if (code[0] === 'd') return { kind: 'smoke' };
+  if (code[0] === 'n') return { kind: 'mine' };
   return null;
 }
 

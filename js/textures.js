@@ -450,6 +450,21 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
+  } else if (kind === 'mine') {
+    // мина (v1.28): оливковый круглый «блин» сбоку-сверху, тёмный взрыватель посередине, тёмный контур
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const dx = (x - 7.5) / 7, dy = (y - 8.5) / 4.6, r = dx * dx + dy * dy;
+      if (r <= 1) px(x, y, y < 8 ? '#5a6038' : y < 11 ? '#4a4f2e' : '#3a3e24');
+    }
+    for (let x = 2; x <= 13; x++) px(x, 8, '#33361f');                         // кант
+    for (let y = 5; y <= 7; y++) for (let x = 6; x <= 9; x++) px(x, y, '#24261f'); // взрыватель
+    px(6, 5, '#55584f');
+    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
+    const outline = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
+      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'medkit') {
     // аптечка: оливковая сумка с белым крестом, ручка сверху, тёмный контур
     const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
