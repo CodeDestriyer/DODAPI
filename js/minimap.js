@@ -231,7 +231,7 @@ const Minimap = {
     const fill = '#ffd23f', line = '#000000';
     // шахеды
     if (typeof Shahed !== 'undefined') for (const s of Shahed.mine) {
-      const x = s.pos.x, z = s.pos.z, t = s.to;
+      const x = s.pos.x, z = s.pos.z, t = s.aim || s.to; // куда целился (v1.50), настоящую точку падения не выдаём
       // путь до цели и сама цель
       ctx.setLineDash([1.2 * u, 1.2 * u]);
       ctx.lineWidth = 0.3 * u;
@@ -245,6 +245,8 @@ const Minimap = {
       ctx.moveTo(t.x - c, t.z - c); ctx.lineTo(t.x + c, t.z + c);
       ctx.moveTo(t.x + c, t.z - c); ctx.lineTo(t.x - c, t.z + c);
       ctx.stroke();
+      ctx.lineWidth = 0.3 * u; ctx.strokeStyle = 'rgba(255,59,48,0.7)'; // круг разброса — упадёт где-то в нём
+      ctx.beginPath(); ctx.arc(t.x, t.z, SHAHED.spread, 0, Math.PI * 2); ctx.stroke();
       // сам шахед — треугольник-крыло носом по курсу
       const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), rx = -fz, rz = fx, a = 2.4 * u;
       ctx.beginPath();

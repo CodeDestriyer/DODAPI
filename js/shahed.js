@@ -130,17 +130,17 @@ const Shahed = {
     for (const s of this.mine) {
       ctx.beginPath(); ctx.arc(s.pos.x, s.pos.z, 1.8, 0, Math.PI * 2); ctx.fillStyle = '#ffb020'; ctx.fill();
       ctx.strokeStyle = 'rgba(255,176,32,0.5)'; ctx.lineWidth = lw;
-      ctx.beginPath(); ctx.moveTo(s.pos.x, s.pos.z); ctx.lineTo(s.to.x, s.to.z); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(s.pos.x, s.pos.z); ctx.lineTo(s.aim.x, s.aim.z); ctx.stroke();
     }
-    // точка: круг, где задевает людей, круг дыры и перекрестие
-    const ax = this.aim.x + 0.5, az = this.aim.z + 0.5;
-    ctx.strokeStyle = 'rgba(255,80,40,0.55)'; ctx.lineWidth = lw;
-    ctx.beginPath(); ctx.arc(ax, az, SHAHED.radius, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,60,20,0.35)';
-    ctx.beginPath(); ctx.arc(ax, az, SHAHED.hole, 0, Math.PI * 2); ctx.fill();
+    // точка: круг разброса (v1.50 — упадёт где-то в нём) и перекрестие
+    const ax = this.aim.x + 0.5, az = this.aim.z + 0.5, R = SHAHED.spread;
+    ctx.fillStyle = 'rgba(255,60,20,0.22)';
+    ctx.beginPath(); ctx.arc(ax, az, R, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,80,40,0.9)'; ctx.lineWidth = lw * 1.4;
+    ctx.beginPath(); ctx.arc(ax, az, R, 0, Math.PI * 2); ctx.stroke();
     ctx.strokeStyle = '#ff3b1f'; ctx.lineWidth = lw * 1.6;
-    ctx.beginPath(); ctx.moveTo(ax - 6, az); ctx.lineTo(ax - 1.5, az); ctx.moveTo(ax + 1.5, az); ctx.lineTo(ax + 6, az);
-    ctx.moveTo(ax, az - 6); ctx.lineTo(ax, az - 1.5); ctx.moveTo(ax, az + 1.5); ctx.lineTo(ax, az + 6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ax - R - 3, az); ctx.lineTo(ax - 1.5, az); ctx.moveTo(ax + 1.5, az); ctx.lineTo(ax + R + 3, az);
+    ctx.moveTo(ax, az - R - 3); ctx.lineTo(ax, az - 1.5); ctx.moveTo(ax, az + 1.5); ctx.lineTo(ax, az + R + 3); ctx.stroke();
   },
 
   // ---------- Пуск ----------
@@ -153,7 +153,12 @@ const Shahed = {
     let top = 0; // взлёт — над крышей ангара
     for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) top = Math.max(top, Drone.groundTop(sp.x + dx, sp.z + dz));
     const from = new THREE.Vector3(sp.x, top + 2, sp.z);
-    const tx = Math.floor(this.aim.x), tz = Math.floor(this.aim.z);
+    // разброс (v1.50): куда упадёт на самом деле — случайно в круге SHAHED.spread вокруг точки.
+    // r = R × случайное (а не √) — к центру гуще, как у настоящих: половина ложится ближе 5 блоков
+    const aim = { x: this.aim.x + 0.5, z: this.aim.z + 0.5 };
+    const ang = Math.random() * Math.PI * 2, r = SHAHED.spread * Math.random();
+    const tx = Math.max(1, Math.min(WORLD.X - 2, Math.floor(aim.x + Math.cos(ang) * r)));
+    const tz = Math.max(1, Math.min(WORLD.Z - 2, Math.floor(aim.z + Math.sin(ang) * r)));
     const to = new THREE.Vector3(tx + 0.5, this.floorAt(tx, tz) + 0.2, tz + 0.5);
     // высота полёта: выше всех крыш на пути (смотрим каждые 2 блока)
     let roof = top, L = Math.hypot(to.x - from.x, to.z - from.z);
@@ -166,7 +171,7 @@ const Shahed = {
     App.scene.add(m);
     const yaw = Math.atan2(-(to.x - from.x), -(to.z - from.z));
     this.mine.push({
-      id, m, from, to, team: G.myTeam,
+      id, m, from, to, aim, team: G.myTeam, // aim — куда целился (на картах рисуем его, не настоящую точку падения)
       pos: from.clone(), vel: new THREE.Vector3(-Math.sin(yaw) * 3, SHAHED.climb, -Math.cos(yaw) * 3),
       cruise: Math.min(WORLD.Y + 4, roof + SHAHED.alt), yaw, pitch: 0.3,
       state: 'cruise', hp: SHAHED.hp, life: 0, sendT: 0, pierce: SHAHED.pierce, breach: 0,
