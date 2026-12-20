@@ -246,7 +246,7 @@ function setupKeys() {
   addEventListener('keydown', (e) => {
     if (!App.started || e.repeat) return;
     const digit = e.code.startsWith('Digit') ? Number(e.code.slice(5)) : 0;
-    if (e.code === 'KeyN') { UI.feed(Sound.toggleMute() ? 'Звук выключен' : 'Звук включён'); return; } // N — звук (v1.21: M теперь карта)
+    if (e.code === 'KeyN') { UI.feed(Sound.toggleMute() ? 'Звук выключен' : 'Звук включён'); return; } // N — звук (v1.22: M теперь карта)
     if (Game.mapOpen) { // большая карта (tacmap.js): M или Esc — закрыть
       if (e.code === 'KeyM' || e.code === 'Escape') TacMap.close();
       return;
@@ -276,7 +276,7 @@ function setupKeys() {
     // вездеход: F — сесть/выйти (v1.02, решение владельца: E занята наклоном Q/E), ещё садятся ПКМ по машине
     if (e.code === 'KeyF' && Input.locked && Game.alive && Game.fighting()) { Car.toggle(); return; }
     if (Car.driving) return;      // за рулём W/A/S/D и Пробел — у машины (car.js), лавку и ячейки не трогаем
-    if (e.code === 'KeyM') { TacMap.open(); return; } // большая карта на весь экран (v1.21)
+    if (e.code === 'KeyM') { TacMap.open(); return; } // большая карта на весь экран (v1.22)
     if (digit >= 1 && digit <= INV_HOTBAR) { Game.slot = digit - 1; UI.hud(); }
     if (e.code === 'KeyB' && Input.locked) UI.openShop();
     if (e.code === 'KeyR' && Input.locked && Game.heldItem() && Game.heldItem().kind === 'gun') Game.reload();
