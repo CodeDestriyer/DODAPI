@@ -544,6 +544,12 @@ class HeldItem {
     this.sleeve = new THREE.Mesh(camoBox(0.23, 0.23, 0.5, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     this.sleeve.position.z = 0.6;
     this.arm.add(this.fist, this.sleeve);
+    // золотой галун на обшлаге — только в генеральском пальто (setSuit, v1.43); ребёнок рукава — прячется вместе с ним
+    this.cuffMat = new THREE.MeshBasicMaterial({ color: Avatar.COAT.gold });
+    this.cuff = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.05), this.cuffMat);
+    this.cuff.position.z = -0.21;
+    this.cuff.visible = false;
+    this.sleeve.add(this.cuff);
     this.arm.rotation.set(0.35, 0.32, 0);
     // предмет держим в кулаке
     this.slot = new THREE.Group();
@@ -562,7 +568,18 @@ class HeldItem {
     this.pivot.updateMatrixWorld(true);
   }
 
-  setTeam(team) { this.sleeve.material.map = camoTexture(team); this.sleeve.material.needsUpdate = true; }
+  setTeam(team) { this.team = team; this.setSuit(this.suit); }
+
+  // Рукав от первого лица — под одежду, выбранную в меню (v1.43): камуфляж команды или рукав генеральского пальто с галуном
+  setSuit(suit) {
+    this.suit = suit;
+    const coat = suit === 'coat', m = this.sleeve.material;
+    m.map = coat ? null : camoTexture(this.team || 0);
+    m.color.setHex(coat ? Avatar.COAT.cloth : 0xffffff);
+    m.needsUpdate = true;
+    this.cuff.visible = coat;
+    this.key = null; // пересобрать левую руку у АК (у неё свой галун)
+  }
 
   show(what) {
     const key = JSON.stringify(what);
@@ -589,6 +606,11 @@ class HeldItem {
       fist.position.z = 0.1;
       const sleeve = new THREE.Mesh(camoBox(0.19, 0.19, 0.5, 2), this.sleeve.material);
       sleeve.position.z = 0.47;
+      if (this.suit === 'coat') { // галун и на левом обшлаге
+        const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.045), this.cuffMat);
+        cuff.position.z = -0.2;
+        sleeve.add(cuff);
+      }
       arm.add(fist, sleeve);
       la.add(arm);
       la.userData.sleeve = sleeve;
