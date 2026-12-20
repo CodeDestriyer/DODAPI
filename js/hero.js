@@ -78,7 +78,6 @@ const Hero = {
     if (!this.scene) return;
     if (this.avatar) this.avatar.dispose();
     this.avatar = new Avatar(this.scene, this.name || 'Игрок', this.team);
-    this.avatar.nameTag.visible = false; // вместо неё — поле ввода ника над персонажем
     this.t = 0;
   },
 
