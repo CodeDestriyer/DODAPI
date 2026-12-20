@@ -515,6 +515,7 @@ const Soldiers = {
       goal = (x, y, z) => Math.max(Math.abs(x - gx), Math.abs(z - gz)) <= r && y === gy; // рядом и на твоём уровне
       h = (x, y, z) => Math.hypot(x - gx, z - gz) + Math.abs(y - gy) * 0.7;
     }
+    Mines.ban(ctx.ban, s.team); // свои мины обходят (v1.51)
     // чистим старые «тут не пройти»
     for (const [k, until] of s.ban) if (until < Game.time) s.ban.delete(k);
     for (const [k, until] of s.ban) ctx.ban.set(k, until);

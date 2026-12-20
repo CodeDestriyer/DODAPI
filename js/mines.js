@@ -2,11 +2,13 @@
 // Мины (v1.35, просьба владельца: «на мине подрывается машинка и умирает боец, наступая»). Числа — MINE в config.js.
 //   Mines.place(hit)       — поставить мину из руки на верх блока под прицелом (ПКМ, зовёт game.js)
 //   Mines.update(dt)       — взвод, падение (сломали блок под ней), какая машина наехала
+//   Mines.ban(map, team)   — клетки своих мин — рядовым туда нельзя (soldiers.js, поиск пути)
 //   Mines.shot(mn)         — попал пулей (Game.shoot): MINE.shots попаданий — обезврежена
 //   Mines.rayHit(o, d, m)  — на какую мину смотрю (снять — держать ЛКМ, game.js)
 //   Mines.chain(at, R)     — взрыв рядом подрывает мины (зовёт Game.rocketBoom)
 //   Mines.onNet(m)         — сообщение 'mn': поставил { id, p, tm } или снял { id, x: 1 }
-// Мины знают оба игрока. Срабатывает только под машиной (v1.37, вся ширина — v1.48) — наезд проверяет хозяин машины: я — свои машины. Он же взрывает: Game.rocketBoom шлёт сопернику обычный 'boom' с номером мины
+// Мины знают оба игрока. Срабатывает под машиной (вся ширина — v1.48) и под человеком (v1.51). Проверяет хозяин того,
+// кто наступил/наехал: я — себя, своих рядовых, свои машины, ботов (хост). Он же взрывает: Game.rocketBoom шлёт сопернику обычный 'boom' с номером мины
 // (у соперника мина пропадает в обработчике 'boom'). Номера — из той же серии, что у ракет и дронов.
 // ============================================================
 const Mines = {
@@ -140,7 +142,12 @@ const Mines = {
 
   // какая из моих машин наехала на мину mn → { car: вид } или null. Пешком не срабатывает (v1.37).
   // Под всей шириной машины, от колёс до колёс (v1.48: между колёс ровно блок — прямо на мину проезжали мимо)
+  // v1.51 (владелец: «и под человеком»): снова и пешком — я, мои рядовые, боты (их считает хост) погибают сразу
   victim(mn) {
+    const near = (p) => (p.x - mn.x) ** 2 + (p.z - mn.z) ** 2 < MINE.step * MINE.step && p.y - mn.y > -0.3 && p.y - mn.y < 0.5;
+    if (Game.alive && !Car.inCar() && !Drone.piloting() && near(App.player.pos)) return { me: true };
+    for (const s of Soldiers.list) if (s.mine && s.alive && !s.ride && near(s.body.pos)) return { sol: s };
+    if (Net.isHost) for (let i = 0; i < Mobs.list.length; i++) { const m = Mobs.list[i]; if (m.alive && near(m)) return { mob: i }; }
     for (const c of Car.mine()) {
       if (Math.abs(c.speed) < MINE.carSpeed || Math.abs(c.pos.y - mn.y) > 0.7) continue;
       const dx = mn.x - c.pos.x, dz = mn.z - c.pos.z, co = Math.cos(c.yaw), si = Math.sin(c.yaw);
@@ -165,12 +172,17 @@ const Mines = {
     Sound.play('mine', { x: mn.x - 0.5, y: mn.y - 0.5, z: mn.z - 0.5 });
   },
 
-  // ---------- взрыв (только у того, кто подорвал). v — { car } (наехала колесом) или null (подорвали взрывом) ----------
+  // ---------- взрыв (только у того, кто подорвал). v — кто наступил/наехал (погибает сразу) или null (подорвали взрывом) ----------
   explode(mn, v) {
     this.remove(mn.id);
     const at = new THREE.Vector3(mn.x, mn.y + 0.2, mn.z), G = Game;
     const byEnemy = mn.team !== G.myTeam, how = 'подорвался на мине';
-    if (v && v.car) Car.destroyMine(v.car, byEnemy); // экипаж (и я, если внутри) погибает, машина — в остов
+    if (v && v.me) {
+      G.hp = 0; UI.flashDamage(); Sound.play('hurt'); UI.hud();
+      G.die(byEnemy, how);
+    } else if (v && v.sol) Soldiers.kill(v.sol, mn.team, how);
+    else if (v && v.mob !== undefined) G.attackMob(v.mob, 999);
+    else if (v && v.car) Car.destroyMine(v.car, byEnemy); // экипаж (и я, если внутри) погибает, машина — в остов
     // воронка: блок под миной (кровать, сундук, генератор и неразрушимое не трогаем — как у РПГ)
     const cells = [], bx = Math.floor(mn.x), by = Math.ceil(mn.y) - 1, bz = Math.floor(mn.z), t = App.world.get(bx, by, bz);
     if (t && BLOCKS[t] && BLOCKS[t].time && bedTeam(t) < 0 && t !== B.CHEST && t !== B.GOLD_PAD) cells.push([bx, by, bz]);
@@ -185,6 +197,14 @@ const Mines = {
       if (this.pending.some((q) => q.id === mn.id)) continue;
       const d = Math.hypot(mn.x - at.x, mn.y - at.y, mn.z - at.z);
       if (d < r) this.pending.push({ id: mn.id, t: 0.08 + d * 0.05 + Math.random() * 0.05 });
+    }
+  },
+
+  // рядовым команды team нельзя в клетки своих мин (v1.51 — снова опасны пешком): ban — Map «клетка → до когда»
+  ban(ban, team) {
+    for (const mn of this.list) {
+      if (mn.team !== team) continue; // чужие они не видят
+      ban.set(Soldiers.key(Math.floor(mn.x), Math.round(mn.y), Math.floor(mn.z)), Infinity);
     }
   },
 
