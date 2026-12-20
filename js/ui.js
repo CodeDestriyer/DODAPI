@@ -150,6 +150,9 @@ const UI = {
     $('respawn').textContent = `Возрождение через ${n}…`;
   },
 
+  // чёрный экран после смерти (v1.37): включается и гаснет резко, без плавности
+  setBlack(on) { $('deathBlack').classList.toggle('show', on); },
+
   flashDamage() {
     const d = $('damage');
     d.classList.remove('hit'); void d.offsetWidth; d.classList.add('hit');

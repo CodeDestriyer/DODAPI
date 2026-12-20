@@ -33,6 +33,7 @@ const Game = {
   alive: true,
   eliminated: false,
   respawnT: 0,
+  blackT: 0,          // сколько ещё держать чёрный экран после смерти (v1.37)
   beds: [true, true],
   gens: [],
   remote: null,        // Avatar соперника
@@ -180,9 +181,12 @@ const Game = {
     }
 
     // смерть и возрождение
-    if (!this.alive && !this.eliminated && this.fighting()) {
+    this.blackT = Math.max(0, (this.blackT || 0) - dt);
+    const waiting = !this.alive && !this.eliminated && this.fighting();
+    UI.setBlack(waiting || this.blackT > 0); // первую секунду — чёрный (и при выбывании), потом на чёрном — отсчёт
+    if (waiting) {
       this.respawnT -= dt;
-      UI.setRespawn(Math.ceil(this.respawnT));
+      UI.setRespawn(this.blackT > 0 ? 0 : Math.ceil(this.respawnT));
       if (this.respawnT <= 0) {
         if (this.bedStanding(this.myTeam)) this.respawn();
         else { // кровать сломали (или она не стоит), пока мы ждали возрождения — выбываем
@@ -1288,6 +1292,9 @@ const Game = {
     App.player.spawnAt({ x: s.x, y: s.y + 8, z: s.z, yaw: s.yaw });
     App.player.pitch = -0.6;
     App.player.frozen = true;
+    this.blackT = PLAYER.deathBlack; // резко — чёрный экран
+    UI.setBlack(true);
+    UI.setRespawn(0);
     if (final) {
       this.eliminated = true;
       UI.center('ТЫ ВЫБЫЛ', 3);
@@ -1307,6 +1314,7 @@ const Game = {
     App.player.spawnAt(this.spawnPoint());
     App.player.frozen = false;
     UI.setRespawn(0);
+    this.blackT = 0; UI.setBlack(false);
     Net.send({ t: 'respawn' });
     Radio.say('died'); // база ворчит по рации
     UI.hud();
