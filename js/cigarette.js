@@ -71,7 +71,7 @@ const Cig = {
     mk(0.036, 0.008, 0.02, 0x9a9a9a, 0, -0.003, 0);           // металлический верх
     const fist = mk(0.075, 0.075, 0.09, 0xd9a77f, 0.006, -0.085, 0.01);
     const sleeve = mk(0.085, 0.085, 0.2, 0xffffff, 0.02, -0.12, 0.13);
-    sleeve.material.map = camoTexture(Game.myTeam || 0);
+    sleeve.material = App.player.hand.sleeve.material; // рукав — как у остальных рук: камуфляж команды или пальто (v1.49)
     sleeve.rotation.x = 0.7;
     // пламя: оранжевый язычок + светлая сердцевина (обе — спрайты со сложением цвета, светятся)
     const flame = new THREE.Group();
@@ -121,6 +121,10 @@ const Cig = {
     const want = this.dragging || lightHot ? 1 : 0.15 + Math.sin(G.time * 7) * 0.04;
     this.heat += (want - this.heat) * Math.min(1, dt * (want > this.heat ? 6 : 2.5));
 
+    // прикуриваешь с АК/РПГ (v1.49): левая рука уходит с цевья к зажигалке — ствол держишь одной правой (player.js, HeldItem.free).
+    // Иначе было три руки: две на автомате и ещё одна с зажигалкой
+    const ease = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+    App.player.hand.free = this.state === 'light' && G.alive ? ease(this.t / 0.25) * (1 - ease((this.t - 1.1) / 0.3)) : 0;
     this.updateOwn(dt);
     this.updateEmit(dt);
     this.updateRemote(dt);
@@ -412,6 +416,7 @@ const Cig = {
     this.state = 'none'; this.dragging = false; this.emit = null; this.coughs = 0; this.burned = 0; this.wasDown = false;
     if (this.own) this.own.g.visible = false;
     if (this.lighter) this.lighter.visible = false;
+    if (App.player) App.player.hand.free = 0;
     for (const p of this.puffs) { App.scene.remove(p.s); p.s.material.dispose(); }
     this.puffs = [];
     while (this.butts.length) this.removeButt(0);

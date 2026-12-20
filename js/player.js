@@ -643,7 +643,8 @@ class HeldItem {
     this.root.rotation.set(-s * 0.7, s * 0.4, 0);
     // пистолет: рука вытянута вперёд, в прицеле (ПКМ) — по центру экрана, белая точка мушки ровно в центре экрана
     const gk = this.gunK = Math.max(0, Math.min(1, (this.gunK || 0) + (this.gun ? dt : -dt) * 10));
-    const ak = this.aimK = Math.max(0, Math.min(1, (this.aimK || 0) + (this.gun && this.aiming ? dt : -dt) * 9));
+    const fr = this.free || 0; // левая рука занята зажигалкой (cigarette.js, v1.49): 0 — держит цевьё, 1 — ушла
+    const ak = this.aimK = Math.max(0, Math.min(1, (this.aimK || 0) + (this.gun && this.aiming && !fr ? dt : -dt) * 9));
     this.arm.rotation.set(0.35 * (1 - gk), 0.32 * (1 - gk), 0);
     if (gk > 0) {
       this.kickT = Math.max(0, (this.kickT || 0) - dt * 9);
@@ -657,6 +658,14 @@ class HeldItem {
       p.set(p.x + (gx - p.x) * gk, p.y + (gy - p.y) * gk - dip * 0.25 + kick * 0.03, p.z + (gz - p.z) * gk + kick * 0.08);
       this.root.rotation.set(this.root.rotation.x * (1 - gk) + kick * 0.3 + dip * 0.9, this.root.rotation.y * (1 - gk), dip * 0.5);
     }
+    // одной рукой (прикуриваешь): ствол опущен и завален вправо, левая рука соскальзывает с цевья вниз и прячется —
+    // дальше её роль играет рука с зажигалкой (она поднимается снизу слева)
+    if (this.leftArm && gk > 0 && fr > 0) {
+      const p = this.root.position, r = this.root.rotation;
+      p.x += 0.04 * fr; p.y -= 0.09 * fr; p.z += 0.06 * fr;
+      r.x -= 0.22 * fr; r.y += 0.2 * fr; r.z -= 0.45 * fr;
+    }
+    if (this.leftArm) { this.leftArm.position.set(0, -0.6 * fr, 0.25 * fr); this.leftArm.visible = fr < 0.6; }
     this.sleeve.visible = ak < 0.35; // в прицеле рукав закрывал бы пол-экрана
     if (this.leftArm) this.leftArm.userData.sleeve.visible = ak < 0.35;
     const stock = this.current && this.current.userData.stock;
