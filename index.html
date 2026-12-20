@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v1.26';
+  var BUILD = 'v1.27';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -126,7 +126,6 @@
   </div>
 </div>
 
-<canvas id="tacmap" hidden></canvas>
 <div id="fps" hidden></div>
 <div id="pause" hidden>
   <div class="panel">
@@ -134,15 +133,21 @@
   </div>
 </div>
 
-<div id="shop" hidden>
-  <div class="panel shopPanel">
-    <div class="shopHead">
-      <h2 id="shopTitle">Лавка</h2>
+<!-- Планшет (v1.27): вкладки «Карта» (M) и «Закупки» (B) — tacmap.js. Торговца нет, покупки едут на склад у базы -->
+<div id="tablet" hidden>
+  <div class="tabletFrame">
+    <div class="tabletTop">
+      <div id="tabletTabs"><button class="ttab" data-t="map">Карта</button><button class="ttab" data-t="shop">Закупки</button></div>
       <div id="shopCoins"></div>
     </div>
-    <div id="shopTabs"></div>
-    <div id="shopList"></div>
-    <div class="shopKeys"><div id="shopMsg"></div><button id="shopClose">Закрыть</button></div>
+    <div id="tabletScreen">
+      <canvas id="tacmap"></canvas>
+      <div id="shopPane" hidden>
+        <div id="shopTabs"></div>
+        <div id="shopList"></div>
+        <div id="shopMsg"></div>
+      </div>
+    </div>
   </div>
 </div>
 

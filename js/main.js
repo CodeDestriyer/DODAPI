@@ -225,7 +225,6 @@ function setupMenu() {
   $('again').onclick = () => { Net.send(Game.startMsg()); Game.startMatch(); App.lock(); };
   $('fatalBtn').onclick = () => location.href = location.pathname;
   $('pause').onclick = () => App.lock();
-  $('shopClose').onclick = () => UI.closeShop();
   $('ordersClose').onclick = () => Soldiers.closeOrders();
   document.querySelectorAll('#orders [data-o]').forEach((b) => (b.onclick = () => Soldiers.order(b.dataset.o, !!b.dataset.all)));
 }
@@ -247,8 +246,9 @@ function setupKeys() {
     if (!App.started || e.repeat) return;
     const digit = e.code.startsWith('Digit') ? Number(e.code.slice(5)) : 0;
     if (e.code === 'KeyN') { UI.feed(Sound.toggleMute() ? 'Звук выключен' : 'Звук включён'); return; } // N — звук (v1.22: M теперь карта)
-    if (Game.mapOpen) { // большая карта (tacmap.js): M или Esc — закрыть
+    if (Game.mapOpen) { // планшет на карте (tacmap.js): M или Esc — закрыть, B — к закупкам
       if (e.code === 'KeyM' || e.code === 'Escape') TacMap.close();
+      if (e.code === 'KeyB') TacMap.setTab('shop');
       return;
     }
     if (Game.chestOpen) { // окно сундука
@@ -270,15 +270,16 @@ function setupKeys() {
       if (e.code === 'KeyQ') UI.setShopTab(0, -1); // Q / E — вкладка левее / правее (v0.82)
       if (e.code === 'KeyE') UI.setShopTab(0, 1);
       if (e.code === 'KeyB' || e.code === 'Escape') UI.closeShop();
+      if (e.code === 'KeyM') TacMap.setTab('map'); // планшет (v1.27): M — к карте
       return;
     }
     if (Drone.piloting()) return; // летим на дроне — клавиши управляют им (drone.js), а не игроком
     // вездеход: F — сесть/выйти (v1.02, решение владельца: E занята наклоном Q/E), ещё садятся ПКМ по машине
     if (e.code === 'KeyF' && Input.locked && Game.alive && Game.fighting()) { Car.toggle(); return; }
     if (Car.driving) return;      // за рулём W/A/S/D и Пробел — у машины (car.js), лавку и ячейки не трогаем
-    if (e.code === 'KeyM') { TacMap.open(); return; } // большая карта (v1.26: квадрат, противник сверху)
+    if (e.code === 'KeyM') { TacMap.open('map'); return; } // планшет на карте (v1.26: квадрат, противник сверху)
     if (digit >= 1 && digit <= INV_HOTBAR) { Game.slot = digit - 1; UI.hud(); }
-    if (e.code === 'KeyB' && Input.locked) UI.openShop();
+    if (e.code === 'KeyB' && Input.locked) TacMap.open('shop'); // планшет на закупках — где угодно (v1.27, торговца нет)
     if (e.code === 'KeyR' && Input.locked && Game.heldItem() && Game.heldItem().kind === 'gun') Game.reload();
   });
   addEventListener('wheel', (e) => {

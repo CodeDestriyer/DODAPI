@@ -1,9 +1,12 @@
 // ============================================================
-// tacmap.js — БОЛЬШАЯ КАРТА (v1.26, просьба владельца). M — открыть/закрыть.
-// Первый шаг к «управлению отрядами с карты»: пока только смотреть. Приказы по клику — следующим шагом.
+// tacmap.js — ПЛАНШЕТ: БОЛЬШАЯ КАРТА и ЗАКУПКИ (v1.26 карта, v1.27 — планшет с вкладками, просьбы владельца).
+// M — планшет на вкладке «Карта», B — на вкладке «Закупки» (лавка — ui.js: buildShop/updateShop; покупка — Game.buy).
+// Вкладки переключаются кликом или теми же M/B; ещё раз та же клавиша или Esc — закрыть.
+// Game.mapOpen — открыт на карте, Game.shopOpen — на закупках (оба входят в Game.panelOpen).
+// Карта — первый шаг к «управлению отрядами с карты»: пока только смотреть. Приказы по клику — следующим шагом.
 //
-// Как устроено:
-//  • Квадратное окно посередине экрана (v1.26, владелец: «как обычная карта, квадратная», а не боком).
+// Как устроена карта:
+//  • Квадратный экран планшета (v1.26, владелец: «как обычная карта, квадратная», а не боком).
 //    Повёрнута как миникарта: противник всегда СВЕРХУ.
 //  • Картинка местности — та же, что у миникарты и планшета шахеда (Minimap.terr, 1 пиксель = столбец блоков).
 //  • Карты длинные (160×352, 144×864): целиком в квадрат «Малая Токмачка» влезает только по ~1 пикселю на блок.
@@ -20,11 +23,16 @@ const TacMap = {
   ppb: 1,           // CSS-пикселей на блок
   cx: 0, cz: 0,     // какая точка мира (x, z) — в середине квадрата
   drag: false,
+  tab: 'map',       // открытая вкладка: 'map' | 'shop'
+  isOpen: false,
 
   init() {
     if (this.cv) return;
     this.cv = document.getElementById('tacmap');
     this.ctx = this.cv.getContext('2d');
+    document.querySelectorAll('#tabletTabs .ttab').forEach((b) => (b.onpointerdown = (e) => { if (e.button === 0) this.setTab(b.dataset.t); }));
+    // клик мимо планшета — закрыть
+    document.getElementById('tablet').onmousedown = (e) => { if (e.target.id === 'tablet') this.close(); };
     // тянуть — двигать карту (любой кнопкой; потом клик без движения станет приказом)
     this.cv.addEventListener('mousedown', (e) => { this.drag = true; e.preventDefault(); });
     addEventListener('mouseup', () => (this.drag = false));
@@ -41,31 +49,48 @@ const TacMap = {
     return App.started && Game.phase !== 'end' && Input.locked && !Game.panelOpen() && !Drone.piloting() && !Car.driving;
   },
 
-  open() {
+  // Открыть планшет на вкладке tab ('map' — карта, 'shop' — закупки)
+  open(tab = 'map') {
     if (!this.canOpen()) return;
     this.init();
     if (typeof Shahed !== 'undefined') Shahed.closeTablet();
-    Game.mapOpen = true;
+    this.isOpen = true;
     this.size();
-    this.ppb = Math.max(this.fit(), Math.min(TACMAP.openPpb, TACMAP.maxPpb)); // вокруг тебя, а не вся карта
+    this.ppb = Math.max(this.fit(), Math.min(TACMAP.openPpb, TACMAP.maxPpb)); // карта — вокруг тебя, а не вся
     this.cx = App.player.pos.x; this.cz = App.player.pos.z;
     this.drag = false;
-    this.cv.hidden = false;
+    document.getElementById('tablet').hidden = false;
     document.exitPointerLock();
     Sound.play('click');
     Minimap.refresh();
-    this.draw();
+    this.tab = null; // чтобы setTab точно всё показал
+    this.setTab(tab, true);
+  },
+
+  // Переключить вкладку
+  setTab(tab, quiet) {
+    if (!this.isOpen || tab === this.tab) return;
+    this.tab = tab;
+    Game.mapOpen = tab === 'map';
+    Game.shopOpen = tab === 'shop';
+    this.drag = false;
+    document.querySelectorAll('#tabletTabs .ttab').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
+    this.cv.hidden = tab !== 'map';
+    document.getElementById('shopPane').hidden = tab !== 'shop';
+    if (tab === 'shop') { document.getElementById('shopMsg').textContent = ''; UI.buildShop(); }
+    else this.draw();
+    UI.updateCoins();
+    if (!quiet) Sound.play('click');
   },
 
   close(relock = true) {
-    if (!Game.mapOpen) return;
-    Game.mapOpen = false;
+    if (!this.isOpen) return;
+    this.isOpen = false;
+    Game.mapOpen = Game.shopOpen = false;
     this.drag = false;
-    if (this.cv) this.cv.hidden = true;
+    document.getElementById('tablet').hidden = true;
     if (relock) App.lock();
   },
-
-  toggle() { if (Game.mapOpen) this.close(); else this.open(); },
 
   // Поворот, как у миникарты: g = −1 у красных (их противник на +z — сверху), 1 у синих.
   // Квадрат: x квадрата = g·(x − cx)·ppb + S/2, y квадрата = g·(z − cz)·ppb + S/2
@@ -92,16 +117,24 @@ const TacMap = {
     this.cz = w.z - g * (sy - this.S / 2) / this.ppb;
   },
 
-  // Сторона квадрата — по меньшей стороне окна браузера
-  size() { this.S = Math.round(Math.min(innerWidth, innerHeight) * TACMAP.fill); },
+  // Сторона квадратного экрана планшета: влезает в окно браузера вместе с рамкой и вкладками сверху
+  size() {
+    const S = Math.round(Math.min(innerWidth - 50, innerHeight - 110) * TACMAP.fill);
+    if (S === this.S) return;
+    this.S = S;
+    const scr = document.getElementById('tabletScreen');
+    scr.style.width = scr.style.height = S + 'px';
+  },
 
   // Пикселей на блок, когда в квадрат влезает вся карта (отдалить сильнее нельзя)
   fit() { return this.S / Math.max(WORLD.X, WORLD.Z); },
 
   // Каждый кадр (main.js)
   update(dt) {
-    if (!Game.mapOpen) return;
+    if (!this.isOpen) return;
     if (!App.started || Game.phase === 'end' || Drone.piloting() || Car.driving) { this.close(false); return; }
+    this.size();
+    if (!Game.mapOpen) return; // на закупках карту не рисуем
     // W/A/S/D — двигать карту (тело в это время стоит: мышь не захвачена)
     let mx = 0, my = 0;
     if (Input.down('KeyW')) my -= 1;
@@ -114,7 +147,6 @@ const TacMap = {
   },
 
   draw() {
-    this.size();
     const cv = this.cv, S = this.S, dpr = Math.min(2, window.devicePixelRatio || 1), cs = Math.round(S * dpr);
     if (cv.width !== cs) { cv.width = cv.height = cs; cv.style.width = cv.style.height = S + 'px'; }
     const X = WORLD.X, Z = WORLD.Z, g = this.g();

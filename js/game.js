@@ -54,7 +54,8 @@ const Game = {
   mapOpen: false,     // большая карта на весь экран (M, tacmap.js)
   chest: null,        // ячейки своего сундука (хранятся только у себя, смерть их не трогает)
   chestAlive: [false, false],
-  traders: [],
+  depots: [],         // склады на базах (v1.27, вместо торговцев): Depot из avatars.js
+  depot: null,        // ячейки своего склада — сюда приходят покупки из планшета
   time: 0,
 
   // ---------- Запуск ----------
@@ -69,10 +70,10 @@ const Game = {
     Object.assign(MOB_AK, MOB_AK_DEFAULT, M ? M.ak : {});
     Object.assign(SOLDIER, SOLDIER_DEFAULT, M ? M.soldier : {});
     setAtmosphere(this.map); // небо, туман, пепел (main.js)
-    buildMap(App.world, this.map, this.single()); // карта нужна сразу: по ней расставляются торговцы, боты, генераторы
+    buildMap(App.world, this.map, this.single()); // карта нужна сразу: по ней расставляются склады, боты, генераторы
     App.player.hand.setTeam(team);
-    this.traders = [];
-    MAP.shops.forEach((s, i) => { if (s) this.traders[i] = new Trader(App.scene, s, i); });
+    this.depots = [];
+    MAP.shops.forEach((s, i) => { if (s) this.depots[i] = new Depot(App.scene, s, i); }); // склад там, где раньше стоял торговец
     Mobs.init(App.scene);
     Soldiers.init(App.scene);
     this.makeGenVisuals();
@@ -102,6 +103,7 @@ const Game = {
     this.pickT = this.gens.map(() => 0);
     this.inv = Inv.make(INV_SIZE);     // пустые руки
     this.chest = Inv.make(CHEST_SIZE);
+    this.depot = Inv.make(DEPOT.size); // склад на базе — пустой (v1.27)
     this.chestAlive = [false, false]; // сундуки не поставлены — их покупают в лавке (v0.33)
     this.ammo = this.fullAmmo(); this.reloadT = 0; this.gunCd = 0; this.bloom = 0;
     this.hp = PLAYER.maxHp;
@@ -247,15 +249,6 @@ const Game = {
     }
     Net.checkTimeouts();
     if (this.remote) this.remote.update(dt);
-    const eye = App.player.eyePos();
-    this.traders.forEach((tr, i) => {
-      tr.friendly = i === this.myTeam;
-      // не загораживает ли торговца стена (тогда его облачко с репликой не показываем)
-      const to = new THREE.Vector3(tr.pos.x, tr.pos.y + 1.7, tr.pos.z).sub(eye), d = to.length();
-      const wall = d < 16 && App.world.raycast(eye, to.normalize(), d);
-      tr.seen = !wall || wall.dist >= d - 0.6;
-      tr.update(dt, App.player.pos);
-    });
   },
 
   // ---------- Удары, стройка, поломка ----------
@@ -264,7 +257,7 @@ const Game = {
 
   // Как в Майнкрафте:
   //  ЛКМ — удар (соперник/боевик в прицеле) или ломание блока (зажать). Что в руке — неважно, блок тоже.
-  //  ПКМ — открыть торговца/сундук, поставить блок к грани под прицелом (зажать — раз в PLACE_REPEAT),
+  //  ПКМ — открыть склад/сундук, поставить блок к грани под прицелом (зажать — раз в PLACE_REPEAT),
   //        Присел с блоком в руке — ПКМ по сундуку ставит блок, а не открывает.
   //  С пистолетом: ЛКМ — выстрел, ПКМ (держать) — прицел, R — перезарядка. Ломать с пистолетом в руке нельзя.
   interact(dt) {
@@ -306,20 +299,20 @@ const Game = {
     if (sol && Input.mouseRightPressed && sol.s.mine) { Soldiers.openOrders(sol.s); return; }
     const solHit = sol && sol.dist <= PLAYER.hitReach ? sol.s : null;
     const fight = enemyDist !== null || mob !== null || !!sol; // в прицеле тот, кого можно ударить
-    // на какого торговца смотрим (если он ближе блока)
-    let trader = -1;
-    this.traders.forEach((tr, i) => {
-      const d = tr.rayHit(eye, dir, PLAYER.reach);
-      if (d !== null && (!hit || d < hit.dist)) trader = i;
+    // на чей склад смотрим (если он ближе блока)
+    let depot = -1;
+    this.depots.forEach((dp, i) => {
+      const d = dp.rayHit(eye, dir, PLAYER.reach);
+      if (d !== null && (!hit || d < hit.dist)) depot = i;
     });
     // ПКМ по своему вездеходу (v0.81) — сесть; по сундуку в нём (v0.89) — открыть (и с заднего сиденья); сидя — по другому месту пересесть (v0.91); по чужому — нельзя
-    if (Input.mouseRightPressed && !fight && trader < 0 && !Car.driving && Car.click(eye, dir, hit ? hit.dist : Infinity)) return;
-    const block = hit && !fight && trader < 0 ? hit : null; // блок под прицелом (ничто его не загораживает)
+    if (Input.mouseRightPressed && !fight && depot < 0 && !Car.driving && Car.click(eye, dir, hit ? hit.dist : Infinity)) return;
+    const block = hit && !fight && depot < 0 ? hit : null; // блок под прицелом (ничто его не загораживает)
     if (block) { this.highlight.visible = true; this.highlight.position.set(block.x + 0.5, block.y + 0.5, block.z + 0.5); }
 
     // ---------- ствол: ЛКМ — выстрел (у автомата — очередь, пока зажата), ПКМ — прицел ----------
     if (isGun) {
-      if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
+      if (Input.mouseRightPressed && !fight && this.useStation(depot, block)) return;
       P.aiming = Input.mouseRight;
       P.aimFov = G.aimFov;
       P.canLean = !!G.lean && !Car.inCar(); // Q/E — выглянуть из-за угла (пистолет, АК; v1.01), в вездеходе — нет
@@ -331,24 +324,24 @@ const Game = {
 
     // ---------- бинокль (v0.84): ПКМ — смотреть (приближение, дальномер), без ПКМ — как пустая рука ----------
     if (held && held.kind === 'binoc') {
-      if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
+      if (Input.mouseRightPressed && !fight && this.useStation(depot, block)) return;
       P.aiming = P.binoc = Input.mouseRight; // aiming: не бежишь, идёшь медленно, камера — BINOC.fov
       P.aimFov = BINOC.fov;
       if (P.binoc) { this.breaking = null; return; } // смотришь — не бьёшь и не ломаешь
     }
 
-    // ---------- дымовая граната (v0.84): ЛКМ — бросить (smoke.js), ПКМ — торговец/сундук как обычно ----------
+    // ---------- дымовая граната (v0.84): ЛКМ — бросить (smoke.js), ПКМ — склад/сундук как обычно ----------
     if (held && held.kind === 'smoke') {
       this.breaking = null;
-      if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
+      if (Input.mouseRightPressed && !fight && this.useStation(depot, block)) return;
       if (Input.mouseLeftPressed) Smoke.throw();
       return;
     }
 
-    // ---------- FPV-дрон в руке (v0.59): ЛКМ — запуск (drone.js), ПКМ — торговец/сундук как обычно ----------
+    // ---------- FPV-дрон в руке (v0.59): ЛКМ — запуск (drone.js), ПКМ — склад/сундук как обычно ----------
     if (held && held.kind === 'fpv') {
       this.breaking = null;
-      if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
+      if (Input.mouseRightPressed && !fight && this.useStation(depot, block)) return;
       if (Input.mouseLeftPressed) Drone.launch();
       return;
     }
@@ -356,15 +349,15 @@ const Game = {
     // ---------- шахед в руке (v1.16): планшет. ПКМ — карта (мышь — точка), ЛКМ на карте — пуск (shahed.js) ----------
     if (held && held.kind === 'shahed') {
       this.breaking = null;
-      if (!Shahed.tablet && Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
+      if (!Shahed.tablet && Input.mouseRightPressed && !fight && this.useStation(depot, block)) return;
       Shahed.handle();
       return;
     }
 
-    // ---------- аптечка (v0.75): держи ЛКМ — лечишься, ПКМ — торговец/сундук как обычно ----------
+    // ---------- аптечка (v0.75): держи ЛКМ — лечишься, ПКМ — склад/сундук как обычно ----------
     if (held && held.kind === 'medkit') {
       this.breaking = null;
-      if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
+      if (Input.mouseRightPressed && !fight && this.useStation(depot, block)) return;
       this.medkitUpdate(dt);
       return;
     }
@@ -406,9 +399,9 @@ const Game = {
       }
     } else this.breaking = null;
 
-    // ---------- ПКМ: открыть торговца или сундук ----------
+    // ---------- ПКМ: открыть склад или сундук ----------
     const isBlock = held && held.kind === 'block';
-    if (Input.mouseRightPressed && !fight && !(isBlock && P.sneaking && trader < 0) && this.useStation(trader, block)) return;
+    if (Input.mouseRightPressed && !fight && !(isBlock && P.sneaking && depot < 0) && this.useStation(depot, block)) return;
 
     // ---------- ПКМ: поставить блок к грани под прицелом ----------
     if (isBlock && block && Input.mouseRight && (Input.mouseRightPressed || this.placeCd <= 0))
@@ -824,11 +817,11 @@ const Game = {
     App.player.shake = Math.max(App.player.shake || 0, 0.3 * Math.max(0, 1 - d / 60));
   },
 
-  // Клик по торговцу (магазин) или сундуку (хранилище). true — клик «потрачен» на них
-  useStation(trader, hit) {
-    if (trader >= 0) {
-      if (trader === this.myTeam) UI.openShop(true);
-      else this.traders[trader].react('enemy');
+  // Клик по складу или сундуку (хранилище). true — клик «потрачен» на них. Чужие не открываются
+  useStation(depot, hit) {
+    if (depot >= 0) {
+      if (depot === this.myTeam) UI.openChest(this.depot, DEPOT.name);
+      else Sound.play('deny');
       return true;
     }
     if (hit && App.world.get(hit.x, hit.y, hit.z) === B.CHEST) {
@@ -903,13 +896,6 @@ const Game = {
   },
   // Сообщение 'start': тестовый режим, карту, команду и стартовые монетки решает хост
   startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, hostHat: Hero.hat, free: this.free, map: this.map, cash: this.startCash }; },
-
-  // Лучший меч в инвентаре (-1 — нет)
-  bestSword() {
-    let b = -1;
-    for (const s of this.inv) if (s && ITEMS[s.id].sword !== undefined) b = Math.max(b, ITEMS[s.id].sword);
-    return b;
-  },
 
   blockOf(item) {
     if (item === 'bed') return this.myTeam ? B.BED_B_HEAD : B.BED_R_HEAD;
@@ -1025,7 +1011,7 @@ const Game = {
     if (!this.beds[team]) return;
     this.beds[team] = false;
     this.removeBedBlocks(team);
-    if (this.traders[team]) this.traders[team].react('bed', team === this.myTeam); // свою кровать — слышно «по рации»
+    if (team === this.myTeam) Radio.say('bed'); // свою кровать сломали — база кричит по рации
     Sound.play('bed');
     if (team === this.myTeam) UI.center('ТВОЯ КРОВАТЬ РАЗРУШЕНА!', 2.5);
     else UI.feed(byMe ? 'Ты сломал вражескую кровать!' : `Кровать команды «${TEAMS[team].name}» разрушена`);
@@ -1102,7 +1088,8 @@ const Game = {
     if (this.remote && this.remoteAlive && this.remote.occupies(x, y, z)) return false;
     if (Mobs.occupies(x, y, z)) return false;
     if (Soldiers.occupies(x, y, z)) return false;
-    for (const s of MAP.shops) if (Math.floor(s.x) === x && Math.floor(s.z) === z && y >= s.y && y < s.y + 2) return false; // в торговца нельзя
+    for (const s of MAP.shops) // в склад (v1.27, поддон ~1.8×1.8) нельзя
+      if (x + 1 > s.x - 0.9 && x < s.x + 0.9 && z + 1 > s.z - 0.9 && z < s.z + 0.9 && y >= s.y && y < s.y + 2) return false;
     // нельзя закрывать генераторы
     for (const g of this.gens) if (g.x === x && g.z === z && (y === g.y || y === g.y + 1)) return false;
     return true;
@@ -1295,7 +1282,7 @@ const Game = {
     App.player.frozen = false;
     UI.setRespawn(0);
     Net.send({ t: 'respawn' });
-    if (this.traders[this.myTeam]) this.traders[this.myTeam].react('died', true); // наставник ворчит «по рации»
+    Radio.say('died'); // база ворчит по рации
     UI.hud();
   },
 
@@ -1358,18 +1345,30 @@ const Game = {
     });
   },
 
-  // ---------- Магазин ----------
-  nearShop() {
+  // ---------- Закупки (v1.27: в планшете, B; торговца нет — покупки доставляются на склад у базы) ----------
+  // Стоишь у своего склада? Тогда покупка сразу в руки
+  nearDepot() {
     const s = MAP.shops[this.myTeam], p = App.player.pos;
-    return Math.hypot(p.x - s.x, p.z - s.z) < SHOP_RADIUS && Math.abs(p.y - s.y) < 2;
+    return !!s && Math.hypot(p.x - s.x, p.z - s.z) < DEPOT.near && Math.abs(p.y - s.y) < 2;
   },
 
+  // Место перед складом (на 2 блока в сторону кровати) — там появляются купленные бойцы
+  depotFront() {
+    const s = MAP.shops[this.myTeam];
+    if (!s) return null;
+    const f = s.face || s, dx = f.x - s.x, dz = f.z - s.z, d = Math.hypot(dx, dz) || 1;
+    return { x: s.x + dx / d * 2, y: s.y, z: s.z + dz / d * 2 };
+  },
+
+  // Сколько таких вещей у тебя: в руках и на складе
+  have(id) { return Inv.count(this.inv, id) + Inv.count(this.depot, id); },
+
   // Можно ли купить товар i? Покупаем «на черновике»: возвращает либо причину отказа
-  // { why: 'owned' | 'poor' | 'full', msg, line }, либо { inv, id } — каким станет инвентарь.
-  // Одна проверка и для покупки, и для цвета плиток в лавке — чтобы они не расходились.
+  // { why: 'owned' | 'poor' | 'full', msg, line }, либо { inv, depot, id, cash, where } — какими станут руки и склад.
+  // Одна проверка и для покупки, и для цвета плиток в планшете — чтобы они не расходились.
   planBuy(i) {
     const item = SHOP[i];
-    if (item.soldier) { // рядовой не ложится в инвентарь — он приходит сам. Лимита нет (решение владельца)
+    if (item.soldier) { // рядовой не ложится в инвентарь — он приходит сам (к складу). Лимита нет (решение владельца)
       const price = this.free ? 0 : item.cost.coin, coins = this.coins();
       return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { soldier: true };
     }
@@ -1378,10 +1377,11 @@ const Game = {
       const price = this.free ? 0 : item.cost.coin, coins = this.coins();
       return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { car: true };
     }
-    if (item.sword !== undefined && this.bestSword() >= item.sword) return { why: 'owned', msg: 'Нож у тебя уже есть', line: 'sword' };
-    if (item.gun && Inv.count(this.inv, item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
-    if (item.give && item.give.binoc && Inv.count(this.inv, 'binoc')) return { why: 'owned', msg: 'Бинокль у тебя уже есть', line: 'have' };
-    if (item.give && item.give.chest && (MAP.chests[this.myTeam] || Inv.count(this.inv, 'chest')))
+    // «уже есть» — считаем и то, что лежит на складе
+    if (item.sword !== undefined && this.have('sword' + item.sword)) return { why: 'owned', msg: 'Нож у тебя уже есть', line: 'sword' };
+    if (item.gun && this.have(item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
+    if (item.give && item.give.binoc && this.have('binoc')) return { why: 'owned', msg: 'Бинокль у тебя уже есть', line: 'have' };
+    if (item.give && item.give.chest && (MAP.chests[this.myTeam] || this.have('chest')))
       return { why: 'owned', msg: 'Сундук у тебя уже есть', line: 'have' };
     const price = this.free ? 0 : item.cost.coin, coins = this.coins();
     // Сначала проверяем место, потом деньги: если покупке негде лечь, честно пишем «нет места»,
@@ -1389,60 +1389,57 @@ const Game = {
     // Монетки снимаем заранее — вдруг их ячейка опустеет и как раз освободит место.
     const tmp = Inv.clone(this.inv);
     const fromCash = this.pay(price, tmp); // на черновике снимаются только ячейки, кошелёк — в buy()
-    let id, n = 1, at = -1;
-    if (item.sword !== undefined) {
-      id = 'sword' + item.sword;
-      at = tmp.findIndex((s) => s && ITEMS[s.id].sword !== undefined); // меч похуже меняем на новый в той же ячейке
-      tmp.forEach((s, k) => { if (s && ITEMS[s.id].sword !== undefined) tmp[k] = null; });
-    } else if (item.gun) id = item.gun;
+    let id, n = 1;
+    if (item.sword !== undefined) id = 'sword' + item.sword;
+    else if (item.gun) id = item.gun;
     else { id = Object.keys(item.give)[0]; n = item.give[id]; }
-    // влезает только целиком: пачка, которая поместится лишь частично, тоже «нет места»
-    if (at >= 0) tmp[at] = { id, n };
-    else if (Inv.add(tmp, id, n) > 0) return { why: 'full', msg: 'Нет места в инвентаре — освободи ячейку', line: 'full' };
+    // у склада — сразу в руки (если влезет целиком), иначе — доставка на склад (пачка тоже только целиком)
+    let inv = tmp, where = 'depot';
+    const dep = Inv.clone(this.depot);
+    if (this.nearDepot()) { const t = Inv.clone(tmp); if (Inv.add(t, id, n) === 0) { inv = t; where = 'hand'; } }
+    if (where === 'depot' && Inv.add(dep, id, n) > 0) return { why: 'full', msg: DEPOT.name + ' полон — забери вещи', line: 'full' };
     if (coins < price) return { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' };
-    return { inv: tmp, id, cash: fromCash };
+    return { inv, depot: dep, id, cash: fromCash, where };
   },
 
   buy(i) {
     const item = SHOP[i];
     if (!item || !this.alive) return;
-    const tr = this.traders[this.myTeam];
     const plan = this.planBuy(i);
-    if (plan.why) { UI.shopMsg(plan.msg); tr.react(plan.line); UI.shopResult(i, false); Sound.play('deny'); return; }
+    if (plan.why) { UI.shopMsg(plan.msg); Radio.say(plan.line); UI.shopResult(i, false); Sound.play('deny'); return; }
     if (plan.soldier) {
       this.pay(item.cost.coin);
-      Soldiers.buy(item.medic ? 'medic' : item.uav ? 'uav' : '');
-      UI.shopMsg(item.medic ? 'Медик прибыл! Лечит тебя первым. ПКМ по нему — приказы'
-        : item.uav ? 'Оператор БПЛА прибыл! Положи FPV-дроны в сундук — возьмёт и запустит сам'
-        : 'Рядовой прибыл! ПКМ по нему — приказы');
-      tr.react('buy');
+      Soldiers.buy(item.medic ? 'medic' : item.uav ? 'uav' : '', this.depotFront()); // появляется у склада
+      UI.shopMsg((item.medic ? 'Медик' : item.uav ? 'Оператор БПЛА' : 'Рядовой') + ' ждёт у склада');
+      Radio.say('buy');
       Sound.play('coin');
       UI.hud();
       UI.shopResult(i, true);
       return;
     }
     if (plan.car) {
-      if (!Car.buy(item.car)) { UI.shopMsg('У базы нет места для машины — отойди, освободи площадку'); UI.shopResult(i, false); Sound.play('deny'); return; }
+      if (!Car.buy(item.car)) { UI.shopMsg('У базы нет места для машины'); UI.shopResult(i, false); Sound.play('deny'); return; }
       this.pay(item.cost.coin);
-      UI.shopMsg(CARS[item.car].name + ' ждёт у базы!');
+      UI.shopMsg(CARS[item.car].name + ' ждёт у базы');
       UI.feed(CARS[item.car].name + ' ждёт у базы');
-      tr.react('buy');
+      Radio.say('buy');
       Sound.play('coin');
       UI.hud();
       UI.shopResult(i, true);
       return;
     }
-    const tmp = plan.inv, id = plan.id;
-    this.inv = tmp; // монетки из ячеек уже сняты на черновике
+    const id = plan.id;
+    this.inv = plan.inv; // монетки из ячеек уже сняты на черновике
+    this.depot.splice(0, this.depot.length, ...plan.depot); // склад меняем на месте — на него могут ссылаться (оператор БПЛА)
     this.cash -= plan.cash; // а часть из кошелька (бюджет офлайна / стартовые монетки) — здесь
     // v0.44 (решение владельца): пистолет и АК приходят с ПУСТЫМ магазином — патроны покупай отдельно.
     // РПГ одноразовая, её заряд один и перезарядки нет — она приходит заряженной.
     if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
-    // новый меч/пистолет попал в хотбар — сразу берём в руку
-    if (item.sword !== undefined || item.gun || id === 'fpv' || id === 'shahed' || id === 'binoc' || id === 'smoke') { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
-    UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
-    // про стволы и РПГ у торговца отдельные напутствия
-    tr.react(id === 'ammo' ? (Math.random() < 0.5 ? 'ammo' : 'buy') : id === 'rpg' ? 'rpg' : item.gun && Math.random() < 0.6 ? 'gun' : 'buy');
+    // новый нож/ствол попал в руки — сразу берём его
+    if (plan.where === 'hand' && (item.sword !== undefined || item.gun || id === 'fpv' || id === 'shahed' || id === 'binoc' || id === 'smoke')) { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
+    const what = item.name + (item.count ? ' ×' + item.count : '');
+    UI.shopMsg(plan.where === 'hand' ? 'Куплено: ' + what : what + ' — на складе');
+    Radio.say(id === 'ammo' ? (Math.random() < 0.5 ? 'ammo' : 'buy') : id === 'rpg' ? 'rpg' : item.gun && Math.random() < 0.6 ? 'gun' : 'buy');
     Sound.play('coin');
     UI.hud();
     UI.shopResult(i, true);
@@ -1572,7 +1569,7 @@ const Game = {
         UI.feed(m.byEnemy
           ? `${this.remoteName} ${m.how === 'убит' ? 'сражён' : 'сброшен в пустоту'} тобой!` + (m.loot && m.loot.coin ? ` +${m.loot.coin} 🪙` : '')
           : `${this.remoteName}: ${m.how}`);
-        if (m.byEnemy && !m.final && this.traders[this.myTeam]) this.traders[this.myTeam].react('kill', true); // свой торговец хвалит
+        if (m.byEnemy && !m.final) Radio.say('kill'); // база хвалит по рации
         if (m.final) { UI.feed(`${this.remoteName} выбывает!`); if (Net.isHost) this.endMatch(this.myTeam); }
         UI.hud();
         break;

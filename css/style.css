@@ -15,7 +15,7 @@ h1 { font-size: 34px; color: #ffd84a; }
 .key { display: inline-block; min-width: 18px; padding: 0 4px; margin-right: 6px; background: #333; border: 1px solid #000; font-size: 12px; text-align: center; }
 
 /* ============ Меню ============ */
-#menu, #pause, #shop, #chest, #end, #fatal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 10; }
+#menu, #pause, #chest, #end, #fatal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 10; }
 #menu { background: linear-gradient(rgba(0,0,0,0.15), rgba(0,0,0,0.45)); }
 #menu { gap: 18px; flex-wrap: wrap; }
 #menu h1 { margin-bottom: 16px; }
@@ -75,10 +75,6 @@ details p { margin: 6px 0; }
 /* миникарта (v1.04): справа снизу, только местность и свои */
 #minimap { position: absolute; right: 12px; bottom: 12px; width: 180px; height: 180px; border: 2px solid rgba(0,0,0,0.75);
   border-radius: 6px; box-shadow: 0 0 0 1px rgba(255,255,255,0.25); image-rendering: pixelated; pointer-events: none; }
-/* большая карта (v1.26, M): квадрат посередине, вокруг — затемнённая игра */
-#tacmap { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 15; cursor: grab; image-rendering: pixelated;
-  border: 3px solid #0e120d; border-radius: 6px; box-shadow: 0 0 0 1px rgba(255,255,255,0.25), 0 0 0 100vmax rgba(0,0,0,0.55); }
-#tacmap:active { cursor: grabbing; }
 #feed div { background: rgba(0,0,0,0.5); padding: 4px 10px; font-size: 14px; transition: opacity 1s; }
 #feed div.fade { opacity: 0; }
 /* Прицел-крестик: 4 чёрточки вокруг точки (0,0) в центре экрана. Со стволом в руке спрятан (UI.crosshair).
@@ -130,21 +126,30 @@ details p { margin: 6px 0; }
 /* ============ Пауза, магазин, конец ============ */
 #pause { background: rgba(0,0,0,0.35); cursor: pointer; text-align: center; }
 #pause p { color: #ccc; line-height: 1.6; }
-#shop { background: rgba(0,0,0,0.4); }
-/* Лавка: крупные плитки, чтобы покупать с одного клика */
-.shopPanel { max-width: 1080px; padding: 16px 18px; background: rgba(20, 22, 30, 0.97); }
-.shopHead { display: flex; align-items: center; justify-content: space-between; }
-.shopHead h2 { margin: 0; }
-#shopCoins { display: flex; align-items: center; gap: 8px; font-size: 26px; font-weight: bold; color: #ffd84a;
+/* Планшет (v1.27): рамка, сверху вкладки «Карта» / «Закупки» и монетки, ниже квадратный экран (размер ставит tacmap.js) */
+#tablet { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 15; background: rgba(0,0,0,0.5); }
+.tabletFrame { background: #1c1e1b; border-radius: 18px; padding: 10px 16px 16px; box-shadow: 0 0 0 2px #3a3d38, 0 12px 50px rgba(0,0,0,0.7); }
+.tabletTop { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+#tabletTabs { display: flex; gap: 6px; }
+.ttab { padding: 6px 18px; font-size: 18px; font-weight: bold; color: #c9cbd2; background: #2a2d28; border: 2px solid #0e120d; border-radius: 6px;
+  text-shadow: 2px 2px 0 #000; cursor: pointer; }
+.ttab:hover { background: #353a33; color: #fff; }
+.ttab.on { background: #3b5a3e; color: #fff; }
+#tabletScreen { position: relative; background: #10130f; border: 3px solid #0a0c09; border-radius: 4px; overflow: hidden; }
+#tacmap { display: block; cursor: grab; image-rendering: pixelated; }
+#tacmap:active { cursor: grabbing; }
+/* закупки: крупные плитки, чтобы покупать с одного клика */
+#shopPane { position: absolute; inset: 0; padding: 12px 14px; overflow-y: auto; background: rgba(20, 22, 30, 0.97); }
+#shopCoins { display: flex; align-items: center; gap: 8px; font-size: 24px; font-weight: bold; color: #ffd84a;
   background: #14161e; border: 2px solid #000; padding: 4px 14px; text-shadow: 2px 2px 0 #000; }
 #shopCoins img { width: 28px; height: 28px; image-rendering: pixelated; }
 /* вкладки-разделы лавки (v0.80) */
-#shopTabs { display: flex; gap: 6px; margin-top: 12px; border-bottom: 3px solid #0e1a10; }
+#shopTabs { display: flex; gap: 6px; border-bottom: 3px solid #0e1a10; }
 .stab { flex: 1; padding: 8px 10px; font-size: 17px; font-weight: bold; color: #c9cbd2; background: #2a2d38; border: 3px solid #0e1a10;
   border-bottom: none; text-shadow: 2px 2px 0 #000; cursor: pointer; }
 .stab:hover { background: #343846; color: #fff; }
 .stab.on { background: #3b5a3e; color: #fff; box-shadow: inset 0 3px 0 #557d59; }
-#shopList { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin: 12px 0 10px; }
+#shopList { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; margin: 12px 0 10px; }
 .tile { position: relative; display: flex; flex-direction: column; align-items: center; padding: 8px 6px 0; height: 168px;
   background: #3b5a3e; border: 3px solid #0e1a10; box-shadow: inset 0 -3px 0 #2a432d, inset 0 3px 0 #557d59;
   transition: transform 0.06s, filter 0.1s; overflow: hidden; }
@@ -176,7 +181,7 @@ details p { margin: 6px 0; }
 @keyframes plusUp { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-34px); } }
 .shopKeys { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: #aaa; font-size: 14px; }
 img.coin { width: 18px; height: 18px; image-rendering: pixelated; vertical-align: middle; }
-#shopMsg { color: #ffcf6a; white-space: nowrap; }
+#shopMsg { color: #ffcf6a; min-height: 20px; font-size: 15px; }
 #end, #fatal { background: rgba(0,0,0,0.55); text-align: center; }
 #chest { background: rgba(0,0,0,0.45); }
 /* окно инвентаря/сундука — серая панель с утопленными ячейками, как в Майнкрафте */

@@ -208,9 +208,9 @@ const Soldiers = {
     return (s.slotAt = new THREE.Vector3(lp.x, lc.y, lp.z));
   },
 
-  // ---------- Покупка: рядовой появляется рядом с тобой ----------
-  buy(role = '') {
-    const P = App.player, spot = this.freeSpot(P.pos), medic = role === 'medic';
+  // ---------- Покупка: рядовой появляется у склада (v1.27; at — где, по умолчанию рядом с тобой) ----------
+  buy(role = '', at = null) {
+    const P = App.player, spot = this.freeSpot(at ? new THREE.Vector3(at.x, at.y, at.z) : P.pos), medic = role === 'medic';
     const s = this.make(Game.myTeam * 100000 + (++this.seq), Game.myTeam, true, spot.x, spot.y, spot.z, role);
     s.yaw = P.yaw; s.view.snap(spot.x, spot.y, spot.z, P.yaw);
     const g = `${s.sq}-${s.ftn}`;
@@ -865,13 +865,16 @@ const Soldiers = {
     return true;
   },
 
-  // Свои сундуки, где есть дрон: армейский (Game.chest) и в вездеходе. Ближайший → { kind, at, p, r, cells } или null.
+  // Свои сундуки, где есть дрон: армейский (Game.chest), склад на базе (v1.27) и в машинах. Ближайший → { kind, at, p, r, cells } или null.
   // По приказу «стоять» с места не уходит — только сундук рядом
   uavChest(s) {
     const pos = s.body.pos, stay = s.mode === 'stay';
     const list = [], c = MAP.chests[s.team];
     if (c && s.team === Game.myTeam && Inv.count(Game.chest, 'fpv'))
       list.push({ kind: 'chest', at: 'box', p: new THREE.Vector3(c.x + 0.5, c.y, c.z + 0.5), r: UAV.reach, cells: Game.chest });
+    const dp = MAP.shops[s.team]; // склад на базе: туда приходят купленные дроны
+    if (dp && s.team === Game.myTeam && Game.depot && Inv.count(Game.depot, 'fpv'))
+      list.push({ kind: 'chest', at: 'depot', p: new THREE.Vector3(dp.x, dp.y, dp.z), r: 0.9 + UAV.reach, cells: Game.depot });
     for (const car of Car.mine()) // хранилища моих машин (вездеход, пикап)
       if (Inv.count(car.cells, 'fpv') && Math.abs(car.speed) < 1) // едущую машину не догоняет
         list.push({ kind: 'chest', at: 'car', p: car.pos.clone(), r: Math.max(CAR.width, Car.spec(car).length) / 2 + UAV.reach, cells: car.cells });
@@ -902,7 +905,7 @@ const Soldiers = {
       if (Math.hypot(c.p.x - pos.x, c.p.z - pos.z) <= c.r + 0.6 && Math.abs(c.p.y - pos.y) < 2) {
         if (Inv.take(c.cells, 'fpv', 1)) {
           s.uavHas = true;
-          UI.feed(`Оператор БПЛА взял дрон из ${c.at === 'car' ? 'машины' : 'сундука'}`);
+          UI.feed(`Оператор БПЛА взял дрон ${c.at === 'car' ? 'из машины' : c.at === 'depot' ? 'со склада' : 'из сундука'}`);
           Sound.play('click', { x: pos.x - 0.5, y: pos.y + 0.5, z: pos.z - 0.5 });
           if (Game.chestOpen && UI.chestCells === c.cells) UI.renderInv(); // ты как раз смотришь в этот сундук
         }

@@ -60,6 +60,7 @@ const UI = {
     $('hearts').innerHTML = h;
     $('res').innerHTML = Game.free ? 'тестовый режим' : `<img class="coin" src="${itemIconURL('coin', 0)}"> ${Game.coins()}`;
     this.updateShop(); // монетки могли прийти, пока лавка открыта
+    if (Game.mapOpen) this.updateCoins(); // и на карте планшета
 
     const slots = $('hotbar').children;
     for (let i = 0; i < INV_HOTBAR; i++) {
@@ -156,23 +157,9 @@ const UI = {
 
   lobby(html) { $('lobby').innerHTML = html; },
 
-  // ---------- Магазин ----------
-  openShop(force) {
-    if (!Game.alive) return;
-    if (!force && !Game.nearShop()) return;
-    Game.shopOpen = true;
-    if (Game.traders[Game.myTeam]) Game.traders[Game.myTeam].react('open'); // торговец кивает: «Чего желаешь?»
-    this.buildShop();
-    $('shop').hidden = false;
-    $('shopMsg').textContent = '';
-    document.exitPointerLock();
-  },
-  closeShop() {
-    if (!Game.shopOpen) return;
-    Game.shopOpen = false;
-    $('shop').hidden = true;
-    App.lock();
-  },
+  // ---------- Закупки (v1.27: вкладка планшета, B — где угодно; сам планшет — tacmap.js) ----------
+  openShop() { TacMap.open('shop'); },
+  closeShop() { if (Game.shopOpen) TacMap.close(); },
   shopMsg(t) { $('shopMsg').textContent = t; },
 
   // картинка товара: блоки — кубиком, мечи/яблоко — пиксельной иконкой
@@ -192,7 +179,6 @@ const UI = {
   // У плитки data-i — номер товара в SHOP (по нему покупаем), клавиши товаров общие на всю лавку.
   shopTab: 0, // открытая вкладка — помнится между открытиями лавки
   buildShop() {
-    $('shopTitle').textContent = 'Лавка: ' + TRADERS[Game.myTeam].name;
     const tabs = $('shopTabs');
     tabs.innerHTML = '';
     SHOP_TABS.forEach((t, k) => {
@@ -230,11 +216,16 @@ const UI = {
     this.buildShop();
   },
 
+  // Монетки в углу планшета (видно и на карте)
+  updateCoins() {
+    $('shopCoins').innerHTML = Game.free ? 'всё бесплатно' : `<img src="${itemIconURL('coin', 0)}"> ${Game.coins()}`;
+  },
+
   // Что по карману, что уже есть — перекрашиваем плитки
   updateShop() {
     if (!Game.shopOpen) return;
-    const coins = Game.coins(), coinImg = `<img src="${itemIconURL('coin', 0)}">`;
-    $('shopCoins').innerHTML = Game.free ? 'всё бесплатно' : `${coinImg} ${coins}`;
+    const coinImg = `<img src="${itemIconURL('coin', 0)}">`;
+    this.updateCoins();
     [...$('shopList').children].forEach((b) => {
       const i = +b.dataset.i, it = SHOP[i];
       // нельзя купить (уже есть / не хватает монеток / нет места) — плитка серая

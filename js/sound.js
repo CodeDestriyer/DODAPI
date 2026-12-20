@@ -612,8 +612,67 @@ const Voice = {
   stop() {
     if (window.speechSynthesis) speechSynthesis.cancel();
     if (this.audio) { this.audio.pause(); this.audio = null; }
+    this.hiss(false);
     this.duck(false);
   },
+
+  // ---------- Рация (v1.27, владелец: «по рации и добавь эффект рации») ----------
+  // Вход «динамика рации»: срез низа и верха, гнусавый пик посередине, хрип перегруза. Числа — RADIO в config.js.
+  // Выход — мимо master: master приглушается, пока голос говорит (duck), а сама рация должна звучать громко.
+  radioIn() {
+    if (this.rin) return this.rin;
+    if (!Sound.ensure()) return null;
+    const c = Sound.ctx, R = RADIO;
+    const filt = (type, f, q, gain = 0) => { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = gain; return b; };
+    const hp1 = filt('highpass', R.low, 0.8), hp2 = filt('highpass', R.low, 0.8);   // два подряд — срез круче
+    const pk = filt('peaking', 1600, 1.1, 7);                                         // «гнусавость» динамика
+    const ws = c.createWaveShaper(), curve = new Float32Array(1025), d = Math.max(0.01, R.drive);
+    for (let i = 0; i < curve.length; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(d * x) / Math.tanh(d); }
+    ws.curve = curve; ws.oversample = '2x';
+    const lp1 = filt('lowpass', R.high, 0.8), lp2 = filt('lowpass', R.high, 0.8);
+    const out = c.createGain(); out.gain.value = R.gain;
+    hp1.connect(hp2); hp2.connect(pk); pk.connect(ws); ws.connect(lp1); lp1.connect(lp2); lp2.connect(out); out.connect(c.destination);
+    return (this.rin = hp1);
+  },
+
+  // Шипение эфира, пока говорят (on) / стоп
+  hiss(on) {
+    if (!Sound.ctx) return;
+    const c = Sound.ctx, t = c.currentTime;
+    if (on && !this.hissNode && Sound.noiseBuf) {
+      const src = c.createBufferSource(); src.buffer = Sound.noiseBuf; src.loop = true;
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2200; bp.Q.value = 0.6;
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(RADIO.hiss, t + 0.05);
+      src.connect(bp); bp.connect(g); g.connect(c.destination);
+      src.start();
+      this.hissNode = { src, g };
+    } else if (!on && this.hissNode) {
+      const { src, g } = this.hissNode;
+      this.hissNode = null;
+      g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+      src.stop(t + 0.1);
+    }
+  },
+
+  // Щелчок тангенты; end — в конце ещё короткое «кшш» (шумодав закрылся)
+  click(end) {
+    if (!Sound.ensure() || !Sound.noiseBuf || Sound.muted) return;
+    const c = Sound.ctx, t = c.currentTime, len = end ? 0.2 : 0.035;
+    const src = c.createBufferSource(); src.buffer = Sound.noiseBuf;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = end ? 1800 : 3200; bp.Q.value = end ? 0.7 : 2;
+    const g = c.createGain();
+    g.gain.setValueAtTime(RADIO.click * (end ? 0.6 : 1), t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    src.connect(bp); bp.connect(g); g.connect(c.destination);
+    src.start(t, Math.random() * 0.5); src.stop(t + len + 0.02);
+    // короткий писк в начале передачи
+    if (!end) {
+      const o = c.createOscillator(); o.type = 'square'; o.frequency.value = 1450;
+      const og = c.createGain(); og.gain.setValueAtTime(0.0001, t + 0.03); og.gain.exponentialRampToValueAtTime(0.05, t + 0.04); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+      o.connect(og); og.connect(c.destination); o.start(t + 0.03); o.stop(t + 0.12);
+    }
+  },
+  radioOn() { this.click(false); this.hiss(true); },
+  radioOff() { this.hiss(false); this.click(true); },
 
   // Имя файла записи по тексту фразы (FNV-1a) — то же самое считает tools/make_voices.py
   hash(text) {
@@ -639,8 +698,8 @@ const Voice = {
     g.setTargetAtTime(SOUND_VOLUME * (on ? TRADER_VOICE.duck : 1), t, 0.08);
   },
 
-  // Сказать фразу. who — номер торговца (свой тембр), vol — громкость 0..1
-  speak(text, who = 0, vol = 1) {
+  // Сказать фразу. who — чей голос (свой тембр), vol — громкость 0..1, radio — через эффект рации (v1.27)
+  speak(text, who = 0, vol = 1, radio = false) {
     if (!TRADER_VOICE.on || Sound.muted || vol <= 0) return;
     const tune = TRADER_VOICE.voices[who] || TRADER_VOICE.voices[0];
     // 1) живая запись нейро-голосом (v0.41) — если фраза озвучена заранее
@@ -649,8 +708,13 @@ const Voice = {
       this.stop(); // новая фраза перебивает старую
       const a = this.audio = new Audio('voice/' + this.folder(who) + '/' + h + '.mp3'); // так работает и при открытии index.html двойным кликом
       a.volume = Math.min(1, vol);
-      a.onplay = () => this.duck(true);
-      a.onended = a.onerror = () => { if (this.audio === a) { this.audio = null; this.duck(false); } };
+      // рация: запись идёт через фильтры. При открытии двойным кликом (file://) браузер не даёт пропустить файл
+      // через фильтры (выдал бы тишину) — тогда голос чистый, но щелчки и шипение всё равно есть
+      if (radio && location.protocol !== 'file:' && this.radioIn()) {
+        try { Sound.ctx.createMediaElementSource(a).connect(this.rin); } catch (e) { /* не вышло — звучит без фильтра */ }
+      }
+      a.onplay = () => { this.duck(true); if (radio) this.radioOn(); };
+      a.onended = a.onerror = () => { if (this.audio === a) { this.audio = null; this.duck(false); if (radio) this.radioOff(); } };
       a.play().catch(() => {});
       return;
     }
@@ -662,16 +726,19 @@ const Voice = {
       u.voice = this.ru; u.lang = this.ru.lang;
       u.pitch = tune.pitch; u.rate = tune.rate; u.volume = Math.min(1, vol); // 1 — это потолок голоса браузера
       // громче 1 браузер не умеет — поэтому, пока торговец говорит, приглушаем остальные звуки игры
-      u.onstart = () => this.duck(true);
-      u.onend = u.onerror = () => setTimeout(() => { if (!speechSynthesis.speaking) this.duck(false); }, 150);
+      // голос браузера через фильтры не пропустить — по рации у него только щелчки и шипение
+      u.onstart = () => { this.duck(true); if (radio) this.radioOn(); };
+      u.onend = u.onerror = () => setTimeout(() => { if (!speechSynthesis.speaking) { this.duck(false); if (radio) this.radioOff(); } }, 150);
       speechSynthesis.speak(u);
     } else {
-      this.mumble(text, tune.pitch, vol);
+      const dest = radio ? this.radioIn() : null;
+      if (radio) { this.radioOn(); setTimeout(() => this.radioOff(), 250 + text.length * 70); }
+      this.mumble(text, tune.pitch, vol, dest);
     }
   },
 
   // «Бубнёж»: на каждый слог — короткий гудок с гласным призвуком. Смешно и понятно, что он что-то говорит.
-  mumble(text, pitch, vol) {
+  mumble(text, pitch, vol, dest = null) {
     if (!Sound.ensure()) return;
     const c = Sound.ctx;
     const syll = (text.match(/[аеёиоуыэюяaeiouy]/gi) || []).length || 3;
@@ -689,10 +756,34 @@ const Voice = {
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(0.9 * vol, t + 0.015); // v0.40: громче
       g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-      o.connect(f); f.connect(g); g.connect(Sound.master);
+      o.connect(f); f.connect(g); g.connect(dest || Sound.master);
       o.start(t); o.stop(t + d + 0.02);
       t += d + 0.02 + (/[ ,]/.test(text[(i * text.length / syll) | 0]) ? 0.06 : 0);
     }
   },
 };
 Voice.init();
+
+// ============================================================
+// РАЦИЯ С БАЗЫ (v1.27): торговца больше нет, его голос остался — говорит по рации (Voice с эффектом).
+// what — имя списка реплик в TRADER_LINES (buy, poor, have, full, gun, rpg, ammo, sword, died, kill, bed) или готовая фраза.
+// Текст — в ленту событий с позывным (TRADERS[команда].name), голос — записи из voice/0 через фильтры рации.
+// ============================================================
+const Radio = {
+  last: '',
+  say(what) {
+    let text = what;
+    if (TRADER_LINES[what]) {
+      const ch = TRADER_VOICE.chance[what];
+      if (ch !== undefined && Math.random() > ch) return; // не на каждое событие — иначе болтает без умолку
+      const list = TRADER_LINES[what].concat(TRADER_MAT && TRADER_LINES_MAT[what] || []);
+      let k = (Math.random() * list.length) | 0;
+      if (list.length > 1 && list[k] === this.last) k = (k + 1) % list.length; // не повторять одно и то же подряд
+      text = this.last = list[k];
+    }
+    if (!text) return;
+    const team = Game.myTeam || 0;
+    UI.feed(`📻 ${TRADERS[team].name}: ${text}`);
+    Voice.speak(text, team, 1, true);
+  },
+};
