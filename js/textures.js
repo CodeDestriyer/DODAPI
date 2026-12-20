@@ -379,6 +379,22 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
+  } else if (kind === 'shahed') {
+    // шахед сверху (v1.16): треугольное крыло носом вверх, кили на концах, тёмный нос и винт сзади
+    for (let y = 2; y <= 13; y++) {
+      const half = Math.round((y - 2) * 6.5 / 11);           // к хвосту крыло шире
+      for (let x = 8 - half - 1; x <= 7 + half + 1; x++) if (x >= 0 && x < 16) px(x, y, (x + y) % 2 ? '#b9bab2' : '#adaea6');
+    }
+    for (let y = 1; y <= 13; y++) { px(7, y, '#8e8f88'); px(8, y, '#8e8f88'); } // корпус
+    px(7, 0, '#55564f'); px(8, 0, '#55564f'); px(7, 1, '#55564f'); px(8, 1, '#55564f'); // нос
+    for (const x of [0, 1, 14, 15]) { px(x, 12, '#7a7b74'); px(x, 13, '#7a7b74'); }   // кили
+    for (let x = 5; x <= 10; x++) px(x, 14, '#2a2b28');                               // винт
+    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
+    const outline = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
+      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'fpv') {
     // FPV-дрон сверху: рама крестом, 4 круглых пропеллера по углам, в середине корпус, снизу торчит оливковая боеголовка
     const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };

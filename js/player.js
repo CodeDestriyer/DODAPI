@@ -148,7 +148,7 @@ class LocalPlayer {
   update(dt) {
     // ----- поворот мышью -----
     // piloting — летим на FPV-дроне (drone.js): мышь и клавиши у дрона, тело просто стоит
-    const ctl = Input.locked && !this.piloting;
+    const ctl = Input.locked && !this.piloting && !this.tablet; // tablet — смотришь в планшет шахеда (v1.16): мышь двигает точку на карте
     if (ctl) {
       // в бинокль (v0.84) мышь медленнее — во столько раз, во сколько приблизили, иначе прицел скачет
       const sens = 0.0022 * (this.binoc && this.aiming ? this.camera.fov / PLAYER.fov : 1);
@@ -300,6 +300,16 @@ const ItemMeshes = {
       const m = Drone.buildModel(-1); // дрон в руке: держим снизу, пропеллеры стоят
       m.scale.setScalar(0.55); m.position.set(0, 0.06, -0.05);
       g.add(m);
+    } else if (what.kind === 'shahed') {
+      // шахед в руке (v1.16) — пульт-планшет: тёмный корпус, зелёный экран с картой, антенна
+      const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); g.add(m); return m; };
+      const t = new THREE.Group(); g.add(t);
+      const tb = (w, h, d, c, x, y, z) => { const m = box(w, h, d, c, x, y, z); g.remove(m); t.add(m); return m; };
+      tb(0.3, 0.22, 0.03, 0x1e201d, 0, 0.1, 0);          // корпус
+      tb(0.25, 0.17, 0.004, 0x2f5a34, 0, 0.1, -0.017);   // экран
+      tb(0.2, 0.01, 0.005, 0x6fcf6a, 0, 0.13, -0.02);    // линия полёта на экране
+      tb(0.02, 0.02, 0.005, 0xff5a30, 0.06, 0.07, -0.02); // точка цели
+      tb(0.015, 0.12, 0.015, 0x111210, 0.13, 0.26, 0);   // антенна
     } else if (what.kind === 'binoc') {
       // бинокль (v0.84): две тёмные трубы с перемычкой, спереди линзы с синим отблеском, сзади окуляры
       const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); g.add(m); return m; };
@@ -481,6 +491,7 @@ const GUN_HOLD = {
 function itemCode(what) {
   if (!what) return '';
   if (what.kind === 'fpv') return 'f';
+  if (what.kind === 'shahed') return 'h';
   if (what.kind === 'medkit') return 'm';
   if (what.kind === 'binoc') return 'o';
   if (what.kind === 'smoke') return 'd';
@@ -494,6 +505,7 @@ function itemFromCode(code) {
   if (code[0] === 'a') return { kind: 'gun', gun: 'ak' };
   if (code[0] === 'r') return { kind: 'gun', gun: 'rpg' };
   if (code[0] === 'f') return { kind: 'fpv' };
+  if (code[0] === 'h') return { kind: 'shahed' };
   if (code[0] === 'm') return { kind: 'medkit' };
   if (code[0] === 'o') return { kind: 'binoc' };
   if (code[0] === 'd') return { kind: 'smoke' };
@@ -552,6 +564,7 @@ class HeldItem {
     if (what && what.kind === 'sword') this.current.rotation.set(-0.6, 0, 0.15);
     if (what && what.kind === 'block') this.current.rotation.set(0, 0.6, 0);
     if (what && what.kind === 'medkit') this.current.rotation.set(0, -1.1, 0); // крестом к тебе
+    if (what && what.kind === 'shahed') this.current.rotation.set(-0.35, -1.1 + Math.PI, 0); // планшет шахеда — экраном к тебе
     this.gun = what && what.kind === 'gun';
     this.hold = this.gun ? GUN_HOLD[what.gun] || GUN_HOLD.gun : null;
     // у автомата левая рука держит цевьё. Делаем её как правую (та же толщина, кулак + рукав),

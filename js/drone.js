@@ -295,6 +295,7 @@ const Drone = {
 
   // Соперник попал пулей в мой дрон — взрывается там, где был
   shotDown(id) {
+    if (Shahed.shotDown(id)) return; // это мой шахед (v1.16) — у него несколько жизней
     const b = this.bots.find((o) => o.id === id);
     if (b) { if (!b.foe) UI.feed('Дрон оператора сбили!'); this.botExplode(b, b.pos.clone(), null, b.vel.clone().normalize(), null); return; }
     const d = this.mine;
@@ -630,6 +631,7 @@ const Drone = {
     if (d) list.push({ id: d.id, team: Game.myTeam, pos: d.pos, vel: d.vel, mine: true });
     for (const b of this.bots) list.push({ id: b.id, team: b.team, pos: b.pos, vel: b.vel, mine: true }); // и вражеских операторов офлайн (b.team — их)
     for (const [id, o] of this.others) if (!o.downed) list.push({ id, team: Game.enemyTeam(), pos: o.pos, vel: o.vel, mine: false });
+    Shahed.airborne(list); // и шахеды (v1.16): у них t.r — «толщина» побольше
     return list;
   },
 
@@ -666,7 +668,7 @@ const Drone = {
     const wall = App.world.raycast(start, dir, maxD);
     let dist = wall ? wall.dist : maxD, hit = false;
     // шар радиусом aiHitR вокруг дрона (там, где он сейчас)
-    const v = t.pos.clone().sub(start), tt = v.dot(dir), d2 = v.lengthSq() - tt * tt, R = FPV.aiHitR;
+    const v = t.pos.clone().sub(start), tt = v.dot(dir), d2 = v.lengthSq() - tt * tt, R = t.r || FPV.aiHitR;
     if (tt > 0 && d2 < R * R && tt - Math.sqrt(R * R - d2) < dist) { dist = Math.max(0, tt - Math.sqrt(R * R - d2)); hit = true; }
     if (hit) this.aiDowned(t);
     return { end: start.addScaledVector(dir, dist), wall: hit ? null : wall };
@@ -675,6 +677,7 @@ const Drone = {
   // Бот сбил дрон: мой — взрываю сам, соперника — сообщаю ему (взорвёт он, как от пули игрока)
   aiDowned(t) {
     if (t.mine) { this.shotDown(t.id); return; }
+    if (t.shahed) { Net.send({ t: 'fpvHit', id: t.id }); return; } // шахед держит несколько попаданий — стреляем дальше
     const o = this.others.get(t.id);
     if (o) o.downed = true; // больше по нему не стреляем — ждём его 'boom'
     Net.send({ t: 'fpvHit', id: t.id });
@@ -694,6 +697,14 @@ const Drone = {
       if (d2 > r * r) continue;
       const hit = t - Math.sqrt(r * r - d2);
       if (!best || hit < best.dist) best = { id, dist: hit };
+    }
+    for (const [id, o] of Shahed.others) { // шахеды соперника (v1.16): крупная цель
+      const v = o.pos.clone().sub(origin), t = v.dot(dir), r = SHAHED.hitR;
+      if (t < 0 || t > maxDist) continue;
+      const d2 = v.lengthSq() - t * t;
+      if (d2 > r * r) continue;
+      const hit = t - Math.sqrt(r * r - d2);
+      if (!best || hit < best.dist) best = { id, dist: hit, shahed: true };
     }
     return best;
   },

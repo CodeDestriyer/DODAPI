@@ -109,6 +109,7 @@ const Game = {
     this.breaking = null;
     this.clearRockets();
     Drone.clear(); // FPV-дроны — тоже
+    Shahed.clear(); // шахеды (v1.16)
     Car.clear();   // вездеходы — тоже (v0.81)
     Mobs.reset();
     Soldiers.clear(); // рядовые — только на один матч
@@ -152,6 +153,7 @@ const Game = {
     this.phase = 'end';
     this.winner = winner;
     Drone.clear();
+    Shahed.clear();
     App.player.frozen = true;
     if (Net.isHost) Net.send({ t: 'win', team: winner });
     UI.showEnd(winner === this.myTeam, winner);
@@ -227,6 +229,7 @@ const Game = {
     Smoke.update(dt); // дымовые гранаты и облака (v0.84)
     UI.binoc(P.binoc && P.aiming && this.alive ? this.rangeFind() : null); // бинокль: маска и дальномер
     Drone.update(dt); // FPV-дрон: полёт, камера, помехи; дроны соперника
+    Shahed.update(dt); // шахеды (v1.16): свои в полёте и соперника
     Car.update(dt);   // вездеход (v0.81): езда, свой и соперника
 
     // сеть: шлём свою позицию
@@ -268,6 +271,7 @@ const Game = {
     this.crack.visible = false;
     this.placeCd = Math.max(0, this.placeCd - dt);
     const held = this.heldItem();
+    if (!held || held.kind !== 'shahed' || !this.canAct()) Shahed.closeTablet(); // планшет убрали из рук — карта закрылась
     const binocWas = P.binoc && P.aiming; // смотрели в бинокль в прошлом кадре — руки не видно
     P.binoc = false;                      // ниже снова включится, если бинокль в руке и ПКМ зажата
     P.hand.show(held);
@@ -344,6 +348,14 @@ const Game = {
       this.breaking = null;
       if (Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
       if (Input.mouseLeftPressed) Drone.launch();
+      return;
+    }
+
+    // ---------- шахед в руке (v1.16): планшет. ПКМ — карта (мышь — точка), ЛКМ на карте — пуск (shahed.js) ----------
+    if (held && held.kind === 'shahed') {
+      this.breaking = null;
+      if (!Shahed.tablet && Input.mouseRightPressed && !fight && this.useStation(trader, block)) return;
+      Shahed.handle();
       return;
     }
 
@@ -498,7 +510,7 @@ const Game = {
     const sol = Soldiers.rayHit(eye, dir, dist);
     if (sol && sol.dist < dist) { dist = sol.dist; target = { kind: 'sol', s: sol.s }; }
     const dr = Drone.rayHit(eye, dir, dist); // вражеский FPV-дрон — можно сбить
-    if (dr && dr.dist < dist) { dist = dr.dist; target = { kind: 'drone', id: dr.id }; }
+    if (dr && dr.dist < dist) { dist = dr.dist; target = { kind: 'drone', id: dr.id, shahed: dr.shahed }; }
     const end = eye.clone().addScaledVector(dir, dist);
 
     // след пули из дула и сообщение сопернику (он нарисует трассер и услышит выстрел)
@@ -520,7 +532,7 @@ const Game = {
       if (Drone.bots.some((b) => b.id === target.id)) Drone.shotDown(target.id); // дрон вражеского оператора (офлайн) — взрываем сами
       else Net.send({ t: 'fpvHit', id: target.id });
       UI.hitMarker(false); Sound.play('hitmark');
-      UI.feed('Вражеский дрон сбит!');
+      UI.feed(target.shahed ? `Попал в ${SHAHED.name.toLowerCase()}!` : 'Вражеский дрон сбит!'); // шахед держит SHAHED.hp попаданий
       if (this.ammo[id] === 0) this.reload();
       return;
     }
@@ -704,15 +716,17 @@ const Game = {
   // how — что написать, если задело тебя самого насмерть (у дрона — своё)
   // mul — во сколько раз сильнее взрыв рядом (v0.72: у FPV-дрона FPV.splashMul, у РПГ 1)
   // foe = true (v1.10) — это дрон вражеского оператора БПЛА (офлайн): тебя бьёт в полную силу, ботов (его команду) не трогает
-  rocketBoom(id, at, wall, dir, direct = null, how = 'подорвался на своей ракете', mul = 1, foe = false) {
-    const cells = this.blastCells(wall, dir);
-    this.boomFx(at, cells);
+  // blast (v1.16, шахед) — { radius, cells, big }: свой радиус урона, готовый список сносимых блоков, огненный шар
+  rocketBoom(id, at, wall, dir, direct = null, how = 'подорвался на своей ракете', mul = 1, foe = false, blast = null) {
+    const cells = blast ? blast.cells : this.blastCells(wall, dir);
+    const R = blast ? blast.radius : RPG.radius;
+    this.boomFx(at, cells, !!(blast && blast.big));
     const r2 = (v) => Math.round(v * 100) / 100;
-    Net.send({ t: 'boom', id, p: [r2(at.x), r2(at.y), r2(at.z)], c: cells });
+    Net.send({ t: 'boom', id, p: [r2(at.x), r2(at.y), r2(at.z)], c: cells, ...(blast && blast.big ? { big: 1 } : {}) });
     // k — сила взрыва для этого тела: 1 в центре, 0 на краю радиуса, -1 — вне радиуса (не задело). Считаем от середины тела.
     const hurtK = (feet) => {
       const d = Math.hypot(feet.x - at.x, feet.y + 0.9 - at.y, feet.z - at.z);
-      return d < RPG.radius ? 1 - d / RPG.radius : -1;
+      return d < R ? 1 - d / R : -1;
     };
     // урон по силе k: от splashMax в центре до splashMin на краю; прямое попадание — direct
     // (прямое попадание не слабее взрыва в самом центре — иначе у дрона «рядом» било бы больнее, чем «прямо в лоб»)
@@ -760,15 +774,18 @@ const Game = {
   },
 
   // Как выглядит и звучит взрыв (у обоих игроков): огненный шар, дым, обломки, тряска камеры, дыра в стене
-  boomFx(at, cells) {
+  // big (v1.16, шахед) — огромный огненный шар: блоков много, крошек с каждого меньше
+  boomFx(at, cells, big = false) {
     for (const [x, y, z] of cells) {
       const t = App.world.get(x, y, z);
       if (!t) continue;
-      this.spawnDebris(x, y, z, t, 4);
+      if (!big) this.spawnDebris(x, y, z, t, 4);
+      else if (Math.random() < 0.35) this.spawnDebris(x, y, z, t, 2);
       App.world.set(x, y, z, B.AIR);
       if (this.breaking && this.breaking.x === x && this.breaking.y === y && this.breaking.z === z) this.breaking = null;
     }
     const rnd = () => (Math.random() - 0.5);
+    if (big) { this.bigFireball(at); return; }
     this.puff(at, 1.2, 0xfff0a0, 0.18, 2);                     // яркая вспышка
     for (let i = 0; i < 6; i++) this.puff(at.clone().add(new THREE.Vector3(rnd(), rnd(), rnd())), 0.7, i % 2 ? 0xff8a20 : 0xffc040, 0.35, 2.2,
       new THREE.Vector3(rnd() * 4, rnd() * 4 + 1, rnd() * 4));  // огонь
@@ -777,6 +794,31 @@ const Game = {
     Sound.play('boom', { x: at.x - 0.5, y: at.y - 0.5, z: at.z - 0.5 });
     const d = App.player.pos.distanceTo(at);
     App.player.shake = Math.max(App.player.shake || 0, 0.08 * Math.max(0, 1 - d / 20));
+  },
+
+  // Огненный шар шахеда (v1.16): ослепительная вспышка, клубящийся огонь во все стороны, огненный столб вверх,
+  // потом тёмная шапка дыма, которая долго висит. Слышно и трясёт далеко.
+  bigFireball(at) {
+    const rnd = () => (Math.random() - 0.5), V = (x, y, z) => new THREE.Vector3(x, y, z);
+    this.puff(at, 5, 0xfffbe0, 0.22, 2.2);                                     // вспышка
+    this.puff(at, 3.2, 0xffe070, 0.45, 2.6);
+    for (let i = 0; i < 22; i++) {                                             // огненный шар: клубы во все стороны
+      const d = V(rnd(), rnd() * 0.7 + 0.15, rnd()).normalize();
+      const col = [0xffd040, 0xffa020, 0xff7a10, 0xe04a10][i % 4];
+      this.puff(at.clone().addScaledVector(d, 0.5 + Math.random() * 1.5), 1.4 + Math.random() * 1.3, col,
+        0.7 + Math.random() * 0.6, 2.2, d.multiplyScalar(3 + Math.random() * 4).add(V(0, 1.5, 0)));
+    }
+    for (let i = 0; i < 9; i++)                                                // огненный столб — поднимается
+      this.puff(at.clone().add(V(rnd() * 1.5, i * 0.5, rnd() * 1.5)), 1.6 + Math.random(), i % 2 ? 0xff8a20 : 0xffb030,
+        1.1 + Math.random() * 0.5, 1.8, V(rnd(), 5 + Math.random() * 3, rnd()));
+    for (let i = 0; i < 28; i++)                                               // дым: тёмная шапка и стелющийся
+      this.puff(at.clone().add(V(rnd() * 5, Math.random() * 3, rnd() * 5)), 1.5 + Math.random() * 1.5, i % 3 ? 0x3a3936 : 0x5e5d58,
+        3 + Math.random() * 2.5, 2.6, V(rnd() * 3, 1.2 + Math.random() * 2.5, rnd() * 3));
+    const pos = { x: at.x - 0.5, y: at.y - 0.5, z: at.z - 0.5 };
+    Sound.play('boom', pos); Sound.play('boom', pos);                           // вдвое громче РПГ
+    setTimeout(() => Sound.play('boom', pos), 120);                            // раскат
+    const d = App.player.pos.distanceTo(at);
+    App.player.shake = Math.max(App.player.shake || 0, 0.3 * Math.max(0, 1 - d / 60));
   },
 
   // Клик по торговцу (магазин) или сундуку (хранилище). true — клик «потрачен» на них
@@ -1394,7 +1436,7 @@ const Game = {
     // РПГ одноразовая, её заряд один и перезарядки нет — она приходит заряженной.
     if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
     // новый меч/пистолет попал в хотбар — сразу берём в руку
-    if (item.sword !== undefined || item.gun || id === 'fpv' || id === 'binoc' || id === 'smoke') { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
+    if (item.sword !== undefined || item.gun || id === 'fpv' || id === 'shahed' || id === 'binoc' || id === 'smoke') { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
     UI.shopMsg('Куплено: ' + item.name + (item.count ? ' ×' + item.count : ''));
     // про стволы и РПГ у торговца отдельные напутствия
     tr.react(id === 'ammo' ? (Math.random() < 0.5 ? 'ammo' : 'buy') : id === 'rpg' ? 'rpg' : item.gun && Math.random() < 0.6 ? 'gun' : 'buy');
@@ -1503,14 +1545,18 @@ const Game = {
       case 'smk': // соперник бросил дымовую гранату (p, v) или она задымила (pop) — v0.84
         Smoke.onNet(m);
         break;
-      case 'fpvHit': // соперник попал пулей в мой дрон
-        Drone.shotDown(m.id);
+      case 'fpvHit': // соперник попал пулей в мой дрон (или шахед — у него SHAHED.hp попаданий)
+        if (!Shahed.shotDown(m.id)) Drone.shotDown(m.id);
+        break;
+      case 'shd': // где его шахед (рисуем и слышим, v1.16)
+        Shahed.onNet(m);
         break;
       case 'boom': { // его ракета (или дрон) взорвалась: убираем её, рисуем взрыв, сносим те же блоки
         Drone.remove(m.id);
+        Shahed.removeOther(m.id);
         const r = (this.rockets || []).find((q) => q.id === m.id);
         if (r) { App.scene.remove(r.m); this.rockets = this.rockets.filter((q) => q !== r); }
-        this.boomFx(new THREE.Vector3(...m.p), m.c || []);
+        this.boomFx(new THREE.Vector3(...m.p), m.c || [], !!m.big);
         break;
       }
       case 'hit':
