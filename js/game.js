@@ -1090,6 +1090,9 @@ const Game = {
     if (Soldiers.occupies(x, y, z)) return false;
     for (const s of MAP.shops) // в склад (v1.27, поддон ~1.8×1.8) нельзя
       if (x + 1 > s.x - 0.9 && x < s.x + 0.9 && z + 1 > s.z - 0.9 && z < s.z + 0.9 && y >= s.y && y < s.y + 2) return false;
+    // над кроватью (любой команды) два блока строить нельзя — не замуровать её сверху (v1.28, решение владельца)
+    for (const c of MAP.beds) if (c)
+      for (const [bx, by, bz] of c) if (bx === x && bz === z && (y === by + 1 || y === by + 2)) return false;
     // нельзя закрывать генераторы
     for (const g of this.gens) if (g.x === x && g.z === z && (y === g.y || y === g.y + 1)) return false;
     return true;
