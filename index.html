@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v1.37';
+  var BUILD = 'v1.38';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -119,7 +119,6 @@
   <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
   <div id="hitmark"></div>
   <div id="center"></div>
-  <div id="respawn"></div>
   <div id="damage"></div>
   <div id="bottom">
     <div id="sword"></div>
@@ -127,6 +126,7 @@
     <div class="stats"><div id="hearts"></div><div id="res"></div></div>
     <div id="hotbar"></div>
   </div>
+  <div id="deathBlack"><div id="respawn"></div></div>
 </div>
 
 <div id="fps" hidden></div>
