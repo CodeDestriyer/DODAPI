@@ -583,7 +583,8 @@ const Soldiers = {
     // в строю огневой группы (v0.97): тот же приказ, что у сержанта, — идёт за ним клином, а путь к цели ищет сержант
     const L = this.leaderOf(s);
     if (L && s.mode === 'clear' && L.mode !== 'clear') this.setMode(s, L.mode); // у сержанта зачистка кончилась — и у группы
-    s.line = !riding && !!L && L.mode === s.mode && s.mode !== 'stay' && !L.ride && !s.seat;
+    // «стоять» — без строя, кроме приказа с карты сержанту: тогда группа идёт за ним и встаёт клином вокруг (squadGo, v1.33)
+    s.line = !riding && !!L && L.mode === s.mode && (s.mode !== 'stay' || s.squadGo) && !L.ride && !s.seat;
     if (riding) { /* едет */ }
     else if (s.line) {
       goal = this.slot(s, L, dt);
@@ -1503,7 +1504,8 @@ const Soldiers = {
     if (mode !== 'follow') { if (s.ride) this.unboard(s); s.seat = null; } // другой приказ — вылезает из машины
     s.mode = mode; s.path = []; s.pathT = 0; s.dig = null; s.digPath = mode === 'bed'; s.hunt = null; s.huntT = 0; s.skip.clear();
     if (mode === 'stay') s.stay = s.body.pos.clone();
-    s.mapGo = false; // приказ с карты (tacmap.js) — ставит moveTo уже после setMode
+    s.mapGo = false;   // приказ с карты (tacmap.js) — ставит moveTo уже после setMode
+    s.squadGo = false; // по приказу с карты идёт в строю за своим сержантом (v1.33)
     if (s.tag) this.setTag(s.tag, this.tagText(s));
   },
 
@@ -1555,17 +1557,23 @@ const Soldiers = {
   },
 
   // Приказ с большой карты (v1.30, tacmap.js): бойцы list идут к точке (x, z) и стоят там.
-  // Каждому — своя клетка рядом (через TACMAP.spread блоков), на одном уровне с точкой. false — встать там негде
+  // Сержант в списке (v1.33) — приказ всей его огневой группе: он идёт к точке, остальные — в строю за ним
+  // и встают клином вокруг. Боец, выбранный сам по себе (без своего сержанта), — идёт один и выходит из строя.
+  // Каждому, кто идёт сам (сержант или одиночка), — своя клетка рядом, на одном уровне с точкой. false — встать там негде
   moveTo(list, x, z) {
     const ctx = { ban: new Map(), dig: false, team: Game.myTeam };
+    const leaders = list.filter((s) => s.sgt);
+    const solo = list.filter((s) => !s.sgt && !leaders.includes(this.leaderOf(s)));
+    const units = leaders.concat(solo);
     const gx = Math.floor(x), gz = Math.floor(z);
     // уровень точки — самая нижняя клетка столбца, где можно стоять (в доме — первый этаж, не крыша)
     let gy = -1;
     for (let y = 1; y < WORLD.Y - 2 && gy < 0; y++) if (this.stand(gx, y, gz, ctx) === 0) gy = y;
     if (gy < 0) return false;
-    // клетки вокруг по спирали, шаг TACMAP.spread: на уровне точки ±2, ближе к ней — раньше
-    const step = TACMAP.spread, cells = [], taken = new Set();
-    for (let r = 0; r <= 8 && cells.length < list.length; r++)
+    // клетки вокруг по спирали: на уровне точки ±2, ближе к ней — раньше. Шаг TACMAP.spread, а если идут группы — шире,
+    // чтобы их клинья не налезали друг на друга
+    const step = leaders.length ? TACMAP.groupSpread : TACMAP.spread, cells = [], taken = new Set();
+    for (let r = 0; r <= 8 && cells.length < units.length; r++)
       for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
         if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
         const cx = gx + i * step, cz = gz + j * step;
@@ -1577,14 +1585,24 @@ const Soldiers = {
           break;
         }
       }
+    if (!cells.length) cells.push({ x: gx, y: gy, z: gz, d: 0 });
     cells.sort((a, b) => a.d - b.d);
-    list.forEach((s, n) => {
+    let men = 0;
+    units.forEach((s, n) => {
       const c = cells[n] || cells[n % cells.length]; // мест меньше, чем бойцов, — встанут теснее
+      const at = new THREE.Vector3(c.x + 0.5, this.floorY(c.x, c.y, c.z), c.z + 0.5);
       this.setMode(s, 'stay');
-      s.stay = new THREE.Vector3(c.x + 0.5, this.floorY(c.x, c.y, c.z), c.z + 0.5);
-      s.mapGo = true;
+      s.stay = at; s.mapGo = true; men++;
+      if (!s.sgt) return;
+      // группа сержанта — за ним в строю (точку им ту же: погибнет сержант — новый доведёт группу)
+      for (const m of this.fireTeam(s)) {
+        if (m === s || solo.includes(m)) continue;
+        this.setMode(m, 'stay');
+        m.stay = at.clone(); m.squadGo = true; men++;
+      }
     });
-    if (list.length) UI.feed(`${list.length > 1 ? `Бойцы (${list.length})` : 'Боец'}: «Есть, выдвигаемся!»`);
+    if (men) UI.feed(leaders.length === 1 && !solo.length ? `Группа ${leaders[0].sq}-${leaders[0].ftn}: «Есть, выдвигаемся!»`
+      : `${men > 1 ? `Бойцы (${men})` : 'Боец'}: «Есть, выдвигаемся!»`);
     return true;
   },
 };

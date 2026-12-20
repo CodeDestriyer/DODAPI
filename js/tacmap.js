@@ -17,6 +17,9 @@
 //  • ЛКМ по своему бойцу — выбрать его (Shift — добавить/убрать), ЛКМ мимо — снять выбор, тянуть ЛКМ — выбрать рамкой.
 //  • ПКМ по карте — выбранные идут туда и стоят (Soldiers.moveTo: каждому своя клетка рядом, приказ «стоять» в той точке).
 //  • Выбранные — в белом кольце, куда идут — крестик и пунктир от бойца.
+//  • СЕРЖАНТ (v1.33, владелец: «выбрать капитана — и за ним весь отряд») — крупный кружок с номером группы.
+//    Выбрал его — приказ всей огневой группе: он идёт, остальные — строем за ним и встают вокруг (тонкие кольца — кто пойдёт).
+//    Боец группы, выбранный отдельно (без сержанта), — идёт сам и выходит из строя; приказ сержанту вернёт его в строй.
 // Числа — TACMAP в config.js.
 // ============================================================
 
@@ -170,11 +173,13 @@ const TacMap = {
   mine() { return Soldiers.list.filter((s) => s.mine && s.alive); },
 
   // Клик ЛКМ: свой боец под курсором — выбрать (Shift — добавить/убрать), мимо — снять выбор (с Shift — ничего)
+  // Сержант — крупный кружок с номером группы: в него попасть легче, и он важнее бойца рядом (v1.33)
   clickSelect(p, shift) {
-    let best = null, bd = TACMAP.pickPx;
+    let best = null, bd = Infinity;
     for (const s of this.mine()) {
       const q = this.toScreen(s.body.pos.x, s.body.pos.z), d = Math.hypot(q.x - p.x, q.y - p.y);
-      if (d < bd) { bd = d; best = s; }
+      const r = s.sgt ? TACMAP.sgtR + 4 : TACMAP.pickPx, score = d - (s.sgt ? TACMAP.sgtR : 0);
+      if (d < r && score < bd) { bd = score; best = s; }
     }
     if (!best) { if (!shift) this.sel.clear(); return; }
     if (shift) { if (this.sel.has(best.id)) this.sel.delete(best.id); else this.sel.add(best.id); }
@@ -263,10 +268,12 @@ const TacMap = {
       ctx.strokeStyle = on ? '#ffffff' : 'rgba(255,255,255,0.5)';
       ctx.beginPath(); ctx.moveTo(t.x - c, t.z - c); ctx.lineTo(t.x + c, t.z + c); ctx.moveTo(t.x + c, t.z - c); ctx.lineTo(t.x - c, t.z + c); ctx.stroke();
     }
-    // выбранные — белое кольцо
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2 * px;
-    for (const s of mine) if (this.sel.has(s.id)) {
-      ctx.beginPath(); ctx.arc(s.body.pos.x, s.body.pos.z, TACMAP.ring * px, 0, Math.PI * 2); ctx.stroke();
+    // выбранные — белое кольцо; бойцы, которые пойдут за выбранным сержантом, — тонкое
+    for (const s of mine) {
+      const on = this.sel.has(s.id), L = !on && Soldiers.leaderOf(s), led = L && this.sel.has(L.id);
+      if (!on && !led) continue;
+      ctx.strokeStyle = on ? '#ffffff' : 'rgba(255,255,255,0.6)'; ctx.lineWidth = (on ? 2 : 1) * px;
+      ctx.beginPath(); ctx.arc(s.body.pos.x, s.body.pos.z, (s.sgt ? TACMAP.sgtR + 4 : TACMAP.ring) * px, 0, Math.PI * 2); ctx.stroke();
     }
     // отметка приказа: расходящийся круг на полсекунды
     if (this.ping) {
@@ -280,10 +287,23 @@ const TacMap = {
     // ты и твои рядовые — как на миникарте, но постоянного размера на экране (стрелка «ты» — крупнее)
     Minimap.drawUnits(ctx, TACMAP.unit * px, TACMAP.me * px);
 
-    // рамка выбора — в пикселях экрана
+    // дальше — в пикселях экрана (надписи не должны лежать боком вместе с картой)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // сержанты: крупный кружок с номером группы поверх точки
+    const many = mine.some((s) => s.sq > 1), R = TACMAP.sgtR;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const s of mine) {
+      if (!s.sgt) continue;
+      const q = this.toScreen(s.body.pos.x, s.body.pos.z), t = many ? `${s.sq}-${s.ftn}` : `${s.ftn}`;
+      ctx.beginPath(); ctx.arc(q.x, q.y, R, 0, Math.PI * 2);
+      ctx.fillStyle = s.medic ? '#f2f2f2' : '#ffd23f'; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke();
+      ctx.fillStyle = '#000'; ctx.font = `bold ${t.length > 1 ? 10 : 14}px sans-serif`;
+      ctx.fillText(t, q.x, q.y + 1);
+    }
+    // рамка выбора
     if (this.box) {
       const b = this.box;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1;
       ctx.fillRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
       ctx.strokeRect(Math.min(b.x0, b.x1) + 0.5, Math.min(b.y0, b.y1) + 0.5, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
