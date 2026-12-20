@@ -20,6 +20,8 @@
 //  • СЕРЖАНТ (v1.34, владелец: «выбрать капитана — и за ним весь отряд») — крупный кружок с номером группы.
 //    Выбрал его — приказ всей огневой группе: он идёт, остальные — строем за ним и встают вокруг (тонкие кольца — кто пойдёт).
 //    Боец группы, выбранный отдельно (без сержанта), — идёт сам и выходит из строя; приказ сержанту вернёт его в строй.
+//  • ОЧЕРЕДЬ (v1.37, владелец: «на Shift мультиприказы»): Shift+ПКМ — точка не вместо прежней, а в конец маршрута.
+//    Дошли до точки — идут к следующей, на последней стоят. Маршрут на карте — пунктир через все точки.
 // Числа — TACMAP в config.js.
 // ============================================================
 
@@ -67,7 +69,7 @@ const TacMap = {
         if (d.moved && this.box) this.selectBox(this.box, d.shift);
         else this.clickSelect(p, d.shift);
         this.box = null;
-      } else if (d.b === 2 && !d.moved) this.orderAt(p);
+      } else if (d.b === 2 && !d.moved) this.orderAt(p, d.shift || e.shiftKey);
     });
     this.cv.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -199,12 +201,12 @@ const TacMap = {
     if (n) Sound.play('click');
   },
 
-  // ПКМ по карте: выбранные идут сюда и стоят
-  orderAt(p) {
+  // ПКМ по карте: выбранные идут сюда и стоят. С Shift (v1.37) — точка в конец их маршрута (очередь приказов)
+  orderAt(p, add = false) {
     const list = this.mine().filter((s) => this.sel.has(s.id));
     if (!list.length) { Sound.play('deny'); return; }
     const w = this.toWorld(p.x, p.y);
-    if (w.x < 1 || w.z < 1 || w.x > WORLD.X - 1 || w.z > WORLD.Z - 1 || !Soldiers.moveTo(list, w.x, w.z)) { Sound.play('deny'); return; }
+    if (w.x < 1 || w.z < 1 || w.x > WORLD.X - 1 || w.z > WORLD.Z - 1 || !Soldiers.moveTo(list, w.x, w.z, add)) { Sound.play('deny'); return; }
     this.ping = { x: w.x, z: w.z, t: Game.time };
     Sound.play('click');
   },
@@ -257,16 +259,20 @@ const TacMap = {
     ctx.lineWidth = 1.5 * px;
     for (const s of mine) {
       if (s.mode !== 'stay' || !s.mapGo) continue;
-      const t = s.stay, p = s.body.pos, on = this.sel.has(s.id);
-      if (Math.hypot(t.x - p.x, t.z - p.z) > 1.5) {
-        ctx.strokeStyle = on ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.3)';
-        ctx.setLineDash([4 * px, 4 * px]);
-        ctx.beginPath(); ctx.moveTo(p.x, p.z); ctx.lineTo(t.x, t.z); ctx.stroke();
-        ctx.setLineDash([]);
-      }
-      const c = 3 * px;
+      // маршрут: от бойца к его точке, дальше по очереди (Shift+ПКМ); в каждой точке — крестик, последняя — крупнее
+      const pts = [s.stay].concat(s.queue || []), p = s.body.pos, on = this.sel.has(s.id);
+      ctx.strokeStyle = on ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.3)';
+      ctx.setLineDash([4 * px, 4 * px]);
+      ctx.beginPath();
+      if (Math.hypot(s.stay.x - p.x, s.stay.z - p.z) > 1.5) ctx.moveTo(p.x, p.z); else ctx.moveTo(s.stay.x, s.stay.z);
+      for (const t of pts) ctx.lineTo(t.x, t.z);
+      ctx.stroke();
+      ctx.setLineDash([]);
       ctx.strokeStyle = on ? '#ffffff' : 'rgba(255,255,255,0.5)';
-      ctx.beginPath(); ctx.moveTo(t.x - c, t.z - c); ctx.lineTo(t.x + c, t.z + c); ctx.moveTo(t.x + c, t.z - c); ctx.lineTo(t.x - c, t.z + c); ctx.stroke();
+      pts.forEach((t, i) => {
+        const c = (i === pts.length - 1 ? 3 : 2) * px;
+        ctx.beginPath(); ctx.moveTo(t.x - c, t.z - c); ctx.lineTo(t.x + c, t.z + c); ctx.moveTo(t.x + c, t.z - c); ctx.lineTo(t.x - c, t.z + c); ctx.stroke();
+      });
     }
     // выбранные — белое кольцо; бойцы, которые пойдут за выбранным сержантом, — тонкое
     for (const s of mine) {
