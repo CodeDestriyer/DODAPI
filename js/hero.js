@@ -3,19 +3,19 @@
 // Тот же человечек, что видит соперник (Avatar из avatars.js), над ним — поле с ником,
 // в своей маленькой 3D-сцене: медленно крутится, его можно повернуть мышкой.
 // Кнопки «Красные / Синие» — за кого хочешь играть (запоминается).
-// Под ними — «Каска / Папаха»: что на голове (запоминается, соперник видит).
+// Под ними — «Каска / Фуражка»: что на голове (запоминается, соперник видит).
 // ============================================================
 
 const Hero = {
   team: 0,          // выбранная команда: 0 — красные, 1 — синие
-  hat: 'helmet',    // что на голове: 'helmet' — каска, 'papakha' — генеральская папаха (соперник тоже видит)
+  hat: 'helmet',    // что на голове: 'helmet' — каска, 'cap' — генеральская фуражка (соперник тоже видит)
   name: '',
   running: false,
 
   init() {
     const t = Number(localStorage.getItem('nk_team'));
     this.team = t === 1 ? 1 : 0;
-    this.hat = localStorage.getItem('nk_hat') === 'papakha' ? 'papakha' : 'helmet';
+    this.hat = ['cap', 'papakha'].includes(localStorage.getItem('nk_hat')) ? 'cap' : 'helmet'; // была папаха (v1.23) — теперь фуражка
 
     const canvas = $('heroView');
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -51,7 +51,7 @@ const Hero = {
     $('pickRed').onclick = () => this.setTeam(0);
     $('pickBlue').onclick = () => this.setTeam(1);
     $('pickHelmet').onclick = () => this.setHat('helmet');
-    $('pickPapakha').onclick = () => this.setHat('papakha');
+    $('pickCap').onclick = () => this.setHat('cap');
     this.setHat(this.hat);
     this.setTeam(this.team);
 
@@ -80,7 +80,7 @@ const Hero = {
     this.hat = hat;
     localStorage.setItem('nk_hat', hat);
     $('pickHelmet').classList.toggle('on', hat === 'helmet');
-    $('pickPapakha').classList.toggle('on', hat === 'papakha');
+    $('pickCap').classList.toggle('on', hat === 'cap');
     this.rebuild();
   },
 
