@@ -276,7 +276,7 @@ function setupKeys() {
     // вездеход: F — сесть/выйти (v1.02, решение владельца: E занята наклоном Q/E), ещё садятся ПКМ по машине
     if (e.code === 'KeyF' && Input.locked && Game.alive && Game.fighting()) { Car.toggle(); return; }
     if (Car.driving) return;      // за рулём W/A/S/D и Пробел — у машины (car.js), лавку и ячейки не трогаем
-    if (e.code === 'KeyM') { TacMap.open(); return; } // большая карта на весь экран (v1.22)
+    if (e.code === 'KeyM') { TacMap.open(); return; } // большая карта (v1.26: квадрат, противник сверху)
     if (digit >= 1 && digit <= INV_HOTBAR) { Game.slot = digit - 1; UI.hud(); }
     if (e.code === 'KeyB' && Input.locked) UI.openShop();
     if (e.code === 'KeyR' && Input.locked && Game.heldItem() && Game.heldItem().kind === 'gun') Game.reload();
