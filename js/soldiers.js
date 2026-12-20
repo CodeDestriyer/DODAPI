@@ -542,8 +542,9 @@ const Soldiers = {
   // МОЗГИ (только у хозяина), каждый кадр
   // ============================================================
   think(dt) {
-    if (!this.list.some((s) => s.mine && s.alive)) { this.broadcast(dt); return; }
+    if (!this.list.some((s) => s.mine && s.alive)) { this.spotted.clear(); this.broadcast(dt); return; }
     const targets = this.targets();
+    this.spot(dt, targets);
     // где ты стоишь (пока ты в прыжке — берём, где стоял: иначе цель скакала бы вверх-вниз)
     const P = App.player;
     if (Game.alive && (P.onGround || !this.ownerAt)) this.ownerAt = P.pos.clone();
@@ -554,6 +555,41 @@ const Soldiers = {
       budget -= this.brain(s, dt, targets, budget > 0) ? 1 : 0;
     }
     this.broadcast(dt);
+  },
+
+  // ============================================================
+  // РАЗВЕДКА (v1.41, просьба владельца): враги, которых видят твои бойцы, — красные точки на миникарте и большой карте.
+  // Раз в SPOT.every: по каждому врагу (соперник, его рядовые, боты) — видит ли его хоть один твой боец: ближе SPOT.range,
+  // луч от глаз не упёрся в стену, не сквозь дым (как в pickTarget). По кому твой боец уже стреляет — видят без луча.
+  // Пропал из виду — точка остаётся там, где его видели последний раз, и бледнеет SPOT.keep секунд. Погиб — точка сразу пропадает.
+  // Сеть не нужна: каждый видит то, что видят его бойцы. Ты сам в разведку не входишь — только бойцы.
+  // ============================================================
+  spotted: new Map(), // ключ цели (как в targets()) → { x, z, t } — где и когда видели
+  spotT: 0,
+  spot(dt, targets) {
+    if ((this.spotT -= dt) > 0) return;
+    this.spotT = SPOT.every;
+    const mine = this.list.filter((s) => s.mine && s.alive), R2 = SPOT.range * SPOT.range, alive = new Set();
+    let rays = SPOT.rays; // лучей за раз на всех — чтобы в большом бою не тормозило
+    for (const t of targets) {
+      if (t.kind === 'me' || t.mine || t.team === Game.myTeam) continue;
+      alive.add(t.key);
+      let seen = mine.some((s) => s.cur && s.cur.key === t.key);
+      const aim = new THREE.Vector3(t.pos.x, t.pos.y + t.h * 0.8, t.pos.z);
+      for (const s of mine) {
+        if (seen || rays <= 0) break;
+        const p = s.body.pos, dx = aim.x - p.x, dz = aim.z - p.z;
+        if (dx * dx + dz * dz > R2) continue;
+        const eye = new THREE.Vector3(p.x, p.y + 1.5, p.z), d = eye.distanceTo(aim);
+        rays--;
+        const wall = App.world.raycast(eye, aim.clone().sub(eye).normalize(), d);
+        if (wall && wall.dist < d - (t.kind === 'M' ? 0.9 : 0.3)) continue; // бот в окне высовывается — как в pickTarget
+        if (Smoke.blocks(eye, aim)) continue;
+        seen = true;
+      }
+      if (seen) this.spotted.set(t.key, { x: t.pos.x, z: t.pos.z, t: Game.time });
+    }
+    for (const [k, v] of this.spotted) if (!alive.has(k) || Game.time - v.t > SPOT.keep) this.spotted.delete(k);
   },
 
   // Все, в кого может попасть пуля: я, соперник, боевики, рядовые. pos — ноги, h — рост
