@@ -37,6 +37,7 @@ const TacMap = {
     this.cv = document.getElementById('tacmap');
     this.ctx = this.cv.getContext('2d');
     document.querySelectorAll('#tabletTabs .ttab').forEach((b) => (b.onpointerdown = (e) => { if (e.button === 0) this.setTab(b.dataset.t); }));
+    document.getElementById('tabletClose').onclick = () => this.close(); // крестик справа сверху (v1.32)
     // клик мимо планшета — закрыть
     document.getElementById('tablet').onmousedown = (e) => { if (e.target.id === 'tablet') this.close(); };
     // мышь на карте: клик — действие (выбрать / приказ), тянуть — рамка выбора (ЛКМ) или сдвиг карты (ПКМ, колесо)

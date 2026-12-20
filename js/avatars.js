@@ -7,7 +7,7 @@
 
 class Avatar {
   // hat — что на голове (выбирается в меню, Hero.hat): 'helmet' — каска как у рядового, 'cap' — генеральская фуражка
-  // face — что на лице (Hero.face): 'none' — ничего, 'aviators' — очки-авиаторы (v1.32)
+  // face — что на лице (Hero.face): 'none' — ничего, 'aviators' — очки-авиаторы (v1.33)
   constructor(scene, name, team, hat = 'helmet', face = 'none') {
     this.scene = scene;
     this.team = team;
@@ -261,7 +261,7 @@ class Avatar {
 
   dispose() { this.scene.remove(this.root); }
 
-  // Очки-авиаторы (выбор в меню, v1.32): тонкая золотая оправа, тёмные линзы «каплей» (низ линзы
+  // Очки-авиаторы (выбор в меню, v1.33): тонкая золотая оправа, тёмные линзы «каплей» (низ линзы
   // спускается к носу), двойной мостик, дужки вдоль висков к ушам. Лицо смотрит в −z, глаза на y 0.24, лицо на z −0.21.
   static aviators(box, head) {
     const GOLD = 0xc9a640, LENS = 0x1f2622, GLINT = 0x6f7f78;
