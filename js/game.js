@@ -51,6 +51,7 @@ const Game = {
   shopOpen: false,
   chestOpen: false,
   ordersOpen: false,  // окно приказов рядовому (soldiers.js)
+  mapOpen: false,     // большая карта на весь экран (M, tacmap.js)
   chest: null,        // ячейки своего сундука (хранятся только у себя, смерть их не трогает)
   chestAlive: [false, false],
   traders: [],
@@ -258,7 +259,7 @@ const Game = {
 
   // ---------- Удары, стройка, поломка ----------
   canAct() { return this.alive && this.phase !== 'countdown' && this.phase !== 'end' && Input.locked && !this.panelOpen() && !Drone.piloting() && !Car.driving; }, // за рулём — не стреляем и не строим
-  panelOpen() { return this.shopOpen || this.chestOpen || this.ordersOpen; },
+  panelOpen() { return this.shopOpen || this.chestOpen || this.ordersOpen || this.mapOpen; },
 
   // Как в Майнкрафте:
   //  ЛКМ — удар (соперник/боевик в прицеле) или ломание блока (зажать). Что в руке — неважно, блок тоже.
