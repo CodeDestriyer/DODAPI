@@ -9,8 +9,8 @@
 
 const Hero = {
   team: 0,          // выбранная команда: 0 — красные, 1 — синие
-  HATS: ['helmet', 'cap'], // что можно надеть, по порядку стрелок; новый убор — сюда и в Avatar
-  FACES: ['none', 'aviators'], // что на лице, по порядку нижних стрелок; новое — сюда и в Avatar (v1.33)
+  HATS: ['helmet', 'cap', 'papakha', 'beret'], // что можно надеть, по порядку стрелок; новый убор — сюда и в Avatar
+  FACES: ['none', 'aviators', 'mustache', 'both'], // что на лице, по порядку нижних стрелок; новое — сюда и в Avatar (v1.33)
   face: 'none',
   SUITS: ['camo', 'coat'], // одежда, по порядку стрелок у груди; новое — сюда и в Avatar (v1.41)
   suit: 'camo',     // 'camo' — камуфляж, 'coat' — генеральское пальто с медалями (соперник тоже видит)     // 'none' — ничего, 'aviators' — очки-авиаторы (соперник тоже видит)
@@ -23,7 +23,7 @@ const Hero = {
     this.team = t === 1 ? 1 : 0;
     this.suit = this.SUITS.includes(localStorage.getItem('nk_suit')) ? localStorage.getItem('nk_suit') : 'camo';
     this.face = this.FACES.includes(localStorage.getItem('nk_face')) ? localStorage.getItem('nk_face') : 'none';
-    this.hat = ['cap', 'papakha'].includes(localStorage.getItem('nk_hat')) ? 'cap' : 'helmet'; // была папаха (v1.23) — теперь фуражка
+    this.hat = this.HATS.includes(localStorage.getItem('nk_hat')) ? localStorage.getItem('nk_hat') : 'helmet';
 
     const canvas = $('heroView');
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
