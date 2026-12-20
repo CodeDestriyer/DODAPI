@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v1.31';
+  var BUILD = 'v1.32';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -139,7 +139,7 @@
   <div class="tabletFrame">
     <div class="tabletTop">
       <div id="tabletTabs"><button class="ttab" data-t="map">Карта</button><button class="ttab" data-t="shop">Закупки</button></div>
-      <div id="shopCoins"></div>
+      <div class="tabletRight"><div id="shopCoins"></div><button id="tabletClose">✕</button></div>
     </div>
     <div id="tabletScreen">
       <canvas id="tacmap"></canvas>
