@@ -1387,11 +1387,7 @@ const Game = {
   },
 
   // ---------- Закупки (v1.27: в планшете, B; торговца нет — покупки доставляются на склад у базы) ----------
-  // Стоишь у своего склада? Тогда покупка сразу в руки
-  nearDepot() {
-    const s = MAP.shops[this.myTeam], p = App.player.pos;
-    return !!s && Math.hypot(p.x - s.x, p.z - s.z) < DEPOT.near && Math.abs(p.y - s.y) < 2;
-  },
+  // v1.43 (владелец: «покупное ВСЕГДА на складе, в разгрузке ничего»): в руки покупка не попадает никогда, даже у склада.
 
   // Место перед складом (на 2 блока в сторону кровати) — там появляются купленные бойцы
   depotFront() {
@@ -1405,7 +1401,7 @@ const Game = {
   have(id) { return Inv.count(this.inv, id) + Inv.count(this.depot, id); },
 
   // Можно ли купить товар i? Покупаем «на черновике»: возвращает либо причину отказа
-  // { why: 'owned' | 'poor' | 'full', msg, line }, либо { inv, depot, id, cash, where } — какими станут руки и склад.
+  // { why: 'owned' | 'poor' | 'full', msg, line }, либо { inv, depot, id, cash } — какими станут руки и склад.
   // Одна проверка и для покупки, и для цвета плиток в планшете — чтобы они не расходились.
   planBuy(i) {
     const item = SHOP[i];
@@ -1434,13 +1430,11 @@ const Game = {
     if (item.sword !== undefined) id = 'sword' + item.sword;
     else if (item.gun) id = item.gun;
     else { id = Object.keys(item.give)[0]; n = item.give[id]; }
-    // у склада — сразу в руки (если влезет целиком), иначе — доставка на склад (пачка тоже только целиком)
-    let inv = tmp, where = 'depot';
+    // всегда — доставка на склад (пачка только целиком)
     const dep = Inv.clone(this.depot);
-    if (this.nearDepot()) { const t = Inv.clone(tmp); if (Inv.add(t, id, n) === 0) { inv = t; where = 'hand'; } }
-    if (where === 'depot' && Inv.add(dep, id, n) > 0) return { why: 'full', msg: DEPOT.name + ' полон — забери вещи', line: 'full' };
+    if (Inv.add(dep, id, n) > 0) return { why: 'full', msg: DEPOT.name + ' полон — забери вещи', line: 'full' };
     if (coins < price) return { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' };
-    return { inv, depot: dep, id, cash: fromCash, where };
+    return { inv: tmp, depot: dep, id, cash: fromCash };
   },
 
   buy(i) {
@@ -1476,10 +1470,8 @@ const Game = {
     // v0.44 (решение владельца): пистолет и АК приходят с ПУСТЫМ магазином — патроны покупай отдельно.
     // РПГ одноразовая, её заряд один и перезарядки нет — она приходит заряженной.
     if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
-    // новый нож/ствол попал в руки — сразу берём его
-    if (plan.where === 'hand' && (item.sword !== undefined || item.gun || id === 'fpv' || id === 'shahed' || id === 'binoc' || id === 'smoke' || id === 'mine')) { const k = this.inv.findIndex((s) => s && s.id === id); if (k >= 0 && k < INV_HOTBAR) this.slot = k; }
     const what = item.name + (item.count ? ' ×' + item.count : '');
-    UI.shopMsg(plan.where === 'hand' ? 'Куплено: ' + what : what + ' — на складе');
+    UI.shopMsg(what + ' — на складе');
     Radio.say(id === 'ammo' ? (Math.random() < 0.5 ? 'ammo' : 'buy') : id === 'rpg' ? 'rpg' : item.gun && Math.random() < 0.6 ? 'gun' : 'buy');
     Sound.play('coin');
     UI.hud();
