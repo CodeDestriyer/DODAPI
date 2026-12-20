@@ -1,6 +1,6 @@
 // ============================================================
 // avatars.js — КАК ВЫГЛЯДЯТ ДРУГИЕ ИГРОКИ
-// Человечек из коробок: голова, тело, руки, ноги (таблички с ником нет — v1.19).
+// Человечек из коробок — с виду как рядовой (v1.20), таблички с ником нет (v1.19).
 // Позиция приходит по сети 15 раз в секунду, а мы плавно
 // «доводим» человечка до неё, чтобы он не дёргался.
 // ============================================================
@@ -10,118 +10,98 @@ class Avatar {
     this.scene = scene;
     this.team = team;
     this.root = new THREE.Group();
-    // Боец в камуфляже (без бронежилета — это потом): берцы, штаны с карманами, куртка с нагрудными
-    // карманами, ремень с подсумками, нарукавная повязка цвета команды, живое лицо.
-    // Перед лица и тела смотрит в сторону −z. Размеры частей прежние — от них зависят попадания и анимация.
+    // Вид — ТОЧНО как у рядового (MobView с командой, v1.20, владелец: «игрок и бот неотличимы»): камуфляж, жилет
+    // с подсумками, каска с полосой команды, перчатки, повязка. Числа коробок — те же, что в MobView (mobs.js);
+    // поменял рядового — поменяй и тут. Тени под ногами у рядовых нет — и тут нет.
+    // Пивоты частей — наши (от них зависят анимация, меню героя и предмет в руке): туловище — группа body на 1.1
+    // (у рядового torso на 0.75 → y коробок здесь на 0.35 ниже), голова на 1.45, плечи на 1.37 (как у рядового).
     // Материалы у каждого человечка свои: красная вспышка при ударе красит только его.
     const mats = new Map();
     const mat = (c) => { if (!mats.has(c)) mats.set(c, new THREE.MeshLambertMaterial({ color: c })); return mats.get(c); };
     const camoMat = new THREE.MeshLambertMaterial({ map: camoTexture(team) });
-    const camoDark = new THREE.MeshLambertMaterial({ map: camoTexture(team), color: 0xa8a8a8 }); // карманы, воротник — чуть темнее
+    const camoDark = new THREE.MeshLambertMaterial({ map: camoTexture(team), color: 0xa0a0a0 });
     let shift = 0;
-    // коробка w×h×d с центром (x,y,z) на parent; c — цвет или 'camo' / 'camoDark'
-    const box = (parent, w, h, d, c, x, y, z) => {
+    // коробка w×h×d с центром (x,y,z) на parent; c — цвет или 'camo' / 'camoDark'; rx — наклон
+    const box = (parent, w, h, d, c, x, y, z, rx = 0) => {
       const m = c === 'camo' || c === 'camoDark'
         ? new THREE.Mesh(camoBox(w, h, d, ++shift), c === 'camo' ? camoMat : camoDark)
         : new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
-      m.position.set(x, y, z); parent.add(m); return m;
+      m.position.set(x, y, z); m.rotation.x = rx; parent.add(m); return m;
     };
-    const SKIN = 0xe0b48a, HAIR = CAMO[team].hair, team_c = TEAMS[team].color;
-    const BOOT = 0x1f1d1b, BELT = 0x2b2a22, KHAKI = 0x3c4226, METAL = 0x8a8a7a;
+    const SKIN = 0xc99a74, BOOT = 0x1d1b18, VEST = 0x3c4226, HELM = 0x4a5230, TEAM = TEAMS[team].color;
 
-    // тень под ногами
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 20),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false }));
-    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.02;
-    this.root.add(shadow);
-
-    // ноги: крепим за бедро (чтобы шагать) — камуфляжная штанина, боковой карман, берц со шнуровкой
+    // ноги (за бедро — чтобы шагать)
     const leg = (x) => {
       const pv = new THREE.Group();
       pv.position.set(x, 0.75, 0);
-      const out = Math.sign(x);
-      box(pv, 0.24, 0.57, 0.24, 'camo', 0, -0.285, 0);                 // штанина
-      box(pv, 0.03, 0.15, 0.13, 'camoDark', out * 0.13, -0.3, 0);       // карман сбоку
-      box(pv, 0.035, 0.03, 0.14, 'camoDark', out * 0.132, -0.215, 0);   // клапан кармана
-      box(pv, 0.25, 0.19, 0.27, BOOT, 0, -0.655, -0.01);                // берц
-      box(pv, 0.27, 0.04, 0.31, 0x111111, 0, -0.73, -0.025);            // толстая подошва
-      box(pv, 0.08, 0.12, 0.01, 0x3a3632, 0, -0.64, -0.146);            // шнуровка
+      box(pv, 0.24, 0.6, 0.26, 'camoDark', 0, -0.3, 0);
+      box(pv, 0.26, 0.16, 0.32, BOOT, 0, -0.67, -0.03);
       this.root.add(pv);
       return pv;
     };
     this.legL = leg(-0.13);
     this.legR = leg(0.13);
 
-    // руки: крепим за плечо — рукав, повязка цвета команды, шеврон, закатанный обшлаг, кисть
+    // руки (за плечо): рукав, повязка команды, перчатка
     const arm = (x) => {
       const pv = new THREE.Group();
-      pv.position.set(x, 1.45, 0);
-      const out = Math.sign(x);
-      box(pv, 0.22, 0.44, 0.22, 'camo', 0, -0.22, 0);                  // рукав
-      box(pv, 0.235, 0.07, 0.235, team_c, 0, -0.14, 0);                // нарукавная повязка
-      box(pv, 0.012, 0.08, 0.08, KHAKI, out * 0.112, -0.04, 0);         // шеврон на плече
-      box(pv, 0.014, 0.04, 0.05, team_c, out * 0.114, -0.04, 0);
-      box(pv, 0.235, 0.07, 0.235, 'camoDark', 0, -0.43, 0);            // закатанный обшлаг
-      box(pv, 0.19, 0.24, 0.19, SKIN, 0, -0.58, 0);                    // кисть
+      pv.position.set(x, 1.37, 0);
+      box(pv, 0.2, 0.42, 0.2, 'camo', 0, -0.21, 0);
+      box(pv, 0.215, 0.07, 0.215, TEAM, 0, -0.12, 0);
+      box(pv, 0.18, 0.16, 0.18, 0x2a2a26, 0, -0.5, 0);
       this.root.add(pv);
       return pv;
     };
-    this.armL = arm(-0.38);
-    this.armR = arm(0.38);
-    // предмет в правой руке
+    this.armL = arm(-0.36);
+    this.armR = arm(0.36);
+    // предмет в правой руке (в перчатке)
     this.heldSlot = new THREE.Group();
-    this.heldSlot.position.set(0, -0.66, -0.08);
+    this.heldSlot.position.set(0, -0.55, -0.08);
     this.heldSlot.scale.setScalar(0.75);
     this.armR.add(this.heldSlot);
     this.heldCode = null;
 
-    // туловище (группа — чтобы наклоняться при приседе; центр на высоте 1.1)
+    // туловище (группа — чтобы наклоняться при приседе): куртка, жилет, подсумки, ремень
     const body = this.body = new THREE.Group();
     body.position.y = 1.1;
     this.root.add(body);
-    box(body, 0.5, 0.6, 0.26, 'camo', 0, 0.05, 0);                     // куртка
-    box(body, 0.02, 0.58, 0.01, 0x3a3a30, 0, 0.05, -0.133);            // молния
-    box(body, 0.34, 0.06, 0.28, 'camoDark', 0, 0.33, 0);               // воротник
-    box(body, 0.12, 0.05, 0.01, 0x4a4f2e, 0, 0.3, -0.141);             // футболка в вырезе
-    for (const sx of [-0.12, 0.12]) {                                   // нагрудные карманы с клапаном и пуговицей
-      box(body, 0.15, 0.14, 0.02, 'camoDark', sx, 0.11, -0.138);
-      box(body, 0.16, 0.04, 0.03, 'camoDark', sx, 0.195, -0.14);
-      box(body, 0.03, 0.03, 0.01, BELT, sx, 0.18, -0.157);
-    }
-    box(body, 0.14, 0.035, 0.01, 0xd8d2b8, 0.12, 0.25, -0.135);        // нашивка с фамилией
-    box(body, 0.1, 0.06, 0.01, team_c, -0.12, 0.255, -0.135);          // флажок команды
-    box(body, 0.04, 0.06, 0.012, 0xf2f0ea, -0.15, 0.255, -0.137);
-    // ремень с пряжкой, подсумки спереди, фляга сзади сбоку
-    box(body, 0.52, 0.1, 0.28, BELT, 0, -0.3, 0);
-    box(body, 0.08, 0.07, 0.02, METAL, 0, -0.3, -0.146);
-    for (const sx of [-0.16, 0.16]) {
-      box(body, 0.09, 0.11, 0.05, KHAKI, sx, -0.31, -0.16);
-      box(body, 0.1, 0.03, 0.06, 0x30361e, sx, -0.25, -0.16);
-    }
-    box(body, 0.09, 0.13, 0.09, 0x3e4a2c, 0.19, -0.33, 0.17);         // фляга
-    box(body, 0.04, 0.03, 0.04, 0x222222, 0.19, -0.25, 0.17);
+    box(body, 0.5, 0.7, 0.26, 'camo', 0, 0, 0);
+    box(body, 0.54, 0.46, 0.3, VEST, 0, 0.07, 0);
+    for (const x of [-0.14, 0, 0.14]) box(body, 0.11, 0.13, 0.06, 'camoDark', x, -0.05, -0.17);
+    box(body, 0.54, 0.06, 0.3, BOOT, 0, -0.33, 0);
 
-    // голова: лицо как у торговцев — глаза с белками, брови, нос, уши, рот; короткая стрижка
+    // голова: лицо, каска хаки с полосой команды и ремешками
     this.head = new THREE.Group();
     this.head.position.y = 1.45;
     this.root.add(this.head);
     const head = this.head;
-    box(head, 0.46, 0.46, 0.46, SKIN, 0, 0.23, 0);
-    box(head, 0.48, 0.24, 0.1, HAIR, 0, 0.31, 0.2);                     // затылок
-    for (const sx of [-0.236, 0.236]) box(head, 0.02, 0.12, 0.2, HAIR, sx, 0.34, 0.07); // виски
-    for (const sx of [-0.24, 0.24]) box(head, 0.04, 0.1, 0.08, 0xd09a74, sx, 0.22, 0.02); // уши
-    for (const sx of [-0.1, 0.1]) {
-      box(head, 0.1, 0.07, 0.01, 0xf4f4f0, sx, 0.26, -0.233);           // белок
-      box(head, 0.05, 0.064, 0.01, 0x2a2018, sx, 0.26, -0.239);         // зрачок
-      const brow = box(head, 0.13, 0.035, 0.02, HAIR, sx, 0.315, -0.236); // брови
-      brow.rotation.z = sx < 0 ? -0.12 : 0.12;
+    box(head, 0.42, 0.42, 0.42, SKIN, 0, 0.21, 0);
+    for (const sx of [-0.09, 0.09]) {
+      box(head, 0.08, 0.05, 0.02, 0xf2f2ee, sx, 0.24, -0.212);  // белок
+      box(head, 0.04, 0.05, 0.02, 0x2a2018, sx, 0.24, -0.222);  // зрачок
     }
-    box(head, 0.07, 0.1, 0.06, 0xd09a74, 0, 0.19, -0.255);              // нос
-    box(head, 0.3, 0.07, 0.02, new THREE.Color(SKIN).multiplyScalar(0.88).getHex(), 0, 0.075, -0.234); // щетина
-    box(head, 0.12, 0.025, 0.01, 0x7a3a2e, 0, 0.1, -0.246);             // рот
-    // короткая армейская стрижка сверху (берет убран — вернём потом как головной убор)
-    box(head, 0.48, 0.06, 0.48, HAIR, 0, 0.47, 0.005);                  // макушка
-    box(head, 0.4, 0.04, 0.02, HAIR, 0, 0.43, -0.235);                  // линия волос надо лбом
+    box(head, 0.06, 0.08, 0.05, 0xb48460, 0, 0.17, -0.23);        // нос
+    box(head, 0.12, 0.025, 0.01, 0x7a3a2e, 0, 0.08, -0.212);      // рот
+    box(head, 0.5, 0.2, 0.5, HELM, 0, 0.45, 0);                   // каска
+    box(head, 0.54, 0.05, 0.54, HELM, 0, 0.36, 0);                // поля каски
+    box(head, 0.51, 0.05, 0.51, TEAM, 0, 0.42, 0);                // полоса команды
+    box(head, 0.03, 0.14, 0.02, 0x2a2a22, -0.2, 0.25, -0.2);     // ремешок каски
+    box(head, 0.03, 0.14, 0.02, 0x2a2a22, 0.2, 0.25, -0.2);
+
+    // АК как у рядового: с АК в руке соперник держит его так же, как боец (setHeld → akPose).
+    // Место — как у рядового (torso 0.75 + 0.42, вперёд 0.3), чтобы руки легли на рукоять и цевьё.
+    this.rifle = new THREE.Group();
+    this.rifle.position.set(0.04, 1.17, -0.3);
+    this.rifle.visible = false;
+    this.root.add(this.rifle);
+    MobView.akBoxes(box, this.rifle);
+    this.rifleMuzzle = new THREE.Object3D(); this.rifleMuzzle.position.set(0, 0.03, -0.88); this.rifle.add(this.rifleMuzzle);
+    this.rifleFlash = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.22),
+      new THREE.MeshBasicMaterial({ color: 0xffd25a, transparent: true, opacity: 0.9 }));
+    this.rifleFlash.visible = false; this.rifleMuzzle.add(this.rifleFlash);
+
+    // склеить коробки по частям тела, как у рядового (меньше «рисований»; предмет в руке и вспышка не трогаются)
+    MobView.prototype.bake.call(this, [this.legL, this.legR, this.armL, this.armR, this.body, this.head, this.rifle]);
 
     // Таблички с ником над головой нет (v1.19, владелец): соперник не должен отличаться от бойца.
 
@@ -140,7 +120,7 @@ class Avatar {
   setState(st) {
     this.target.set(st.p[0], st.p[1], st.p[2]);
     this.targetYaw = st.yaw;
-    this.head.rotation.x = st.pitch * 0.8;
+    this.pitch = st.pitch;
     this.sneak = st.sneak;
     this.leanTarget = st.ln || 0; // наклон из-за угла (v0.80): сдвиг головы вбок, − влево, + вправо
     this.sit = !!st.car;          // v0.81: в вездеходе — сидит
@@ -154,6 +134,10 @@ class Avatar {
     this.heldCode = code;
     this.heldSlot.clear();
     const what = itemFromCode(code);
+    // АК — держит как рядовой (свой автомат у груди, руки как у бойца), а не в вытянутой руке
+    this.akPose = !!(what && what.kind === 'gun' && what.gun === 'ak');
+    this.rifle.visible = this.akPose;
+    if (this.akPose) { this.hasGun = false; this.gunMesh = null; return; }
     const m = ItemMeshes.build(what);
     if (what && what.kind === 'sword') m.rotation.x = -Math.PI / 2; // клинок вперёд
     if (what && what.kind === 'gun') { // рука поднята — ствол вперёд (автомат длиннее — его не увеличиваем так сильно)
@@ -169,11 +153,13 @@ class Avatar {
   // Выстрел: вспышка у дула и рывок рук
   fire() {
     this.kickT = 1;
+    if (this.akPose) { this.rifleFlash.visible = true; this.flashT = 0.06; return; }
     if (this.gunMesh && this.gunMesh.userData.flash) { this.gunMesh.userData.flash.visible = true; this.flashT = 0.06; }
   }
   // Где дуло (или примерно перед лицом, если пистолета не видно)
   muzzlePos() {
     this.root.updateMatrixWorld(true);
+    if (this.akPose) return this.rifleMuzzle.getWorldPosition(new THREE.Vector3());
     const m = this.gunMesh && this.gunMesh.userData.muzzle;
     if (m) return m.getWorldPosition(new THREE.Vector3());
     return new THREE.Vector3(this.root.position.x, this.root.position.y + 1.4, this.root.position.z);
@@ -204,19 +190,34 @@ class Avatar {
     this.swingT = Math.min(1, this.swingT + dt * 4);
     this.armR.rotation.x = Math.sin(this.walk) * amp - Math.sin(this.swingT * Math.PI) * 1.6;
     this.armR.rotation.y = 0; this.armL.rotation.y = 0;
-    if (this.hasGun) {
+    this.armR.rotation.order = this.armL.rotation.order = 'XYZ';
+    // голова кивает за взглядом; с АК — нет (у рядового голова не наклоняется)
+    this.head.rotation.x = this.akPose ? 0 : (this.pitch || 0) * 0.8;
+    if (this.akPose) {
+      // как рядовой: руки на рукояти и цевье, автомат смотрит туда, куда игрок; при выстреле — рывок вверх
+      this.kickT = Math.max(0, (this.kickT || 0) - dt * 9);
+      this.rifle.rotation.x = (this.pitch || 0) + Math.sin(this.kickT * Math.PI) * 0.12;
+      this.armR.rotation.set(1.15, 0.5, 0, 'YXZ');
+      this.armL.rotation.set(1.4, -0.55, 0, 'YXZ');
+      if ((this.flashT -= dt) <= 0) this.rifleFlash.visible = false;
+      else this.rifleFlash.rotation.z = Math.random() * Math.PI;
+    } else if (this.hasGun) {
       // обе руки вперёд, держат пистолет; наклон — куда смотрит; при выстреле — рывок вверх
       this.kickT = Math.max(0, (this.kickT || 0) - dt * 9);
-      const aim = Math.PI / 2 + this.head.rotation.x / 0.8 + Math.sin(this.kickT * Math.PI) * 0.25;
+      const aim = Math.PI / 2 + (this.pitch || 0) + Math.sin(this.kickT * Math.PI) * 0.25;
       this.armR.rotation.x = aim; this.armR.rotation.y = 0.15;
       this.armL.rotation.x = aim; this.armL.rotation.y = -0.45;
       if ((this.flashT -= dt) <= 0 && this.gunMesh) this.gunMesh.userData.flash.visible = false;
     }
+    this.rifle.visible = !!this.akPose; // за рулём ниже спрячем
     this.body.position.y = this.sneak ? 1.02 : 1.1;
     this.body.rotation.x = this.sneak ? 0.35 : 0;
     if (this.sit) { // сидит в машине: ноги вперёд, руки на руле
       this.legL.rotation.x = this.legR.rotation.x = Math.PI / 2;
-      if (this.sitDrive) { this.armL.rotation.x = this.armR.rotation.x = 1.1; this.armL.rotation.y = this.armR.rotation.y = 0; }
+      if (this.sitDrive) { // за рулём: руки на руле, автомат не в руках
+        this.armL.rotation.set(1.1, 0, 0, 'XYZ'); this.armR.rotation.set(1.1, 0, 0, 'XYZ');
+        this.rifle.visible = false;
+      }
       this.body.rotation.x = 0;
     }
 
