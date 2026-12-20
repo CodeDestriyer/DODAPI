@@ -451,7 +451,7 @@ function itemIconURL(kind, tier) {
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'mine') {
-    // мина (v1.28): оливковый круглый «блин» сбоку-сверху, тёмный взрыватель посередине, тёмный контур
+    // мина (v1.35): оливковый круглый «блин» сбоку-сверху, тёмный взрыватель посередине, тёмный контур
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
       const dx = (x - 7.5) / 7, dy = (y - 8.5) / 4.6, r = dx * dx + dy * dy;
       if (r <= 1) px(x, y, y < 8 ? '#5a6038' : y < 11 ? '#4a4f2e' : '#3a3e24');

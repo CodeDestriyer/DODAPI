@@ -3,11 +3,15 @@
 // Тот же человечек, что видит соперник (Avatar из avatars.js), над ним — поле с ником,
 // в своей маленькой 3D-сцене: медленно крутится, его можно повернуть мышкой.
 // Кнопки «Красные / Синие» — за кого хочешь играть (запоминается).
-// Под ними — «Каска / Фуражка»: что на голове (запоминается, соперник видит).
+// Стрелки ‹ › у головы — что на голове: каска / генеральская фуражка; у глаз — что на лице: ничего / очки-авиаторы
+// (запоминается, соперник видит).
 // ============================================================
 
 const Hero = {
   team: 0,          // выбранная команда: 0 — красные, 1 — синие
+  HATS: ['helmet', 'cap'], // что можно надеть, по порядку стрелок; новый убор — сюда и в Avatar
+  FACES: ['none', 'aviators'], // что на лице, по порядку нижних стрелок; новое — сюда и в Avatar (v1.33)
+  face: 'none',     // 'none' — ничего, 'aviators' — очки-авиаторы (соперник тоже видит)
   hat: 'helmet',    // что на голове: 'helmet' — каска, 'cap' — генеральская фуражка (соперник тоже видит)
   name: '',
   running: false,
@@ -15,6 +19,7 @@ const Hero = {
   init() {
     const t = Number(localStorage.getItem('nk_team'));
     this.team = t === 1 ? 1 : 0;
+    this.face = this.FACES.includes(localStorage.getItem('nk_face')) ? localStorage.getItem('nk_face') : 'none';
     this.hat = ['cap', 'papakha'].includes(localStorage.getItem('nk_hat')) ? 'cap' : 'helmet'; // была папаха (v1.23) — теперь фуражка
 
     const canvas = $('heroView');
@@ -50,8 +55,14 @@ const Hero = {
 
     $('pickRed').onclick = () => this.setTeam(0);
     $('pickBlue').onclick = () => this.setTeam(1);
-    $('pickHelmet').onclick = () => this.setHat('helmet');
-    $('pickCap').onclick = () => this.setHat('cap');
+    // стрелки у головы — листать головные уборы по кругу (HATS)
+    const flip = (d) => this.setHat(Hero.HATS[(Hero.HATS.indexOf(this.hat) + d + Hero.HATS.length) % Hero.HATS.length]);
+    $('hatPrev').onclick = () => flip(-1);
+    $('hatNext').onclick = () => flip(1);
+    // стрелки у глаз — листать, что на лице (FACES)
+    const flipFace = (d) => this.setFace(Hero.FACES[(Hero.FACES.indexOf(this.face) + d + Hero.FACES.length) % Hero.FACES.length]);
+    $('facePrev').onclick = () => flipFace(-1);
+    $('faceNext').onclick = () => flipFace(1);
     this.setHat(this.hat);
     this.setTeam(this.team);
 
@@ -79,8 +90,12 @@ const Hero = {
   setHat(hat) {
     this.hat = hat;
     localStorage.setItem('nk_hat', hat);
-    $('pickHelmet').classList.toggle('on', hat === 'helmet');
-    $('pickCap').classList.toggle('on', hat === 'cap');
+    this.rebuild();
+  },
+
+  setFace(face) {
+    this.face = face;
+    localStorage.setItem('nk_face', face);
     this.rebuild();
   },
 
@@ -90,7 +105,7 @@ const Hero = {
   rebuild() {
     if (!this.scene) return;
     if (this.avatar) this.avatar.dispose();
-    this.avatar = new Avatar(this.scene, this.name || 'Игрок', this.team, this.hat);
+    this.avatar = new Avatar(this.scene, this.name || 'Игрок', this.team, this.hat, this.face);
     this.t = 0;
   },
 

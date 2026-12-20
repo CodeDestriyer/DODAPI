@@ -230,7 +230,7 @@ const Game = {
     this.updateParticles(dt);
     this.updateRockets(dt);
     Smoke.update(dt); // дымовые гранаты и облака (v0.84)
-    Mines.update(dt); // мины (v1.28): взвод, кто наступил/наехал, цепочка взрывов
+    Mines.update(dt); // мины (v1.35): взвод, кто наступил/наехал, цепочка взрывов
     Cig.update(dt);   // сигарета на X (v1.24)
     UI.binoc(P.binoc && P.aiming && this.alive ? this.rangeFind() : null); // бинокль: маска и дальномер
     Drone.update(dt); // FPV-дрон: полёт, камера, помехи; дроны соперника
@@ -332,7 +332,7 @@ const Game = {
       if (P.binoc) { this.breaking = null; return; } // смотришь — не бьёшь и не ломаешь
     }
 
-    // ---------- мина под прицелом (v1.28): держи ЛКМ — снять (любую, и чужую) ----------
+    // ---------- мина под прицелом (v1.35): держи ЛКМ — снять (любую, и чужую) ----------
     const mh = !fight && depot < 0 ? Mines.rayHit(eye, dir, PLAYER.reach) : null;
     if (mh && (!hit || mh.dist <= hit.dist + 0.05)) {
       this.highlight.visible = false; // подсвечен был блок под миной
@@ -340,7 +340,7 @@ const Game = {
     }
     Mines.stopDefuse();
 
-    // ---------- мина в руке (v1.28): ПКМ — поставить на верх блока, ПКМ по складу/сундуку — открыть ----------
+    // ---------- мина в руке (v1.35): ПКМ — поставить на верх блока, ПКМ по складу/сундуку — открыть ----------
     if (held && held.kind === 'mine') {
       this.breaking = null;
       if (Input.mouseRightPressed && !fight && this.useStation(depot, block)) return;
@@ -634,7 +634,7 @@ const Game = {
     for (const s of this.smoke || []) App.scene.remove(s.m);
     this.smoke = [];
     Smoke.clear(); // дымовые гранаты и облака (v0.84)
-    Mines.clear(); // мины (v1.28)
+    Mines.clear(); // мины (v1.35)
     Cig.clear();   // сигарета, дым и бычки (v1.24)
   },
 
@@ -732,7 +732,7 @@ const Game = {
   // mul — во сколько раз сильнее взрыв рядом (v0.72: у FPV-дрона FPV.splashMul, у РПГ 1)
   // foe = true (v1.10) — это дрон вражеского оператора БПЛА (офлайн): тебя бьёт в полную силу, ботов (его команду) не трогает
   // blast (v1.16, шахед) — { radius, cells, big }: свой радиус урона, готовый список сносимых блоков, огненный шар
-  //   (v1.28, мина) + selfMul — во сколько бьёт тебя самого (у ракеты RPG.selfMul), quiet — без отметки попадания
+  //   (v1.35, мина) + selfMul — во сколько бьёт тебя самого (у ракеты RPG.selfMul), quiet — без отметки попадания
   rocketBoom(id, at, wall, dir, direct = null, how = 'подорвался на своей ракете', mul = 1, foe = false, blast = null) {
     const cells = blast ? blast.cells : this.blastCells(wall, dir);
     const R = blast ? blast.radius : RPG.radius;
@@ -773,13 +773,13 @@ const Game = {
       if (k >= 0) { Soldiers.hit(s.id, hurt(k, isDirect), at, foe ? this.enemyTeam() : this.myTeam); hitAny = true; }
     }
     if (hitAny && !foe && !(blast && blast.quiet)) { UI.hitMarker(false); Sound.play('hitmark'); } // мина (quiet) — не мой выстрел, отметки нет
-    Mines.chain(at, R); // мины рядом рвутся следом (v1.28)
+    Mines.chain(at, R); // мины рядом рвутся следом (v1.35)
     // себя тоже задевает (свой взрыв — вполсилы, вражеский дрон — в полную)
     const P = App.player, k = hurtK(P.pos);
     if (k >= 0 && this.alive) {
       const kb = push(P.pos, k);
       P.vel.x += kb.kx; P.vel.z += kb.kz; P.vel.y = Math.max(P.vel.y, kb.ky); P.onGround = false;
-      const dmg = Math.round(hurt(k, false) * (foe ? 1 : blast && blast.selfMul !== undefined ? blast.selfMul : RPG.selfMul)); // мина бьёт в полную (v1.28)
+      const dmg = Math.round(hurt(k, false) * (foe ? 1 : blast && blast.selfMul !== undefined ? blast.selfMul : RPG.selfMul)); // мина бьёт в полную (v1.35)
       if (dmg > 0 && (this.phase === 'play' || this.phase === 'solo')) {
         this.hp -= dmg; this.lastHitAt = this.time;
         UI.flashDamage(); Sound.play('hurt'); UI.hud();
@@ -916,7 +916,7 @@ const Game = {
     return n - fromCells;
   },
   // Сообщение 'start': тестовый режим, карту, команду и стартовые монетки решает хост
-  startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, hostHat: Hero.hat, free: this.free, map: this.map, cash: this.startCash }; },
+  startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, hostHat: Hero.hat, hostFace: Hero.face, free: this.free, map: this.map, cash: this.startCash }; },
 
   blockOf(item) {
     if (item === 'bed') return this.myTeam ? B.BED_B_HEAD : B.BED_R_HEAD;
@@ -1071,8 +1071,10 @@ const Game = {
   placeBed(x, y, z) {
     const d = this.myTeam ? -1 : 1;
     const tries = [[[x, y, z], [x, y, z + d]], [[x, y, z - d], [x, y, z]]];
-    const cells = tries.find((c) => c.every(([cx, cy, cz]) => this.canPlaceAt(cx, cy, cz)));
-    if (!cells) { Sound.play('deny'); UI.feed('Кровати нужно две свободные клетки'); return false; }
+    // над кроватью должно быть свободно на 2 клетки — под низкий потолок не спрятать (v1.28)
+    const W = App.world, open = (cx, cy, cz) => !W.solid(cx, cy + 1, cz) && !W.solid(cx, cy + 2, cz);
+    const cells = tries.find((c) => c.every(([cx, cy, cz]) => this.canPlaceAt(cx, cy, cz) && open(cx, cy, cz)));
+    if (!cells) { Sound.play('deny'); UI.feed('Кровати нужно две свободные клетки и место над ней'); return false; }
     this.putBedBlocks(this.myTeam, cells);
     this.useHeld();
     App.player.hand.swing();
@@ -1111,6 +1113,9 @@ const Game = {
     if (Soldiers.occupies(x, y, z)) return false;
     for (const s of MAP.shops) // в склад (v1.27, поддон ~1.8×1.8) нельзя
       if (x + 1 > s.x - 0.9 && x < s.x + 0.9 && z + 1 > s.z - 0.9 && z < s.z + 0.9 && y >= s.y && y < s.y + 2) return false;
+    // над кроватью (любой команды) два блока строить нельзя — не замуровать её сверху (v1.28, решение владельца)
+    for (const c of MAP.beds) if (c)
+      for (const [bx, by, bz] of c) if (bx === x && bz === z && (y === by + 1 || y === by + 2)) return false;
     // нельзя закрывать генераторы
     for (const g of this.gens) if (g.x === x && g.z === z && (y === g.y || y === g.y + 1)) return false;
     return true;
@@ -1493,7 +1498,7 @@ const Game = {
       case 'hello': // гость представился (видит только хост)
         this.remoteName = m.name;
         if (this.remote) this.remote.dispose();
-        this.remote = new Avatar(App.scene, m.name, this.enemyTeam(), m.hat); // m.hat — что у гостя на голове (у старых версий нет — каска); гостю — команда, которую не выбрал хост
+        this.remote = new Avatar(App.scene, m.name, this.enemyTeam(), m.hat, m.face); // m.hat / m.face — что у гостя на голове и на лице (у старых версий нет — каска); гостю — команда, которую не выбрал хост
         UI.lobby(`Код комнаты: <b>${Net.code}</b> — против тебя: <b>${escapeHtml(m.name)}</b>`);
         Net.send(this.startMsg()); // free — тестовый режим хоста, гостю тоже; map — карта хоста; cash — стартовые монетки
         this.startMatch();
@@ -1501,7 +1506,7 @@ const Game = {
       case 'start': // хост начал матч (видит только гость)
         this.free = !!m.free; // тестовый режим решает хост (у старых версий поля нет — обычная игра)
         this.startCash = Math.max(0, m.cash | 0); // стартовые монетки тоже (у старых версий поля нет — 0)
-        if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam(), m.hostHat); }
+        if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam(), m.hostHat, m.hostFace); }
         UI.lobby(`Комната <b>${Net.code}</b> — против тебя: <b>${escapeHtml(this.remoteName)}</b>`);
         this.startMatch();
         break;
@@ -1563,7 +1568,7 @@ const Game = {
       case 'fpv': // где его FPV-дрон (рисуем и слышим)
         Drone.onNet(m);
         break;
-      case 'mn': // соперник поставил мину (p, tm) или снял (x) — v1.28
+      case 'mn': // соперник поставил мину (p, tm) или снял (x) — v1.35
         Mines.onNet(m);
         break;
       case 'smk': // соперник бросил дымовую гранату (p, v) или она задымила (pop) — v0.84
@@ -1575,7 +1580,7 @@ const Game = {
       case 'shd': // где его шахед (рисуем и слышим, v1.16)
         Shahed.onNet(m);
         break;
-      case 'boom': { // его ракета (или дрон, или мина — v1.28) взорвалась: убираем её, рисуем взрыв, сносим те же блоки
+      case 'boom': { // его ракета (или дрон, или мина — v1.35) взорвалась: убираем её, рисуем взрыв, сносим те же блоки
         Drone.remove(m.id);
         Mines.remove(m.id);
         Shahed.removeOther(m.id);
