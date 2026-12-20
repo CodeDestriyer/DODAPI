@@ -1,6 +1,6 @@
 // ============================================================
 // minimap.js — МИНИКАРТА справа снизу (v1.04, решение владельца)
-// Только местность (вид сверху) и СВОИ: ты (стрелка) и твои рядовые (точки). Врагов на ней нет.
+// Местность и СВОИ: ты (стрелка), твои рядовые (точки), твои FPV-дроны и шахеды (v1.43, drawAir) + враги, которых видят твои бойцы (v1.42).
 // Карта повёрнута так, что противник всегда сверху (у красных вверх — +z, у синих — −z).
 // Местность рисуется один раз в маленькую картинку «1 пиксель = 1 столбец блоков» (v1.17 — своя палитра,
 // сглаженная земля, края крыш и тени домов: чтобы была карта, а не рябь); когда блок
@@ -207,6 +207,8 @@ const Minimap = {
       }
     }
 
+    this.drawAir(ctx, u);
+
     // ты: стрелка цвета команды, острый конец — куда смотришь
     const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = -fz, rz = fx, a = 2.2 * me;
     const x = P.pos.x, z = P.pos.z;
@@ -221,5 +223,56 @@ const Minimap = {
     ctx.lineWidth = 0.45 * me;
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
+  },
+
+  // Свои в воздухе (v1.43): FPV-дроны (твой и твоих операторов БПЛА) — крестик-квадрокоптер,
+  // шахеды — треугольник носом по курсу + пунктир до точки удара и крестик-цель. Чужих не рисуем.
+  drawAir(ctx, u) {
+    const fill = '#ffd23f', line = '#000000';
+    // шахеды
+    if (typeof Shahed !== 'undefined') for (const s of Shahed.mine) {
+      const x = s.pos.x, z = s.pos.z, t = s.to;
+      // путь до цели и сама цель
+      ctx.setLineDash([1.2 * u, 1.2 * u]);
+      ctx.lineWidth = 0.3 * u;
+      ctx.strokeStyle = 'rgba(255,210,63,0.75)';
+      ctx.beginPath(); ctx.moveTo(x, z); ctx.lineTo(t.x, t.z); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 0.4 * u;
+      ctx.strokeStyle = '#ff3b30';
+      const c = 1.3 * u;
+      ctx.beginPath();
+      ctx.moveTo(t.x - c, t.z - c); ctx.lineTo(t.x + c, t.z + c);
+      ctx.moveTo(t.x + c, t.z - c); ctx.lineTo(t.x - c, t.z + c);
+      ctx.stroke();
+      // сам шахед — треугольник-крыло носом по курсу
+      const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), rx = -fz, rz = fx, a = 2.4 * u;
+      ctx.beginPath();
+      ctx.moveTo(x + fx * a, z + fz * a);
+      ctx.lineTo(x - fx * a * 0.6 + rx * a * 0.9, z - fz * a * 0.6 + rz * a * 0.9);
+      ctx.lineTo(x - fx * a * 0.6 - rx * a * 0.9, z - fz * a * 0.6 - rz * a * 0.9);
+      ctx.closePath();
+      ctx.fillStyle = fill; ctx.fill();
+      ctx.lineWidth = 0.35 * u; ctx.strokeStyle = line; ctx.stroke();
+    }
+    // FPV-дроны: косой крестик с кружками-винтами
+    if (typeof Drone === 'undefined') return;
+    const list = Drone.bots.filter((b) => !b.foe);
+    if (Drone.mine) list.push(Drone.mine);
+    for (const d of list) {
+      const x = d.pos.x, z = d.pos.z, a = 1.2 * u, r = 0.6 * u;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x - a, z - a); ctx.lineTo(x + a, z + a);
+      ctx.moveTo(x + a, z - a); ctx.lineTo(x - a, z + a);
+      ctx.lineWidth = 0.75 * u; ctx.strokeStyle = line; ctx.stroke();
+      ctx.lineWidth = 0.35 * u; ctx.strokeStyle = fill; ctx.stroke();
+      ctx.lineCap = 'butt';
+      for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        ctx.beginPath(); ctx.arc(x + sx * a, z + sz * a, r, 0, Math.PI * 2);
+        ctx.fillStyle = fill; ctx.fill();
+        ctx.lineWidth = 0.2 * u; ctx.strokeStyle = line; ctx.stroke();
+      }
+    }
   },
 };
