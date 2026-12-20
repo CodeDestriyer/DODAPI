@@ -1050,8 +1050,10 @@ const Game = {
   placeBed(x, y, z) {
     const d = this.myTeam ? -1 : 1;
     const tries = [[[x, y, z], [x, y, z + d]], [[x, y, z - d], [x, y, z]]];
-    const cells = tries.find((c) => c.every(([cx, cy, cz]) => this.canPlaceAt(cx, cy, cz)));
-    if (!cells) { Sound.play('deny'); UI.feed('Кровати нужно две свободные клетки'); return false; }
+    // над кроватью должно быть свободно на 2 клетки — под низкий потолок не спрятать (v1.28)
+    const W = App.world, open = (cx, cy, cz) => !W.solid(cx, cy + 1, cz) && !W.solid(cx, cy + 2, cz);
+    const cells = tries.find((c) => c.every(([cx, cy, cz]) => this.canPlaceAt(cx, cy, cz) && open(cx, cy, cz)));
+    if (!cells) { Sound.play('deny'); UI.feed('Кровати нужно две свободные клетки и место над ней'); return false; }
     this.putBedBlocks(this.myTeam, cells);
     this.useHeld();
     App.player.hand.swing();
