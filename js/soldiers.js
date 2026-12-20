@@ -716,6 +716,7 @@ const Soldiers = {
     }
     if (this.goingToHeal(s) && goal && pos.distanceTo(goal) > 4) speed = SOLDIER.run;  // медик к раненому — бегом
     if (s.uavGo && goal && pos.distanceTo(goal) > 6) speed = SOLDIER.run;             // оператор за дроном — бегом
+    if (s.mapGo && s.mode === 'stay' && goal && pos.distanceTo(goal) > 8) speed = SOLDIER.run; // приказ с карты — к точке бегом
     if (s.burstLeft > 0) speed *= 0.6;                                               // стреляя, идёт медленнее
     const attack = s.mode === 'clear' || s.mode === 'bed';
     if (attack && dir && s.sgt && !this.goingToHeal(s)) { // сержант ждёт отставших бойцов своей группы (v0.97)
@@ -1502,6 +1503,7 @@ const Soldiers = {
     if (mode !== 'follow') { if (s.ride) this.unboard(s); s.seat = null; } // другой приказ — вылезает из машины
     s.mode = mode; s.path = []; s.pathT = 0; s.dig = null; s.digPath = mode === 'bed'; s.hunt = null; s.huntT = 0; s.skip.clear();
     if (mode === 'stay') s.stay = s.body.pos.clone();
+    s.mapGo = false; // приказ с карты (tacmap.js) — ставит moveTo уже после setMode
     if (s.tag) this.setTag(s.tag, this.tagText(s));
   },
 
@@ -1550,6 +1552,40 @@ const Soldiers = {
       UI.feed(`${who}: «${{ follow: 'Есть, за вами!', stay: 'Есть стоять здесь!', bed: 'Есть, в атаку на кровать!', clear: 'Есть, зачищаем этажи!' }[mode]}»`);
     }
     this.closeOrders();
+  },
+
+  // Приказ с большой карты (v1.28, tacmap.js): бойцы list идут к точке (x, z) и стоят там.
+  // Каждому — своя клетка рядом (через TACMAP.spread блоков), на одном уровне с точкой. false — встать там негде
+  moveTo(list, x, z) {
+    const ctx = { ban: new Map(), dig: false, team: Game.myTeam };
+    const gx = Math.floor(x), gz = Math.floor(z);
+    // уровень точки — самая нижняя клетка столбца, где можно стоять (в доме — первый этаж, не крыша)
+    let gy = -1;
+    for (let y = 1; y < WORLD.Y - 2 && gy < 0; y++) if (this.stand(gx, y, gz, ctx) === 0) gy = y;
+    if (gy < 0) return false;
+    // клетки вокруг по спирали, шаг TACMAP.spread: на уровне точки ±2, ближе к ней — раньше
+    const step = TACMAP.spread, cells = [], taken = new Set();
+    for (let r = 0; r <= 8 && cells.length < list.length; r++)
+      for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+        const cx = gx + i * step, cz = gz + j * step;
+        for (const dy of [0, 1, -1, 2, -2]) {
+          const cy = gy + dy;
+          if (taken.has(this.key(cx, cy, cz)) || this.stand(cx, cy, cz, ctx) !== 0) continue;
+          taken.add(this.key(cx, cy, cz));
+          cells.push({ x: cx, y: cy, z: cz, d: Math.hypot(i, j) });
+          break;
+        }
+      }
+    cells.sort((a, b) => a.d - b.d);
+    list.forEach((s, n) => {
+      const c = cells[n] || cells[n % cells.length]; // мест меньше, чем бойцов, — встанут теснее
+      this.setMode(s, 'stay');
+      s.stay = new THREE.Vector3(c.x + 0.5, this.floorY(c.x, c.y, c.z), c.z + 0.5);
+      s.mapGo = true;
+    });
+    if (list.length) UI.feed(`${list.length > 1 ? `Бойцы (${list.length})` : 'Боец'}: «Есть, выдвигаемся!»`);
+    return true;
   },
 };
 

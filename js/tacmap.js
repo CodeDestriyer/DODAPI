@@ -1,30 +1,36 @@
 // ============================================================
-// tacmap.js — ПЛАНШЕТ: БОЛЬШАЯ КАРТА и ЗАКУПКИ (v1.26 карта, v1.27 — планшет с вкладками, просьбы владельца).
+// tacmap.js — ПЛАНШЕТ: БОЛЬШАЯ КАРТА и ЗАКУПКИ (v1.22 карта, v1.27 планшет с вкладками, v1.28 приказы с карты — просьбы владельца).
 // M — планшет на вкладке «Карта», B — на вкладке «Закупки» (лавка — ui.js: buildShop/updateShop; покупка — Game.buy).
 // Вкладки переключаются кликом или теми же M/B; ещё раз та же клавиша или Esc — закрыть.
 // Game.mapOpen — открыт на карте, Game.shopOpen — на закупках (оба входят в Game.panelOpen).
-// Карта — первый шаг к «управлению отрядами с карты»: пока только смотреть. Приказы по клику — следующим шагом.
 //
 // Как устроена карта:
-//  • Квадратный экран планшета (v1.26, владелец: «как обычная карта, квадратная», а не боком).
-//    Повёрнута как миникарта: противник всегда СВЕРХУ.
-//  • Картинка местности — та же, что у миникарты и планшета шахеда (Minimap.terr, 1 пиксель = столбец блоков).
-//  • Карты длинные (160×352, 144×864): целиком в квадрат «Малая Токмачка» влезает только по ~1 пикселю на блок.
-//    Поэтому открывается вокруг тебя (TACMAP.openPpb пикселей на блок), колесом можно отдалить до всей карты
-//    или приблизить до TACMAP.maxPpb. Тянуть мышью или W/A/S/D — двигать.
+//  • Лежит ГОРИЗОНТАЛЬНО (v1.28, владелец: «верни горизонтальную, как была»): длина карты (z) — по ширине экрана,
+//    противник всегда СПРАВА (как на планшете шахеда). Экран планшета — прямоугольник почти во всё окно.
+//  • Картинка местности — та же, что у миникарты (Minimap.terr, 1 пиксель = столбец блоков).
+//  • Открывается так, чтобы было видно всю карту, но не мельче TACMAP.openPpb пикселей на блок (длинную
+//    «Малую Токмачку» — вокруг тебя). Колесо — приблизить/отдалить к курсору, W/A/S/D или тянуть ПКМ — двигать.
 //  • Пока карта открыта, мышь свободна (как в лавке): ты стоишь, не стреляешь, мир живёт дальше.
 //  • На карте только свои: ты (стрелка) и твои рядовые (как на миникарте). Врагов нет.
+//
+// ПРИКАЗЫ С КАРТЫ (v1.28, первый шаг — владелец: «начни с базы, просто куда-то двигаться и там стоять»):
+//  • ЛКМ по своему бойцу — выбрать его (Shift — добавить/убрать), ЛКМ мимо — снять выбор, тянуть ЛКМ — выбрать рамкой.
+//  • ПКМ по карте — выбранные идут туда и стоят (Soldiers.moveTo: каждому своя клетка рядом, приказ «стоять» в той точке).
+//  • Выбранные — в белом кольце, куда идут — крестик и пунктир от бойца.
 // Числа — TACMAP в config.js.
 // ============================================================
 
 const TacMap = {
   cv: null, ctx: null,
-  S: 1,             // сторона квадрата, CSS-пикселей
+  W: 1, H: 1,       // размер экрана планшета, CSS-пикселей
   ppb: 1,           // CSS-пикселей на блок
-  cx: 0, cz: 0,     // какая точка мира (x, z) — в середине квадрата
-  drag: false,
+  cx: 0, cz: 0,     // какая точка мира (x, z) — в середине экрана
   tab: 'map',       // открытая вкладка: 'map' | 'shop'
   isOpen: false,
+  sel: new Set(),   // выбранные бойцы (id)
+  down: null,       // нажатая кнопка мыши на карте: { b, x, y, moved, shift }
+  box: null,        // рамка выбора (экран): { x0, y0, x1, y1 }
+  ping: null,       // отметка последнего приказа: { x, z, t }
 
   init() {
     if (this.cv) return;
@@ -33,16 +39,41 @@ const TacMap = {
     document.querySelectorAll('#tabletTabs .ttab').forEach((b) => (b.onpointerdown = (e) => { if (e.button === 0) this.setTab(b.dataset.t); }));
     // клик мимо планшета — закрыть
     document.getElementById('tablet').onmousedown = (e) => { if (e.target.id === 'tablet') this.close(); };
-    // тянуть — двигать карту (любой кнопкой; потом клик без движения станет приказом)
-    this.cv.addEventListener('mousedown', (e) => { this.drag = true; e.preventDefault(); });
-    addEventListener('mouseup', () => (this.drag = false));
-    addEventListener('mousemove', (e) => { if (this.drag && Game.mapOpen) this.pan(e.movementX, e.movementY); });
+    // мышь на карте: клик — действие (выбрать / приказ), тянуть — рамка выбора (ЛКМ) или сдвиг карты (ПКМ, колесо)
+    this.cv.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const p = this.local(e);
+      this.down = { b: e.button, x: p.x, y: p.y, moved: false, shift: e.shiftKey };
+    });
+    addEventListener('mousemove', (e) => {
+      const d = this.down;
+      if (!d || !Game.mapOpen) return;
+      const p = this.local(e);
+      if (!d.moved && Math.hypot(p.x - d.x, p.y - d.y) > TACMAP.dragPx) d.moved = true;
+      if (!d.moved) return;
+      if (d.b === 0) this.box = { x0: d.x, y0: d.y, x1: p.x, y1: p.y };
+      else this.pan(e.movementX, e.movementY);
+    });
+    addEventListener('mouseup', (e) => {
+      const d = this.down;
+      this.down = null;
+      if (!d || !Game.mapOpen || e.button !== d.b) { this.box = null; return; }
+      const p = this.local(e);
+      if (d.b === 0) {
+        if (d.moved && this.box) this.selectBox(this.box, d.shift);
+        else this.clickSelect(p, d.shift);
+        this.box = null;
+      } else if (d.b === 2 && !d.moved) this.orderAt(p);
+    });
     this.cv.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const r = this.cv.getBoundingClientRect();
-      this.zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? TACMAP.wheel : 1 / TACMAP.wheel);
+      const p = this.local(e);
+      this.zoomAt(p.x, p.y, e.deltaY < 0 ? TACMAP.wheel : 1 / TACMAP.wheel);
     }, { passive: false });
   },
+
+  // Точка мыши в пикселях экрана планшета
+  local(e) { const r = this.cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; },
 
   // Можно ли открыть сейчас
   canOpen() {
@@ -56,9 +87,9 @@ const TacMap = {
     if (typeof Shahed !== 'undefined') Shahed.closeTablet();
     this.isOpen = true;
     this.size();
-    this.ppb = Math.max(this.fit(), Math.min(TACMAP.openPpb, TACMAP.maxPpb)); // карта — вокруг тебя, а не вся
+    this.ppb = Math.max(this.fit(), Math.min(TACMAP.openPpb, TACMAP.maxPpb)); // вся карта, а длинная — вокруг тебя
     this.cx = App.player.pos.x; this.cz = App.player.pos.z;
-    this.drag = false;
+    this.down = this.box = null;
     document.getElementById('tablet').hidden = false;
     document.exitPointerLock();
     Sound.play('click');
@@ -73,7 +104,7 @@ const TacMap = {
     this.tab = tab;
     Game.mapOpen = tab === 'map';
     Game.shopOpen = tab === 'shop';
-    this.drag = false;
+    this.down = this.box = null;
     document.querySelectorAll('#tabletTabs .ttab').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
     this.cv.hidden = tab !== 'map';
     document.getElementById('shopPane').hidden = tab !== 'shop';
@@ -87,47 +118,90 @@ const TacMap = {
     if (!this.isOpen) return;
     this.isOpen = false;
     Game.mapOpen = Game.shopOpen = false;
-    this.drag = false;
+    this.down = this.box = null;
     document.getElementById('tablet').hidden = true;
     if (relock) App.lock();
   },
 
-  // Поворот, как у миникарты: g = −1 у красных (их противник на +z — сверху), 1 у синих.
-  // Квадрат: x квадрата = g·(x − cx)·ppb + S/2, y квадрата = g·(z − cz)·ppb + S/2
-  g() { return (Game.myTeam || 0) === 0 ? -1 : 1; },
+  // Поворот: f = 1 у красных (их противник на +z — справа), −1 у синих.
+  // Экран: x = W/2 + f·(z − cz)·ppb, y = H/2 − f·(x − cx)·ppb
+  f() { return (Game.myTeam || 0) === 0 ? 1 : -1; },
 
-  // Точка в квадрате (CSS-пиксели от его левого верхнего угла) → мир (x, z)
+  // Экран планшета (CSS-пиксели) → мир (x, z)
   toWorld(sx, sy) {
-    const g = this.g();
-    return { x: this.cx + g * (sx - this.S / 2) / this.ppb, z: this.cz + g * (sy - this.S / 2) / this.ppb };
+    const f = this.f();
+    return { x: this.cx - f * (sy - this.H / 2) / this.ppb, z: this.cz + f * (sx - this.W / 2) / this.ppb };
+  },
+  // Мир (x, z) → экран планшета
+  toScreen(x, z) {
+    const f = this.f();
+    return { x: this.W / 2 + f * (z - this.cz) * this.ppb, y: this.H / 2 - f * (x - this.cx) * this.ppb };
   },
 
-  // Сдвинуть карту на столько пикселей (карта едет за мышью)
+  // Сдвинуть карту на столько пикселей экрана (карта едет за мышью)
   pan(dx, dy) {
-    const g = this.g();
-    this.cx -= g * dx / this.ppb;
-    this.cz -= g * dy / this.ppb;
+    const f = this.f();
+    this.cz -= f * dx / this.ppb;
+    this.cx += f * dy / this.ppb;
   },
 
   // Приблизить в k раз так, чтобы точка под курсором осталась на месте
   zoomAt(sx, sy, k) {
-    const w = this.toWorld(sx, sy), g = this.g();
+    const w = this.toWorld(sx, sy), f = this.f();
     this.ppb = Math.max(this.fit(), Math.min(TACMAP.maxPpb, this.ppb * k));
-    this.cx = w.x - g * (sx - this.S / 2) / this.ppb;
-    this.cz = w.z - g * (sy - this.S / 2) / this.ppb;
+    this.cz = w.z - f * (sx - this.W / 2) / this.ppb;
+    this.cx = w.x + f * (sy - this.H / 2) / this.ppb;
   },
 
-  // Сторона квадратного экрана планшета: влезает в окно браузера вместе с рамкой и вкладками сверху
+  // Экран планшета — почти во всё окно браузера (рамка и вкладки сверху тоже должны влезть)
   size() {
-    const S = Math.round(Math.min(innerWidth - 50, innerHeight - 110) * TACMAP.fill);
-    if (S === this.S) return;
-    this.S = S;
+    const W = Math.round((innerWidth - 50) * TACMAP.fill), H = Math.round((innerHeight - 110) * TACMAP.fill);
+    if (W === this.W && H === this.H) return;
+    this.W = W; this.H = H;
     const scr = document.getElementById('tabletScreen');
-    scr.style.width = scr.style.height = S + 'px';
+    scr.style.width = W + 'px'; scr.style.height = H + 'px';
   },
 
-  // Пикселей на блок, когда в квадрат влезает вся карта (отдалить сильнее нельзя)
-  fit() { return this.S / Math.max(WORLD.X, WORLD.Z); },
+  // Пикселей на блок, когда видна вся карта (отдалить сильнее нельзя)
+  fit() { return Math.min(this.W / WORLD.Z, this.H / WORLD.X); },
+
+  // ---------- Выбор бойцов и приказы ----------
+  mine() { return Soldiers.list.filter((s) => s.mine && s.alive); },
+
+  // Клик ЛКМ: свой боец под курсором — выбрать (Shift — добавить/убрать), мимо — снять выбор (с Shift — ничего)
+  clickSelect(p, shift) {
+    let best = null, bd = TACMAP.pickPx;
+    for (const s of this.mine()) {
+      const q = this.toScreen(s.body.pos.x, s.body.pos.z), d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (d < bd) { bd = d; best = s; }
+    }
+    if (!best) { if (!shift) this.sel.clear(); return; }
+    if (shift) { if (this.sel.has(best.id)) this.sel.delete(best.id); else this.sel.add(best.id); }
+    else { this.sel.clear(); this.sel.add(best.id); }
+    Sound.play('click');
+  },
+
+  // Рамка: всех своих внутри — выбрать (Shift — добавить к уже выбранным)
+  selectBox(b, shift) {
+    const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+    if (!shift) this.sel.clear();
+    let n = 0;
+    for (const s of this.mine()) {
+      const q = this.toScreen(s.body.pos.x, s.body.pos.z);
+      if (q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1) { this.sel.add(s.id); n++; }
+    }
+    if (n) Sound.play('click');
+  },
+
+  // ПКМ по карте: выбранные идут сюда и стоят
+  orderAt(p) {
+    const list = this.mine().filter((s) => this.sel.has(s.id));
+    if (!list.length) { Sound.play('deny'); return; }
+    const w = this.toWorld(p.x, p.y);
+    if (w.x < 1 || w.z < 1 || w.x > WORLD.X - 1 || w.z > WORLD.Z - 1 || !Soldiers.moveTo(list, w.x, w.z)) { Sound.play('deny'); return; }
+    this.ping = { x: w.x, z: w.z, t: Game.time };
+    Sound.play('click');
+  },
 
   // Каждый кадр (main.js)
   update(dt) {
@@ -147,28 +221,71 @@ const TacMap = {
   },
 
   draw() {
-    const cv = this.cv, S = this.S, dpr = Math.min(2, window.devicePixelRatio || 1), cs = Math.round(S * dpr);
-    if (cv.width !== cs) { cv.width = cv.height = cs; cv.style.width = cv.style.height = S + 'px'; }
-    const X = WORLD.X, Z = WORLD.Z, g = this.g();
+    const cv = this.cv, W = this.W, H = this.H, dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.round(W * dpr), ch = Math.round(H * dpr);
+    if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; cv.style.width = W + 'px'; cv.style.height = H + 'px'; }
+    const X = WORLD.X, Z = WORLD.Z, f = this.f();
     this.ppb = Math.max(this.fit(), Math.min(TACMAP.maxPpb, this.ppb)); // окно браузера могли изменить
-    // не даём увести карту за край: край карты отходит от края квадрата не больше чем на TACMAP.margin,
-    // а если карта по этой стороне меньше квадрата — она посередине
-    const h = (S / 2 - TACMAP.margin) / this.ppb;
-    this.cx = X <= h * 2 ? X / 2 : Math.max(h, Math.min(X - h, this.cx));
-    this.cz = Z <= h * 2 ? Z / 2 : Math.max(h, Math.min(Z - h, this.cz));
+    // не даём увести карту за край: край карты отходит от края экрана не больше чем на TACMAP.margin,
+    // а если карта по этой стороне меньше экрана — она посередине
+    const m = TACMAP.margin / this.ppb, hz = W / 2 / this.ppb - m, hx = H / 2 / this.ppb - m;
+    this.cz = Z <= hz * 2 ? Z / 2 : Math.max(hz, Math.min(Z - hz, this.cz));
+    this.cx = X <= hx * 2 ? X / 2 : Math.max(hx, Math.min(X - hx, this.cx));
 
     const ctx = this.ctx, k = this.ppb * dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = MINIMAP.outside; // за краем карты — лес, как на миникарте
-    ctx.fillRect(0, 0, cs, cs);
-    ctx.setTransform(g * k, 0, 0, g * k, cs / 2 - g * k * this.cx, cs / 2 - g * k * this.cz);
+    ctx.fillRect(0, 0, cw, ch);
+    // мир → экран: экран x = f·k·(z − cz) + W/2, экран y = −f·k·(x − cx) + H/2
+    ctx.setTransform(0, -f * k, f * k, 0, cw / 2 - f * k * this.cz, ch / 2 + f * k * this.cx);
     ctx.imageSmoothingEnabled = false;
     if (Minimap.terr) ctx.drawImage(Minimap.terr, 0, 0);
     const px = 1 / this.ppb; // один CSS-пиксель в блоках
     // рамка карты
     ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 2 * px;
     ctx.strokeRect(0, 0, X, Z);
+
+    // куда идут бойцы, получившие приказ с карты: пунктир от бойца и крестик в точке
+    const mine = this.mine();
+    for (const id of [...this.sel]) if (!mine.some((s) => s.id === id)) this.sel.delete(id); // погибшие — из выбора
+    ctx.lineWidth = 1.5 * px;
+    for (const s of mine) {
+      if (s.mode !== 'stay' || !s.mapGo) continue;
+      const t = s.stay, p = s.body.pos, on = this.sel.has(s.id);
+      if (Math.hypot(t.x - p.x, t.z - p.z) > 1.5) {
+        ctx.strokeStyle = on ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.3)';
+        ctx.setLineDash([4 * px, 4 * px]);
+        ctx.beginPath(); ctx.moveTo(p.x, p.z); ctx.lineTo(t.x, t.z); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      const c = 3 * px;
+      ctx.strokeStyle = on ? '#ffffff' : 'rgba(255,255,255,0.5)';
+      ctx.beginPath(); ctx.moveTo(t.x - c, t.z - c); ctx.lineTo(t.x + c, t.z + c); ctx.moveTo(t.x + c, t.z - c); ctx.lineTo(t.x - c, t.z + c); ctx.stroke();
+    }
+    // выбранные — белое кольцо
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2 * px;
+    for (const s of mine) if (this.sel.has(s.id)) {
+      ctx.beginPath(); ctx.arc(s.body.pos.x, s.body.pos.z, TACMAP.ring * px, 0, Math.PI * 2); ctx.stroke();
+    }
+    // отметка приказа: расходящийся круг на полсекунды
+    if (this.ping) {
+      const a = (Game.time - this.ping.t) / 0.5;
+      if (a >= 1) this.ping = null;
+      else {
+        ctx.strokeStyle = `rgba(255,255,255,${1 - a})`; ctx.lineWidth = 2 * px;
+        ctx.beginPath(); ctx.arc(this.ping.x, this.ping.z, (6 + 14 * a) * px, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
     // ты и твои рядовые — как на миникарте, но постоянного размера на экране (стрелка «ты» — крупнее)
     Minimap.drawUnits(ctx, TACMAP.unit * px, TACMAP.me * px);
+
+    // рамка выбора — в пикселях экрана
+    if (this.box) {
+      const b = this.box;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1;
+      ctx.fillRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
+      ctx.strokeRect(Math.min(b.x0, b.x1) + 0.5, Math.min(b.y0, b.y1) + 0.5, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
+    }
   },
 };

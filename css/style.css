@@ -136,8 +136,7 @@ details p { margin: 6px 0; }
 .ttab:hover { background: #353a33; color: #fff; }
 .ttab.on { background: #3b5a3e; color: #fff; }
 #tabletScreen { position: relative; background: #10130f; border: 3px solid #0a0c09; border-radius: 4px; overflow: hidden; }
-#tacmap { display: block; cursor: grab; image-rendering: pixelated; }
-#tacmap:active { cursor: grabbing; }
+#tacmap { display: block; cursor: crosshair; image-rendering: pixelated; }
 /* закупки: крупные плитки, чтобы покупать с одного клика */
 #shopPane { position: absolute; inset: 0; padding: 12px 14px; overflow-y: auto; background: rgba(20, 22, 30, 0.97); }
 #shopCoins { display: flex; align-items: center; gap: 8px; font-size: 24px; font-weight: bold; color: #ffd84a;
