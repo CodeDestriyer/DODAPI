@@ -6,9 +6,12 @@
 // ============================================================
 
 class Avatar {
+  // цвета генеральского пальто (v1.41)
+  static COAT = { cloth: 0x434a36, dark: 0x343a2a, trousers: 0x2c3026, belt: 0x8a6a2a, gold: 0xd8b440, silver: 0xcfd3d6 };
   // hat — что на голове (выбирается в меню, Hero.hat): 'helmet' — каска как у рядового, 'cap' — генеральская фуражка
   // face — что на лице (Hero.face): 'none' — ничего, 'aviators' — очки-авиаторы (v1.33)
-  constructor(scene, name, team, hat = 'helmet', face = 'none') {
+  // suit — одежда (Hero.suit): 'camo' — камуфляж с жилетом, как у рядового; 'coat' — генеральское пальто с медалями (v1.41)
+  constructor(scene, name, team, hat = 'helmet', face = 'none', suit = 'camo') {
     this.scene = scene;
     this.team = team;
     this.root = new THREE.Group();
@@ -31,13 +34,20 @@ class Avatar {
       m.position.set(x, y, z); m.rotation.x = rx; parent.add(m); return m;
     };
     const SKIN = 0xc99a74, BOOT = 0x1d1b18, VEST = 0x3c4226, HELM = 0x4a5230, TEAM = TEAMS[team].color;
+    const coat = suit === 'coat'; // генеральское пальто: брюки с лампасами, полы пальто на ногах, рукава пальто (v1.41)
+    const COAT = Avatar.COAT;
 
     // ноги (за бедро — чтобы шагать)
     const leg = (x) => {
       const pv = new THREE.Group();
       pv.position.set(x, 0.75, 0);
-      box(pv, 0.24, 0.6, 0.26, 'camoDark', 0, -0.3, 0);
+      box(pv, 0.24, 0.6, 0.26, coat ? COAT.trousers : 'camoDark', 0, -0.3, 0);
       box(pv, 0.26, 0.16, 0.32, BOOT, 0, -0.67, -0.03);
+      if (coat) {
+        // полы пальто — на ноге (шагают вместе с ней, а не нога сквозь пальто), до колена
+        box(pv, 0.27, 0.4, 0.3, COAT.cloth, 0, -0.2, 0);
+        box(pv, 0.012, 0.18, 0.04, TEAM, Math.sign(x) * 0.123, -0.5, 0);   // лампас цвета команды снаружи, ниже пальто
+      }
       this.root.add(pv);
       return pv;
     };
@@ -48,8 +58,9 @@ class Avatar {
     const arm = (x) => {
       const pv = new THREE.Group();
       pv.position.set(x, 1.37, 0);
-      box(pv, 0.2, 0.42, 0.2, 'camo', 0, -0.21, 0);
+      box(pv, 0.2, 0.42, 0.2, coat ? COAT.cloth : 'camo', 0, -0.21, 0);
       box(pv, 0.215, 0.07, 0.215, TEAM, 0, -0.12, 0);
+      if (coat) box(pv, 0.208, 0.04, 0.208, COAT.gold, 0, -0.39, 0);      // золотой галун на обшлаге
       box(pv, 0.18, 0.16, 0.18, 0x2a2a26, 0, -0.5, 0);
       this.root.add(pv);
       return pv;
@@ -67,10 +78,13 @@ class Avatar {
     const body = this.body = new THREE.Group();
     body.position.y = 1.1;
     this.root.add(body);
-    box(body, 0.5, 0.7, 0.26, 'camo', 0, 0, 0);
-    box(body, 0.54, 0.46, 0.3, VEST, 0, 0.07, 0);
-    for (const x of [-0.14, 0, 0.14]) box(body, 0.11, 0.13, 0.06, 'camoDark', x, -0.05, -0.17);
-    box(body, 0.54, 0.06, 0.3, BOOT, 0, -0.33, 0);
+    if (coat) Avatar.coat(box, body, team);
+    else {
+      box(body, 0.5, 0.7, 0.26, 'camo', 0, 0, 0);
+      box(body, 0.54, 0.46, 0.3, VEST, 0, 0.07, 0);
+      for (const x of [-0.14, 0, 0.14]) box(body, 0.11, 0.13, 0.06, 'camoDark', x, -0.05, -0.17);
+      box(body, 0.54, 0.06, 0.3, BOOT, 0, -0.33, 0);
+    }
 
     // голова: лицо, каска хаки с полосой команды и ремешками
     this.head = new THREE.Group();
@@ -260,6 +274,38 @@ class Avatar {
   }
 
   dispose() { this.scene.remove(this.root); }
+
+  // Генеральское пальто (выбор в меню, v1.41): двубортное, тёмно-оливковое, с золотыми пуговицами, ремнём и погонами,
+  // петлицы цвета команды; слева на груди — планки и медали, справа — орден-звезда. Туловище: группа body на 1.1,
+  // коробка −0.35..0.35, лицо в −z. Полы пальто, рукава и лампасы — в ногах/руках (конструктор Avatar).
+  static coat(box, body, team) {
+    const C = Avatar.COAT, TEAM = TEAMS[team].color, F = -0.156; // F — перед пальто (+ чуть наружу)
+    box(body, 0.54, 0.72, 0.3, C.cloth, 0, 0, 0);                         // пальто
+    box(body, 0.56, 0.12, 0.32, C.cloth, 0, -0.31, 0);                     // подол над ногами (шире)
+    box(body, 0.36, 0.08, 0.3, C.dark, 0, 0.33, 0.005);                    // отложной воротник
+    for (const sx of [-1, 1]) {
+      box(body, 0.1, 0.14, 0.012, C.dark, sx * 0.1, 0.24, F);              // лацканы
+      box(body, 0.06, 0.05, 0.01, TEAM, sx * 0.12, 0.3, F - 0.008);        // петлицы цвета команды
+      box(body, 0.13, 0.025, 0.22, C.gold, sx * 0.2, 0.365, 0);            // погоны
+      box(body, 0.03, 0.03, 0.03, TEAM, sx * 0.2, 0.38, -0.03);            // звезда на погоне
+      for (const y of [0.12, 0.0, -0.12]) box(body, 0.035, 0.035, 0.012, C.gold, sx * 0.1, y, F); // два ряда пуговиц
+    }
+    box(body, 0.012, 0.42, 0.01, C.dark, 0.03, -0.02, F);                  // борт (запах пальто)
+    box(body, 0.56, 0.05, 0.32, C.belt, 0, -0.22, 0);                      // парадный ремень
+    box(body, 0.08, 0.065, 0.012, C.gold, 0, -0.22, -0.166);               // пряжка
+    // слева на груди (у человечка левая сторона — −x): три ряда наградных планок
+    const ribbons = [0xb01e1e, 0x1e5fb0, 0xe0c040, 0x2a8a3a, 0xd8d8d8, 0x8a1e8a, 0xe07a1e, 0x1e5fb0, 0xb01e1e];
+    ribbons.forEach((c, i) => box(body, 0.04, 0.025, 0.01, c, -0.21 + (i % 3) * 0.045, 0.2 - Math.floor(i / 3) * 0.03, F));
+    // под планками — медали на колодках
+    [[-0.21, 0xb01e1e], [-0.165, 0x1e5fb0], [-0.12, 0xe0c040]].forEach(([x, c]) => {
+      box(body, 0.034, 0.045, 0.01, c, x, 0.085, F);                       // колодка
+      box(body, 0.04, 0.04, 0.012, C.gold, x, 0.045, F - 0.004);          // медаль
+    });
+    // справа — орден-звезда: два квадрата, один повёрнут на 45°
+    box(body, 0.075, 0.075, 0.01, C.silver, 0.17, 0.13, F);
+    box(body, 0.075, 0.075, 0.01, C.silver, 0.17, 0.13, F - 0.003).rotation.z = Math.PI / 4;
+    box(body, 0.035, 0.035, 0.01, TEAM, 0.17, 0.13, F - 0.01);
+  }
 
   // Очки-авиаторы (выбор в меню, v1.33): тонкая золотая оправа, тёмные линзы «каплей» (низ линзы
   // спускается к носу), двойной мостик, дужки вдоль висков к ушам. Лицо смотрит в −z, глаза на y 0.24, лицо на z −0.21.
