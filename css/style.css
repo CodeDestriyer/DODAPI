@@ -33,6 +33,8 @@ h1 { font-size: 34px; color: #ffd84a; }
 .teamPick button { flex: 1; padding: 8px 6px; opacity: 0.55; }
 .teamPick button.red { background: #a83434; }
 .teamPick button.blue { background: #3450a8; }
+.hatPick { margin-top: 8px; }
+.hatPick button { background: #4a4d58; }
 .teamPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
 /* выбор карты (v1.06): квадратное превью (3D-кадр карты, v1.08) сверху, название под ним */
 .mapPick { display: flex; gap: 10px; margin-bottom: 12px; }

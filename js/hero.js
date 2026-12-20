@@ -3,17 +3,19 @@
 // Тот же человечек, что видит соперник (Avatar из avatars.js), над ним — поле с ником,
 // в своей маленькой 3D-сцене: медленно крутится, его можно повернуть мышкой.
 // Кнопки «Красные / Синие» — за кого хочешь играть (запоминается).
-// Скины — потом: сюда же добавится выбор внешности.
+// Под ними — «Каска / Папаха»: что на голове (запоминается, соперник видит).
 // ============================================================
 
 const Hero = {
   team: 0,          // выбранная команда: 0 — красные, 1 — синие
+  hat: 'helmet',    // что на голове: 'helmet' — каска, 'papakha' — генеральская папаха (соперник тоже видит)
   name: '',
   running: false,
 
   init() {
     const t = Number(localStorage.getItem('nk_team'));
     this.team = t === 1 ? 1 : 0;
+    this.hat = localStorage.getItem('nk_hat') === 'papakha' ? 'papakha' : 'helmet';
 
     const canvas = $('heroView');
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -48,6 +50,9 @@ const Hero = {
 
     $('pickRed').onclick = () => this.setTeam(0);
     $('pickBlue').onclick = () => this.setTeam(1);
+    $('pickHelmet').onclick = () => this.setHat('helmet');
+    $('pickPapakha').onclick = () => this.setHat('papakha');
+    this.setHat(this.hat);
     this.setTeam(this.team);
 
     this.running = true;
@@ -71,13 +76,21 @@ const Hero = {
     this.rebuild();
   },
 
+  setHat(hat) {
+    this.hat = hat;
+    localStorage.setItem('nk_hat', hat);
+    $('pickHelmet').classList.toggle('on', hat === 'helmet');
+    $('pickPapakha').classList.toggle('on', hat === 'papakha');
+    this.rebuild();
+  },
+
   // Ник поменяли (поле над персонажем) — 3D-табличку в меню не показываем, поле и есть табличка
   setName(name) { this.name = name; },
 
   rebuild() {
     if (!this.scene) return;
     if (this.avatar) this.avatar.dispose();
-    this.avatar = new Avatar(this.scene, this.name || 'Игрок', this.team);
+    this.avatar = new Avatar(this.scene, this.name || 'Игрок', this.team, this.hat);
     this.t = 0;
   },
 
