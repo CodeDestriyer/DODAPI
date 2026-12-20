@@ -393,6 +393,38 @@ const Sound = {
   },
 
   // Прочие звуки
+  // Сигарета (v1.19, cigarette.js): kind — lighter / drag / exhale / cough / spit. amt — сила выдоха (секунды затяжки).
+  // Тихие звуки: слышно в паре десятков блоков (кашель — дальше)
+  cig(kind, pos, amt = 1) {
+    if (!this.ensure()) return;
+    const dur = kind === 'exhale' ? 0.5 + amt * 0.45 : kind === 'cough' ? 0.4 : 0.3;
+    if (!this.bus(pos, kind === 'cough' ? 26 : 12, 0, dur)) return;
+    switch (kind) {
+      case 'lighter': // зажигалка: чирк колёсиком по кремню, щелчок, тихое «пых» пламени
+        this.noise(0.06, 'highpass', 4000, 1, 0.3);
+        this.noise(0.03, 'bandpass', 2600, 3, 0.25, 0.07);
+        this.noise(0.4, 'bandpass', 500, 0.7, 0.1, 0.09, 0, 0.05);
+        break;
+      case 'drag': // затяжка: табак потрескивает
+        for (let i = 0; i < 3; i++)
+          this.noise(0.01 + Math.random() * 0.02, 'bandpass', 2500 + Math.random() * 3500, 2, 0.04 + Math.random() * 0.06, Math.random() * 0.12);
+        break;
+      case 'exhale': // выдох: мягкое «фууу», затихает
+        this.noise(dur, 'bandpass', 700, 0.5, 0.14, 0, 380, 0.08);
+        this.noise(dur * 0.8, 'highpass', 2600, 0.5, 0.04, 0, 0, 0.1);
+        break;
+      case 'cough': // кашель: хриплый толчок и низкое «кх»
+        this.noise(0.16, 'bandpass', 520, 0.9, 0.5, 0, 260, 0.01);
+        this.noise(0.12, 'bandpass', 1500, 1.2, 0.2, 0.01);
+        this.tone(140, 0.12, 0.16, 'sawtooth', 90);
+        break;
+      case 'spit': // выплюнул бычок: короткое «тьфу»
+        this.noise(0.07, 'bandpass', 1800, 1.5, 0.22);
+        this.noise(0.1, 'lowpass', 600, 1, 0.14, 0.02);
+        break;
+    }
+  },
+
   play(name, pos) {
     if (!this.ensure()) return;
     const gun = name === 'shot' || name === 'pistol' || name === 'ak';

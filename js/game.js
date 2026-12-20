@@ -227,6 +227,7 @@ const Game = {
     this.updateParticles(dt);
     this.updateRockets(dt);
     Smoke.update(dt); // дымовые гранаты и облака (v0.84)
+    Cig.update(dt);   // сигарета на X (v1.19)
     UI.binoc(P.binoc && P.aiming && this.alive ? this.rangeFind() : null); // бинокль: маска и дальномер
     Drone.update(dt); // FPV-дрон: полёт, камера, помехи; дроны соперника
     Shahed.update(dt); // шахеды (v1.16): свои в полёте и соперника
@@ -237,7 +238,7 @@ const Game = {
     if (this.sendT <= 0 && Net.peers.size) {
       this.sendT = 1 / NET_SEND_RATE;
       const r = (v) => Math.round(v * 100) / 100;
-      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, ln: r(P.lean ? P.leanSide : 0), held: Car.driving ? '' : itemCode(this.heldItem()), car: Car.driving ? 1 : Car.passenger ? 2 : 0 }); // 1 — за рулём, 2 — сзади
+      Net.send({ t: 'pos', p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch), sneak: P.sneaking, ln: r(P.lean ? P.leanSide : 0), held: Car.driving ? '' : itemCode(this.heldItem()), car: Car.driving ? 1 : Car.passenger ? 2 : 0, cg: Cig.code() }); // car: 1 — за рулём, 2 — сзади; cg — сигарета (v1.19)
     }
     if (Net.isHost && this.gensChanged && (this.gensSendT -= dt) <= 0) {
       this.gensSendT = 0.25; this.gensChanged = false;
@@ -621,6 +622,7 @@ const Game = {
     for (const s of this.smoke || []) App.scene.remove(s.m);
     this.smoke = [];
     Smoke.clear(); // дымовые гранаты и облака (v0.84)
+    Cig.clear();   // сигарета, дым и бычки (v1.19)
   },
 
   updateRockets(dt) {
@@ -1485,7 +1487,7 @@ const Game = {
         this.startMatch();
         break;
       case 'pos':
-        if (this.remote) this.remote.setState(m);
+        if (this.remote) { this.remote.setState(m); Cig.onNet(this.remote, m.cg); }
         break;
       case 'car': // где вездеход соперника (v0.81)
         Car.onNet(m, this.enemyTeam());
