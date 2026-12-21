@@ -3,7 +3,7 @@
 // Баланс меняем здесь, логику — в других файлах.
 // ============================================================
 
-const VERSION = 'v1.56';
+const VERSION = 'v1.57';
 const GAME_TITLE = 'DODAPI';
 
 // Размер мира в блоках (x — ширина, y — высота, z — длина)
@@ -61,6 +61,9 @@ const B = {
   DEAD_GRASS: 38, MUD: 39, DEADLOG: 40, WIRE: 41,
   // фланги «Большой Токмачки» (v1.17): щебень насыпи, рельсы (щебень со шпалами и рельсом сверху), шифер на крышах частных домов, пашня
   BALLAST: 42, RAIL: 43, SLATE: 44, FARM: 45,
+  // город «Большой Токмачки» (v1.57): белый силикатный и красный кирпич, жёлтая штукатурка (фасады), обои (перегородки внутри),
+  // труба теплотрассы, лавочка (половинка), мусорный бак
+  BRICK_W: 46, BRICK_R: 47, PLASTER: 48, WALLPAPER: 49, PIPE: 50, BENCH: 51, TRASH: 52,
 };
 const BED_HEIGHT = 0.5625;
 const BLOCKS = {
@@ -114,6 +117,14 @@ const BLOCKS = {
   [B.RAIL]:       { name: 'Рельсы',        tiles: ['rail_top', 'ballast', 'dirt'], time: 4.0 },
   [B.SLATE]:      { name: 'Шифер',         tiles: ['slate', 'slate', 'slate'], time: 1.0 },
   [B.FARM]:       { name: 'Пашня',         tiles: ['farm_top', 'dirt', 'dirt'], time: 0.75 },
+  // город (v1.57)
+  [B.BRICK_W]:    { name: 'Силикатный кирпич', tiles: ['brick_w', 'brick_w', 'brick_w'], time: 5.0 },
+  [B.BRICK_R]:    { name: 'Красный кирпич',    tiles: ['brick_r', 'brick_r', 'brick_r'], time: 5.0 },
+  [B.PLASTER]:    { name: 'Штукатурка',        tiles: ['plaster', 'plaster', 'plaster'], time: 5.0 },
+  [B.WALLPAPER]:  { name: 'Перегородка',       tiles: ['wallpaper', 'wallpaper', 'wallpaper'], time: 2.0 }, // тонкая — ломается быстрее стен
+  [B.PIPE]:       { name: 'Теплотрасса',       tiles: ['pipe_top', 'pipe', 'pipe_top'], time: 3.0 },
+  [B.BENCH]:      { name: 'Лавочка',           tiles: ['bench_top', 'bench_side', 'planks'], height: 0.5, time: 0.8 },
+  [B.TRASH]:      { name: 'Мусорный бак',      tiles: ['trash_top', 'trash', 'trash_top'], time: 2.5 },
 };
 
 // ---------- Колючая проволока (v0.77, решение владельца: «замедляет и ранит») ----------
@@ -154,6 +165,8 @@ const MINIMAP = {
     [B.WOOL_R]: [210, 60, 60], [B.WOOL_B]: [60, 100, 220], [B.CHEST]: [110, 90, 46],
     [B.BED_R]: [230, 50, 50], [B.BED_R_HEAD]: [230, 50, 50], [B.BED_B]: [50, 100, 240], [B.BED_B_HEAD]: [50, 100, 240],
     [B.BALLAST]: [116, 112, 106], [B.RAIL]: [92, 84, 78], [B.SLATE]: [146, 148, 144], [B.FARM]: [112, 86, 58], // фланги «Большой Токмачки» (v1.20)
+    [B.BRICK_W]: [204, 200, 188], [B.BRICK_R]: [156, 84, 62], [B.PLASTER]: [204, 176, 112], [B.WALLPAPER]: [170, 152, 122], // город (v1.57)
+    [B.PIPE]: [172, 174, 168], [B.BENCH]: [150, 110, 66], [B.TRASH]: [64, 98, 66],
     other: [128, 128, 128],
   },
 };

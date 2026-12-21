@@ -259,8 +259,8 @@ const Sound = {
   // Из чего блок: ткань / дерево / камень / металл
   material(type) {
     if (type === B.WOOL_R || type === B.WOOL_B || type === B.LEAVES || type === B.SANDBAG || bedTeam(type) >= 0) return 'cloth';
-    if (type === B.PLANKS || type === B.CRATE || type === B.LOG || type === B.CHEST) return 'wood';
-    if (type === B.METAL || type === B.TRIM_R || type === B.TRIM_B || type === B.BARREL) return 'metal';
+    if (type === B.PLANKS || type === B.CRATE || type === B.LOG || type === B.CHEST || type === B.BENCH) return 'wood';
+    if (type === B.METAL || type === B.TRIM_R || type === B.TRIM_B || type === B.BARREL || type === B.PIPE || type === B.TRASH) return 'metal';
     return 'stone';
   },
 
