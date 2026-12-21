@@ -2,20 +2,22 @@
 // Дымовая граната (v0.84, просьба владельца). Числа — SMOKE в config.js.
 //   Smoke.throw()        — бросить гранату из руки (ЛКМ, вызывает game.js)
 //   Smoke.blocks(a, b)   — закрывает ли дым взгляд из точки a в точку b (боты: mobs.js, soldiers.js, drone.js)
-//   Smoke.onNet(m)       — сообщение 'smk' от соперника: бросок { id, p, v } или облако { id, pop }
+//   Smoke.onNet(m)       — сообщение 'smk' от соперника: бросок { id, p, v, k } или облако { id, pop }
+//   Smoke.remove(id)     — осколочная соперника взорвалась (пришёл 'boom' с её номером) — убрать её
 // Граната летит по дуге и отскакивает от блоков. Полёт считают оба (картинка), а где пошёл дым —
 // решает бросивший и шлёт 'smk' с pop: облако у обоих в одном месте (это важно — по нему боты решают, кого видят).
+// Осколочная (v1.58, k: 'frag', числа FRAG) летит так же, а взрывается у бросившего: Game.rocketBoom без блоков,
+// стены закрывают (cover), сопернику — обычный 'boom' с её номером.
 // ============================================================
 const Smoke = {
-  nades: [],   // летящие/лежащие гранаты: { id, m, pos, vel, t, mine, popped }
+  nades: [],   // летящие/лежащие гранаты: { id, kind: 'smoke' | 'frag', m, pos, vel, t, mine, popped }
   clouds: [],  // облака: { c, t, puffs: [{ m, off, size, spin }] }
-  seq: 0,
 
-  // ---------- бросок ----------
-  throw() {
+  // ---------- бросок. kind — 'smoke' (дымовая) или 'frag' (осколочная, v1.58) ----------
+  throw(kind = 'smoke') {
     const P = App.player, G = Game;
     const s = G.inv[G.slot];
-    if (!s || s.id !== 'smoke') return;
+    if (!s || s.id !== kind) return;
     if (--s.n <= 0) G.inv[G.slot] = null;
     const eye = P.eyePos(), dir = P.lookDir();
     // чуть выше прицела — дуга; к скорости броска добавляется скорость бега
@@ -23,21 +25,36 @@ const Smoke = {
     dir.applyAxisAngle(right, SMOKE.throwUp);
     const vel = dir.multiplyScalar(SMOKE.throwSpeed).add(new THREE.Vector3(P.vel.x, Math.max(0, P.vel.y) * 0.5, P.vel.z));
     const pos = eye.addScaledVector(dir.clone().normalize(), 0.4);
-    const id = (G.myTeam + 1) * 100000 + (++this.seq);
-    this.spawn(id, pos, vel, true);
+    // номер — из общего счётчика ракет и мин: осколочная взрывается обычным 'boom' с ним, номера не должны совпасть
+    const id = (G.myTeam + 1) * 100000 + (G.rocketSeq = (G.rocketSeq || 0) + 1);
+    this.spawn(id, pos, vel, true, kind);
     P.hand.swing();
     Sound.play('throw');
     const r = (v) => Math.round(v * 100) / 100;
-    Net.send({ t: 'smk', id, p: [r(pos.x), r(pos.y), r(pos.z)], v: [r(vel.x), r(vel.y), r(vel.z)] });
+    Net.send({ t: 'smk', id, p: [r(pos.x), r(pos.y), r(pos.z)], v: [r(vel.x), r(vel.y), r(vel.z)], ...(kind === 'frag' ? { k: 'frag' } : {}) });
     UI.hud();
   },
 
-  spawn(id, pos, vel, mine) {
-    const g = ItemMeshes.build({ kind: 'smoke' });
+  spawn(id, pos, vel, mine, kind = 'smoke') {
+    const g = ItemMeshes.build({ kind });
     g.scale.setScalar(0.8);
     g.position.copy(pos);
     App.scene.add(g);
-    this.nades.push({ id, m: g, pos: pos.clone(), vel: vel.clone(), t: 0, mine, popped: false });
+    this.nades.push({ id, kind, m: g, pos: pos.clone(), vel: vel.clone(), t: 0, mine, popped: false });
+  },
+
+  // Осколочная взорвалась (только у бросившего): урон всем в FRAG.radius, кого не закрывает стена; блоки целы
+  frag(n) {
+    Game.rocketBoom(n.id, n.pos.clone().add(new THREE.Vector3(0, 0.15, 0)), null, new THREE.Vector3(0, -1, 0), null,
+      'подорвался на своей гранате', FRAG.mul, false, { radius: FRAG.radius, cells: [], selfMul: 1, cover: true });
+  },
+
+  // осколочная соперника взорвалась (пришёл 'boom') — убрать её
+  remove(id) {
+    const n = this.nades.find((q) => q.id === id && q.kind === 'frag');
+    if (!n) return;
+    App.scene.remove(n.m);
+    this.nades = this.nades.filter((q) => q !== n);
   },
 
   // твёрдо ли в точке (учитываем полублоки и ступеньки; сквозь проволоку граната пролетает)
@@ -78,6 +95,10 @@ const Smoke = {
         n.m.position.copy(n.pos);
         const sp = n.vel.length();
         if (sp > 0.5) { n.m.rotation.x += dt * sp * 1.5; n.m.rotation.z += dt * sp * 0.7; } // кувыркается в полёте
+        if (n.kind === 'frag') { // осколочная: своя — взрываю сам; чужая — ждём 'boom', не дождались — просто пропадает
+          if (n.t >= FRAG.fuse + (n.mine ? 0 : 2)) { if (n.mine) this.frag(n); App.scene.remove(n.m); return false; }
+          return true;
+        }
         // свою — взрываем сами; чужую — ждём сообщение (но не вечно, если оно потерялось)
         if ((n.mine && n.t >= SMOKE.fuse) || (!n.mine && n.t >= SMOKE.fuse + 2)) this.pop(n, n.pos.clone(), n.mine);
       } else if (n.t > SMOKE.last + SMOKE.fade) { App.scene.remove(n.m); return false; } // лежит, пока идёт дым
@@ -223,10 +244,10 @@ const Smoke = {
 
   // ---------- сеть ----------
   onNet(m) {
-    if (m.p) { this.spawn(m.id, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), false); Sound.play('throw', { x: m.p[0] - 0.5, y: m.p[1] - 0.5, z: m.p[2] - 0.5 }); return; }
+    if (m.p) { this.spawn(m.id, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), false, m.k === 'frag' ? 'frag' : 'smoke'); Sound.play('throw', { x: m.p[0] - 0.5, y: m.p[1] - 0.5, z: m.p[2] - 0.5 }); return; }
     if (m.pop) {
       const at = new THREE.Vector3(...m.pop);
-      let n = this.nades.find((q) => q.id === m.id);
+      let n = this.nades.find((q) => q.id === m.id && q.kind === 'smoke');
       if (n && n.popped) return; // уже задымила по запасному таймеру — второе облако не нужно
       if (!n) { this.spawn(m.id, at, new THREE.Vector3(), false); n = this.nades[this.nades.length - 1]; }
       this.pop(n, at, false);

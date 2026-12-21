@@ -21,7 +21,7 @@ const Game = {
   phase: 'solo',      // 'solo' — один в комнате (тренировка), 'countdown', 'play', 'end'
   mode: 'beds',       // 'beds' — с другом по сети, 'bots' — офлайн против ботов (v0.99)
   map: 'field',       // карта: 'field' — «Большая Токмачка», 'trench' — «Малая Токмачка» (онлайн выбирает хост)
-  goal: 'beds',       // v1.58: 'beds' — кровати (как раньше), 'points' — захват точек (points.js): кроватей нет, победа — их ангар
+  goal: 'beds',       // v1.60: 'beds' — кровати (как раньше), 'points' — захват точек (points.js): кроватей нет, победа — их ангар
   kills: 0,           // офлайн: сколько ботов убил (ты и твои рядовые)
   deaths: 0,          // офлайн: сколько раз умер
   huntStart: 0,       // офлайн: когда начался бой (для времени на экране победы)
@@ -77,6 +77,7 @@ const Game = {
     buildMap(App.world, this.map, this.single()); // карта нужна сразу: по ней расставляются склады, боты, генераторы
     App.player.hand.setTeam(team);
     App.player.hand.setSuit(Hero.suit); // рукав под одежду из меню (v1.43)
+    App.player.hand.setGloves(Skins.cur.gloves); // перчатки из скинов (v1.59)
     this.depots = [];
     MAP.shops.forEach((s, i) => { if (s) this.depots[i] = new Depot(App.scene, s, i); }); // склад там, где раньше стоял торговец
     Mobs.init(App.scene);
@@ -109,7 +110,7 @@ const Game = {
     this.beds = [true, true]; // офлайн у ботов тоже есть кровать — в их ангаре (v0.99)
     this.kills = 0; this.deaths = 0; this.huntStart = this.time;
     this.gens = MAP.gens.map((g) => ({ ...g, ...GEN_TYPES[g.type], count: 0, t: 0 }));
-    if (this.goal === 'points') { // захват точек (v1.58): кроватей нет, генераторов нет — монетки за точки
+    if (this.goal === 'points') { // захват точек (v1.60): кроватей нет, генераторов нет — монетки за точки
       for (const t of [0, 1]) { for (const c of MAP.beds[t] || []) App.world.set(...c, B.AIR); MAP.beds[t] = null; }
       this.beds = [false, false];
       this.gens = [];
@@ -185,7 +186,7 @@ const Game = {
   },
 
   enemyTeam() { return 1 - this.myTeam; },
-  // Можно ли возродиться: кровать стоит; в захвате точек кроватей нет — всегда (v1.58)
+  // Можно ли возродиться: кровать стоит; в захвате точек кроватей нет — всегда (v1.60)
   canRespawn(team) { return this.goal === 'points' || this.bedStanding(team); },
   // Идёт бой по правилам (матч или тренировка в одиночку): смерть настоящая — вещи пропадают, без кровати выбываешь
   fighting() { return this.phase === 'play' || this.phase === 'solo'; },
@@ -306,7 +307,7 @@ const Game = {
     const G = isGun ? GUNS[held.gun] : null; // числа ствола в руке (пистолет / автомат)
     this.updateGun(dt, isGun ? held.gun : null);
     // прицел-крестик (v0.65, решение владельца): со стволом в руке его НЕТ — целишься мушкой (ПКМ) или на глаз с бедра.
-    // С ножом, блоком и пустой рукой — есть (ставить/ломать/бить без него неудобно).
+    // С блоком, гранатой и пустой рукой — есть (ставить/ломать/бить без него неудобно).
     UI.crosshair(!isGun);
     if (!held || held.kind !== 'medkit' || !this.alive || !this.canAct()) this.stopHeal();       // аптечку убрали — лечение сорвалось
     // за рулём действовать нельзя, но ПКМ по другому месту в машине — пересесть (v0.91)
@@ -371,7 +372,7 @@ const Game = {
       if (Input.mouseLeft) { this.breaking = null; Mines.defuse(mh.mn, dt); return; }
     }
     Mines.stopDefuse();
-    if (held && ['mine', 'smoke', 'fpv', 'shahed', 'medkit'].includes(held.kind)) this.stopDepotBreak(); // этим склад не ломают
+    if (held && ['mine', 'smoke', 'frag', 'fpv', 'shahed', 'medkit'].includes(held.kind)) this.stopDepotBreak(); // этим склад не ломают
 
     // ---------- мина в руке (v1.35): ПКМ — поставить на верх блока, ПКМ по складу/сундуку — открыть ----------
     if (held && held.kind === 'mine') {
@@ -381,11 +382,11 @@ const Game = {
       return;
     }
 
-    // ---------- дымовая граната (v0.84): ЛКМ — бросить (smoke.js), ПКМ — склад/сундук как обычно ----------
-    if (held && held.kind === 'smoke') {
+    // ---------- дымовая (v0.84) и осколочная (v1.58) граната: ЛКМ — бросить (smoke.js), ПКМ — склад/сундук как обычно ----------
+    if (held && (held.kind === 'smoke' || held.kind === 'frag')) {
       this.breaking = null;
       if (Input.mouseRightPressed && !fight && this.useStation(depot, block)) return;
-      if (Input.mouseLeftPressed) Smoke.throw();
+      if (Input.mouseLeftPressed) Smoke.throw(held.kind);
       return;
     }
 
@@ -794,9 +795,12 @@ const Game = {
     const r2 = (v) => Math.round(v * 100) / 100;
     Net.send({ t: 'boom', id, p: [r2(at.x), r2(at.y), r2(at.z)], c: cells, ...(blast && blast.big ? { big: 1 } : {}) });
     // k — сила взрыва для этого тела: 1 в центре, 0 на краю радиуса, -1 — вне радиуса (не задело). Считаем от середины тела.
+    // blast.cover (осколочная граната, v1.58) — за целым блоком не задевает: открыты ни середина тела, ни голова — -1
     const hurtK = (feet) => {
       const d = Math.hypot(feet.x - at.x, feet.y + 0.9 - at.y, feet.z - at.z);
-      return d < R ? 1 - d / R : -1;
+      if (d >= R) return -1;
+      if (blast && blast.cover && !this.blastSees(at, feet)) return -1;
+      return 1 - d / R;
     };
     // урон по силе k: от splashMax в центре до splashMin на краю; прямое попадание — direct
     // (прямое попадание не слабее взрыва в самом центре — иначе у дрона «рядом» било бы больнее, чем «прямо в лоб»)
@@ -842,6 +846,16 @@ const Game = {
         }
       }
     }
+  },
+
+  // Видно ли тело (ноги feet) из точки взрыва at: луч до середины тела или до головы не упёрся в блок
+  blastSees(at, feet) {
+    for (const up of [0.9, 1.5]) {
+      const to = new THREE.Vector3(feet.x, feet.y + up, feet.z), dir = to.clone().sub(at), d = dir.length();
+      if (d < 0.3) return true;
+      if (!App.world.raycast(at, dir.divideScalar(d), d - 0.3)) return true;
+    }
+    return false;
   },
 
   // Как выглядит и звучит взрыв (у обоих игроков): огненный шар, дым, обломки, тряска камеры, дыра в стене
@@ -935,7 +949,6 @@ const Game = {
   heldItem() {
     const s = this.inv[this.slot], it = s && ITEMS[s.id];
     if (!it) return null;
-    if (it.sword !== undefined) return { kind: 'sword', tier: it.sword };
     if (it.tool) return { kind: it.tool }; // дрон, аптечка: { kind: 'fpv' | 'medkit' }
     if (it.gun) return { kind: 'gun', gun: it.gun };
     if (it.block) return { kind: 'block', type: this.blockOf(s.id) };
@@ -971,25 +984,25 @@ const Game = {
   },
   // Гость представляется хосту (и при возвращении — тем же rid; fresh — после перезагрузки, мира ещё нет)
   helloMsg(name = this.myName) {
-    return { t: 'hello', name, team: Hero.team, hat: Hero.hat, face: Hero.face, suit: Hero.suit,
+    return { t: 'hello', name, team: Hero.team, hat: Hero.hat, face: Hero.face, suit: Hero.suit, sk: Skins.cur,
       rid: Resume.rid, fresh: Resume.fresh ? 1 : 0, alive: this.alive ? 1 : 0, out: this.eliminated ? 1 : 0 };
   },
   // Хост — вернувшемуся гостю: кто я, что с матчем
   backMsg() {
-    return { t: 'back', name: this.myName, hat: Hero.hat, face: Hero.face, suit: Hero.suit,
+    return { t: 'back', name: this.myName, hat: Hero.hat, face: Hero.face, suit: Hero.suit, sk: Skins.cur,
       fresh: Resume.fresh ? 1 : 0, alive: this.alive ? 1 : 0, out: this.eliminated ? 1 : 0, phase: this.phase, winner: this.winner };
   },
   // Соперник снова на связи: его человечек, жив ли (m — 'hello' или 'back')
   remoteBack(m) {
     this.remoteName = m.name || this.remoteName;
-    if (!this.remote) this.remote = new Avatar(App.scene, this.remoteName, this.enemyTeam(), m.hat, m.face, m.suit);
+    if (!this.remote) this.remote = new Avatar(App.scene, this.remoteName, this.enemyTeam(), m.hat, m.face, m.suit, m.sk); // m.sk — скины соперника (v1.59)
     this.remoteAlive = m.alive !== 0 && !m.out;
     this.remote.setVisible(this.remoteAlive);
     UI.lobby('');
     UI.feed(`${this.remoteName} снова на связи`);
   },
   // Сообщение 'start': тестовый режим, карту, команду и стартовые монетки решает хост
-  startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, hostHat: Hero.hat, hostFace: Hero.face, hostSuit: Hero.suit, free: this.free, map: this.map, cash: this.startCash, goal: this.goal }; },
+  startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, hostHat: Hero.hat, hostFace: Hero.face, hostSuit: Hero.suit, hostSkins: Skins.cur, free: this.free, map: this.map, cash: this.startCash, goal: this.goal }; },
 
   blockOf(item) {
     if (item === 'bed') return this.myTeam ? B.BED_B_HEAD : B.BED_R_HEAD;
@@ -1215,10 +1228,9 @@ const Game = {
     return true;
   },
 
-  // Сила нашего удара: меч в руке или кулак (как в Майнкрафте — важно, что держишь), в падении — критический (×1.5)
+  // Сила нашего удара: кулак (ножа нет с v1.58), в падении — критический (×1.5)
   hitDamage() {
-    const P = App.player, held = this.heldItem();
-    const dmg = held && held.kind === 'sword' ? SWORDS[held.tier].dmg : PLAYER.fistDmg;
+    const P = App.player, dmg = PLAYER.fistDmg;
     const crit = !P.onGround && P.vel.y < -1;
     return { dmg: crit ? Math.round(dmg * 1.5) : dmg, crit };
   },
@@ -1567,7 +1579,6 @@ const Game = {
       return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { car: true };
     }
     // «уже есть» — считаем и то, что лежит на складе
-    if (item.sword !== undefined && this.have('sword' + item.sword)) return { why: 'owned', msg: 'Нож у тебя уже есть', line: 'sword' };
     if (item.gun && this.have(item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
     if (item.give && item.give.binoc && this.have('binoc')) return { why: 'owned', msg: 'Бинокль у тебя уже есть', line: 'have' };
     if (item.give && item.give.chest && (MAP.chests[this.myTeam] || this.have('chest')))
@@ -1579,8 +1590,7 @@ const Game = {
     const tmp = Inv.clone(this.inv);
     const fromCash = this.pay(price, tmp); // на черновике снимаются только ячейки, кошелёк — в buy()
     let id, n = 1;
-    if (item.sword !== undefined) id = 'sword' + item.sword;
-    else if (item.gun) id = item.gun;
+    if (item.gun) id = item.gun;
     else { id = Object.keys(item.give)[0]; n = item.give[id]; }
     // всегда — доставка на склад (пачка только целиком)
     const dep = Inv.clone(this.depot);
@@ -1676,7 +1686,7 @@ const Game = {
         Resume.peerRid = m.rid || '';
         this.remoteName = m.name;
         if (this.remote) this.remote.dispose();
-        this.remote = new Avatar(App.scene, m.name, this.enemyTeam(), m.hat, m.face, m.suit); // m.hat / m.face — что у гостя на голове и на лице (у старых версий нет — каска); гостю — команда, которую не выбрал хост
+        this.remote = new Avatar(App.scene, m.name, this.enemyTeam(), m.hat, m.face, m.suit, m.sk); // m.sk — скины гостя (v1.59); m.hat / m.face — что у гостя на голове и на лице (у старых версий нет — каска); гостю — команда, которую не выбрал хост
         UI.lobby(`Код комнаты: <b>${Net.code}</b> — против тебя: <b>${escapeHtml(m.name)}</b>`);
         Net.send(this.startMsg()); // free — тестовый режим хоста, гостю тоже; map — карта хоста; cash — стартовые монетки
         this.startMatch();
@@ -1684,8 +1694,8 @@ const Game = {
       case 'start': // хост начал матч (видит только гость)
         this.free = !!m.free; // тестовый режим решает хост (у старых версий поля нет — обычная игра)
         this.startCash = Math.max(0, m.cash | 0); // стартовые монетки тоже (у старых версий поля нет — 0)
-        this.goal = m.goal === 'points' ? 'points' : 'beds'; // режим тоже решает хост (v1.58)
-        if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam(), m.hostHat, m.hostFace, m.hostSuit); }
+        this.goal = m.goal === 'points' ? 'points' : 'beds'; // режим тоже решает хост (v1.60)
+        if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam(), m.hostHat, m.hostFace, m.hostSuit, m.hostSkins); }
         UI.lobby(`Комната <b>${Net.code}</b> — против тебя: <b>${escapeHtml(this.remoteName)}</b>`);
         this.startMatch();
         break;
@@ -1773,6 +1783,7 @@ const Game = {
       case 'boom': { // его ракета (или дрон, или мина — v1.35) взорвалась: убираем её, рисуем взрыв, сносим те же блоки
         Drone.remove(m.id);
         Mines.remove(m.id);
+        Smoke.remove(m.id); // осколочная граната (v1.58)
         Shahed.removeOther(m.id);
         const r = (this.rockets || []).find((q) => q.id === m.id);
         if (r) { App.scene.remove(r.m); this.rockets = this.rockets.filter((q) => q !== r); }
@@ -1813,7 +1824,7 @@ const Game = {
         this.give(m.res, m.n);
         Sound.play('coin');
         break;
-      case 'pts': // захват точек (v1.58): хост прислал, чьи точки, и монетки
+      case 'pts': // захват точек (v1.60): хост прислал, чьи точки, и монетки
         Points.onNet(m);
         break;
       case 'win':

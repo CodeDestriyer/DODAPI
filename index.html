@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v1.58';
+  var BUILD = 'v1.60';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -40,7 +40,7 @@
         <button data-map="field"><img src="img/maps/field.png" alt=""><b>Большая Токмачка</b></button>
         <button data-map="trench"><img src="img/maps/trench.png" alt=""><b>Малая Токмачка</b></button>
       </div>
-      <!-- режим (v1.58): кровати или захват точек (points.js) -->
+      <!-- режим (v1.60): кровати или захват точек (points.js) -->
       <div id="goalPick" class="goalPick">
         <button data-goal="beds">Кровати</button>
         <button data-goal="points">Захват точек</button>
@@ -84,6 +84,17 @@
       <button id="pickRed" class="red">Красные</button>
       <button id="pickBlue" class="blue">Синие</button>
     </div>
+    <button id="skinsBtn" class="skinsBtn">Скины</button>
+  </div>
+</div>
+
+<!-- Скины (v1.59, skins.js): вкладки, крутящееся превью, стрелки ‹ › -->
+<div id="skins" hidden>
+  <div class="panel skinsPanel">
+    <div id="skinTabs"></div>
+    <canvas id="skinView"></canvas>
+    <div id="skinRows"></div>
+    <button id="skinsClose" class="big">Готово</button>
   </div>
 </div>
 
@@ -123,7 +134,7 @@
   </div>
   <div id="lobby"></div>
   <div id="beds"></div>
-  <!-- захват точек (v1.58): ряд флажков от своего ангара к их и полоска захвата, пока стоишь в точке -->
+  <!-- захват точек (v1.60): ряд флажков от своего ангара к их и полоска захвата, пока стоишь в точке -->
   <div id="pts" hidden></div>
   <div id="ptsBar" hidden><i></i></div>
   <div id="feed"></div>
@@ -216,7 +227,7 @@
 <!-- Игра. Порядок важен! -->
 <script>
   // порядок важен, как в таблице файлов в CLAUDE.md
-  ['config', 'inventory', 'textures', 'voices', 'sound', 'world', 'map',
+  ['config', 'inventory', 'textures', 'skins', 'voices', 'sound', 'world', 'map',
    'grass', 'forest', 'minimap', 'tacmap', 'player', 'avatars', 'mobs', 'soldiers', 'drone', 'shahed', 'car', 'smoke', 'mines', 'cigarette', 'points',
    'net', 'resume', 'game', 'ui', 'hero', 'main'
   ].forEach(function (f) { document.write('<script src="js/' + f + '.js?v=' + BUILD + '"><\/script>'); });

@@ -30,7 +30,6 @@ const UI = {
     if (id === 'coin') return itemIconURL('coin', 0);
     if (it.gun) return itemIconURL(it.gun, 0);
     if (id === 'ammo') return itemIconURL('ammo', 0);
-    if (it.sword !== undefined) return itemIconURL('sword', it.sword);
     if (it.tool) return itemIconURL(it.tool, 0);
     if (id === 'chest') return blockIconURL('chest_top', 'chest_side');
     if (id === 'depot') return blockIconURL('planks', 'chest_side'); // склад в руках (v1.55)
@@ -168,8 +167,7 @@ const UI = {
 
   // картинка товара: блоки — кубиком, мечи/яблоко — пиксельной иконкой
   shopIcon(it) {
-    if (it.icon === 'sword') return itemIconURL('sword', it.tier);
-    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'fpv' || it.icon === 'shahed' || it.icon === 'medkit' || it.icon === 'car' || it.icon === 'pickup' || it.icon === 'heli' || it.icon === 'binoc' || it.icon === 'smoke' || it.icon === 'mine') return itemIconURL(it.icon, 0);
+    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'fpv' || it.icon === 'shahed' || it.icon === 'medkit' || it.icon === 'car' || it.icon === 'pickup' || it.icon === 'heli' || it.icon === 'binoc' || it.icon === 'smoke' || it.icon === 'frag' || it.icon === 'mine') return itemIconURL(it.icon, 0);
     if (it.icon === 'chest') return blockIconURL('chest_top', 'chest_side');
     if (it.icon === 'soldier') return itemIconURL('soldier', Game.myTeam); // каска с полосой своей команды
     if (it.icon === 'medic') return itemIconURL('medic', Game.myTeam);     // то же + белый крест
@@ -408,7 +406,7 @@ const UI = {
   // Строка сверху справа: онлайн — чьи кровати стоят; офлайн — кровати, сколько ботов осталось и время
   top() {
     let h;
-    if (Game.goal === 'points') { // захват точек (v1.58): кроватей нет; офлайн — оборона, атакующие и время
+    if (Game.goal === 'points') { // захват точек (v1.60): кроватей нет; офлайн — оборона, атакующие и время
       const sec = Game.phase === 'play' || Game.phase === 'end' ? Math.floor(Game.time - Game.huntStart) : 0;
       const att = Game.single() ? Mobs.attackersLeft() : 0;
       h = Game.single() ? `<span>🎯 Оборона: ${Mobs.defendersLeft()}/${Mobs.defenders()}</span>${att ? `<span style="color:#ff8a6a">⚔ Атакуют: ${att}</span>` : ''}<span>⏱ ${clockText(sec)}</span>` : '';
@@ -435,7 +433,7 @@ const UI = {
     if (Game.single()) {
       const sec = Math.floor(Game.time - Game.huntStart), tr = Game.map === 'trench';
       $('endTitle').textContent = won ? (tr ? '🏆 МАЛАЯ ТОКМАЧКА ВЗЯТА!' : '🏆 БОЛЬШАЯ ТОКМАЧКА ВЗЯТА!') : 'Поражение';
-      $('endText').textContent = Game.goal === 'points' // захват точек (v1.58)
+      $('endText').textContent = Game.goal === 'points' // захват точек (v1.60)
         ? (won ? `Их ангар взят за ${clockText(sec)}. Убито врагов: ${Game.kills}. Смертей: ${Game.deaths}.` : `Наш ангар взят. Убито врагов: ${Game.kills}.`)
         : won
         ? `Кровать врага сломана, все добиты за ${clockText(sec)}. Убито врагов: ${Game.kills}. Смертей: ${Game.deaths}.`

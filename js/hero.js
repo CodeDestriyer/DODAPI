@@ -72,6 +72,7 @@ const Hero = {
     $('suitNext').onclick = () => flipSuit(1);
     this.setHat(this.hat);
     this.setTeam(this.team);
+    SkinsUI.init(); // кнопка «Скины» под командами (v1.59)
 
     this.running = true;
     let last = performance.now();
@@ -118,7 +119,7 @@ const Hero = {
   rebuild() {
     if (!this.scene) return;
     if (this.avatar) this.avatar.dispose();
-    this.avatar = new Avatar(this.scene, this.name || 'Игрок', this.team, this.hat, this.face, this.suit);
+    this.avatar = new Avatar(this.scene, this.name || 'Игрок', this.team, this.hat, this.face, this.suit, Skins.cur);
     this.t = 0;
   },
 
@@ -146,6 +147,7 @@ const Hero = {
   // Игра началась — превью больше не нужно
   stop() {
     this.running = false;
+    if (SkinsUI.open_) SkinsUI.close();
     if (this.renderer) { this.renderer.dispose(); this.renderer.forceContextLoss(); }
   },
 };

@@ -70,6 +70,8 @@ const Cig = {
     mk(0.034, 0.06, 0.018, 0xa82424, 0, -0.034, 0);           // корпус
     mk(0.036, 0.008, 0.02, 0x9a9a9a, 0, -0.003, 0);           // металлический верх
     const fist = mk(0.075, 0.075, 0.09, 0xd9a77f, 0.006, -0.085, 0.01);
+    fist.material = App.player.hand.fist.material; // кулак — как у остальных рук: кожа или перчатка из скинов (v1.59)
+    Skins.uvBox(fist.geometry, Skins.SIZE.glove);
     const sleeve = mk(0.085, 0.085, 0.2, 0xffffff, 0.02, -0.12, 0.13);
     sleeve.material = App.player.hand.sleeve.material; // рукав — как у остальных рук: камуфляж команды или пальто (v1.49)
     sleeve.rotation.x = 0.7;

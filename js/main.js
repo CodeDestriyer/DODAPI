@@ -145,7 +145,7 @@ function setupMenu() {
   const showMap = () => mapBtns.forEach((b) => b.classList.toggle('on', b.dataset.map === mapPick));
   mapBtns.forEach((b) => (b.onclick = () => { mapPick = b.dataset.map; localStorage.setItem('nk_map', mapPick); showMap(); }));
   showMap();
-  // режим (v1.58): «Кровати» или «Захват точек» — тоже решает тот, кто создаёт комнату; гость получает его в 'start'
+  // режим (v1.60): «Кровати» или «Захват точек» — тоже решает тот, кто создаёт комнату; гость получает его в 'start'
   let goalPick = localStorage.getItem('nk_goal') === 'points' ? 'points' : 'beds';
   const goalBtns = document.querySelectorAll('#goalPick button');
   const showGoal = () => goalBtns.forEach((b) => b.classList.toggle('on', b.dataset.goal === goalPick));
@@ -274,7 +274,7 @@ function startGame(name, team, free, mode, map, goal) {
   Hero.stop();
   UI.init();
   Game.free = !!free; // тестовый режим — всё бесплатно
-  Game.init(name, team, mode, map, goal); // goal — 'beds' кровати / 'points' захват точек (v1.58) // mode 'bots' — офлайн против ботов, иначе игра с другом; map — 'field' «Большая Токмачка» / 'trench' «Малая Токмачка»
+  Game.init(name, team, mode, map, goal); // goal — 'beds' кровати / 'points' захват точек (v1.60) // mode 'bots' — офлайн против ботов, иначе игра с другом; map — 'field' «Большая Токмачка» / 'trench' «Малая Токмачка»
   App.lock();
 }
 

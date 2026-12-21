@@ -12,9 +12,11 @@ class Avatar {
   // 'papakha' — папаха, 'beret' — берет (v1.43)
   // face — что на лице (Hero.face): 'none' — ничего, 'aviators' — очки-авиаторы (v1.33), 'mustache' — усы, 'both' — очки и усы (v1.43)
   // suit — одежда (Hero.suit): 'camo' — камуфляж с жилетом, как у рядового; 'coat' — генеральское пальто с медалями (v1.41)
-  constructor(scene, name, team, hat = 'helmet', face = 'none', suit = 'camo') {
+  // skins — скины (v1.59, Skins.cur у себя / hello.sk у соперника): перчатки и окраски стволов
+  constructor(scene, name, team, hat = 'helmet', face = 'none', suit = 'camo', skins = null) {
     this.scene = scene;
     this.team = team;
+    this.skins = Skins.clean(skins);
     this.root = new THREE.Group();
     // Вид — ТОЧНО как у рядового (MobView с командой, v1.21, владелец: «игрок и бот неотличимы»): камуфляж, жилет
     // с подсумками, каска с полосой команды, перчатки, повязка. Числа коробок — те же, что в MobView (mobs.js);
@@ -62,7 +64,7 @@ class Avatar {
       box(pv, 0.2, 0.42, 0.2, coat ? COAT.cloth : 'camo', 0, -0.21, 0);
       box(pv, 0.215, 0.07, 0.215, TEAM, 0, -0.12, 0);
       if (coat) box(pv, 0.208, 0.04, 0.208, COAT.gold, 0, -0.39, 0);      // золотой галун на обшлаге
-      box(pv, 0.18, 0.16, 0.18, 0x2a2a26, 0, -0.5, 0);
+      Skins.dressGlove(box(pv, 0.18, 0.16, 0.18, 0x2a2a26, 0, -0.5, 0), this.skins.gloves); // перчатка (без скина — тёмная, как у рядового)
       this.root.add(pv);
       return pv;
     };
@@ -119,6 +121,7 @@ class Avatar {
     this.rifle.visible = false;
     this.root.add(this.rifle);
     MobView.akBoxes(box, this.rifle);
+    Skins.paintGroup(this.rifle, this.skins.ak, Skins.SIZE.gun); // окраска АК (до склейки)
     this.rifleMuzzle = new THREE.Object3D(); this.rifleMuzzle.position.set(0, 0.03, -0.88); this.rifle.add(this.rifleMuzzle);
     this.rifleFlash = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.22),
       new THREE.MeshBasicMaterial({ color: 0xffd25a, transparent: true, opacity: 0.9 }));
@@ -162,8 +165,7 @@ class Avatar {
     this.akPose = !!(what && what.kind === 'gun' && what.gun === 'ak');
     this.rifle.visible = this.akPose;
     if (this.akPose) { this.hasGun = false; this.gunMesh = null; return; }
-    const m = ItemMeshes.build(what);
-    if (what && what.kind === 'sword') m.rotation.x = -Math.PI / 2; // клинок вперёд
+    const m = ItemMeshes.build(what, this.skins);
     if (what && what.kind === 'gun') { // рука поднята — ствол вперёд (автомат длиннее — его не увеличиваем так сильно)
       m.rotation.x = -Math.PI / 2; m.position.set(0, 0.05, 0); m.scale.setScalar(what.gun === 'ak' || what.gun === 'rpg' ? 0.95 : 1.3);
     }

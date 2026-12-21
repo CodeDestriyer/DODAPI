@@ -96,7 +96,7 @@ const Resume = {
     for (const c of s.cars) Car.restore(c.kd, c.p, c.y, c.cells);
     this.applyMines(s.mines);
     this.applyDepot(G.myTeam, s.dep); // где стоял мой склад (или он был в руках)
-    Points.load(s.pts); // хост: чьи были точки (v1.58)
+    Points.load(s.pts); // хост: чьи были точки (v1.60)
     UI.feed('Ты вернулся в бой');
     UI.hud();
   },
