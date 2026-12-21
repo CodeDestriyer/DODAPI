@@ -33,6 +33,7 @@ const UI = {
     if (it.sword !== undefined) return itemIconURL('sword', it.sword);
     if (it.tool) return itemIconURL(it.tool, 0);
     if (id === 'chest') return blockIconURL('chest_top', 'chest_side');
+    if (id === 'depot') return blockIconURL('planks', 'chest_side'); // склад в руках (v1.54)
     if (id === 'bed') return Game.myTeam ? blockIconURL('bed_b_head', 'bed_b_side') : blockIconURL('bed_r_head', 'bed_r_side');
     const tile = id === 'wood' ? 'planks' : id;
     return blockIconURL(tile, tile);
@@ -238,6 +239,7 @@ const UI = {
       b.querySelector('.tprice').innerHTML =
         why === 'owned' ? '✔ есть' :
         why === 'full' ? 'нет места' :
+        why === 'nodepot' ? 'склад не стоит' :
         Game.free ? 'бесплатно' : `${coinImg} ${it.cost.coin} <i class="lock">🔒</i>`;
     });
   },
@@ -342,6 +344,7 @@ const UI = {
 
   slotClick(box, i, e) {
     const arr = this.boxOf(box), s = arr[i], c = this.cursor;
+    if (box === 'chest' && c && c.id === 'depot') { Sound.play('deny'); return; } // склад в сундук/машину/сам в себя не кладётся (v1.54)
     if (e.button === 0 && e.shiftKey) { if (s && !c) this.quickMove(box, i); }
     else if (e.button === 0) {
       if (!c) { this.cursor = s; arr[i] = null; }                            // взять стопку
@@ -366,6 +369,7 @@ const UI = {
   // Shift + клик: стопку — в другую часть окна
   quickMove(box, i) {
     const arr = this.boxOf(box), s = arr[i];
+    if (s.id === 'depot') { Sound.play('deny'); return; } // склад — только в руках (v1.54)
     const left = Inv.add(box === 'chest' ? Game.inv : this.boxOf('chest'), s.id, s.n);
     if (left) s.n = left; else arr[i] = null;
   },
@@ -376,6 +380,7 @@ const UI = {
     if (!hv || this.cursor || h >= INV_HOTBAR) return;
     const arr = this.boxOf(hv.box);
     if (arr === Game.inv && hv.i === h) return;
+    if (arr !== Game.inv && Game.inv[h] && Game.inv[h].id === 'depot') { Sound.play('deny'); return; } // склад — только в руках (v1.54)
     const t = arr[hv.i]; arr[hv.i] = Game.inv[h]; Game.inv[h] = t;
     Sound.play('click');
     this.hud();
