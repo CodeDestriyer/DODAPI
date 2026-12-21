@@ -632,17 +632,18 @@ const Drone = {
     for (const b of this.bots) list.push({ id: b.id, team: b.team, pos: b.pos, vel: b.vel, mine: true }); // и вражеских операторов офлайн (b.team — их)
     for (const [id, o] of this.others) if (!o.downed) list.push({ id, team: Game.enemyTeam(), pos: o.pos, vel: o.vel, mine: false });
     Shahed.airborne(list); // и шахеды (v1.16): у них t.r — «толщина» побольше
+    Car.airborne(list);    // и вертолёты в воздухе (v1.56): большая цель, видно дальше (t.range), держат много пуль
     return list;
   },
 
   // Какой дрон виден отсюда: ближайший в FPV.aiRange, кроме дронов команды team (-1 — все чужие: так у боевиков).
   // lean — боевик высовывается из окна: стена в первых 0.8 блока не мешает (как в Mobs.visible)
   aiSpot(eye, team, lean) {
-    let best = null, bd = FPV.aiRange;
+    let best = null, bd = Infinity;
     for (const t of this.airborne()) {
       if (t.team === team) continue;
       const d = eye.distanceTo(t.pos);
-      if (d >= bd) continue;
+      if (d >= bd || d >= (t.range || FPV.aiRange)) continue;
       const dir = t.pos.clone().sub(eye).normalize(), l = lean ? Math.min(0.8, d - 0.5) : 0;
       const wall = App.world.raycast(eye.clone().addScaledVector(dir, l), dir, d - l);
       if (wall && wall.dist < d - l - 0.3) continue;
@@ -664,7 +665,7 @@ const Drone = {
     const up = new THREE.Vector3().crossVectors(right, dir).normalize();
     dir.addScaledVector(right, Math.cos(ang) * r).addScaledVector(up, Math.sin(ang) * r).normalize();
     const start = eye.clone().addScaledVector(dir, lean ? Math.min(0.8, eye.distanceTo(t.pos) - 0.5) : 0.45);
-    const maxD = FPV.aiRange + 8;
+    const maxD = (t.range || FPV.aiRange) + 8;
     const wall = App.world.raycast(start, dir, maxD);
     let dist = wall ? wall.dist : maxD, hit = false;
     // шар радиусом aiHitR вокруг дрона (там, где он сейчас)
@@ -676,6 +677,7 @@ const Drone = {
 
   // Бот сбил дрон: мой — взрываю сам, соперника — сообщаю ему (взорвёт он, как от пули игрока)
   aiDowned(t) {
+    if (t.heli) { Car.aiHit(t); return; } // вертолёт (v1.56) держит HELI.hp попаданий
     if (t.mine) { this.shotDown(t.id); return; }
     if (t.shahed) { Net.send({ t: 'fpvHit', id: t.id }); return; } // шахед держит несколько попаданий — стреляем дальше
     const o = this.others.get(t.id);

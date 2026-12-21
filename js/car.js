@@ -23,7 +23,16 @@
 //  • v0.86: твёрдая (сквозь не пройти, можно залезть), прямое попадание РПГ/дрона — горит вместе с экипажем и вещами.
 //  • v0.91: сидя, ПКМ по другому месту — пересесть (Car.switchSeat).
 //  • v0.93: рядовые «за мной» садятся на свободные места (KIND.crew; soldiers.js: seats/board/seatIn), не хватило — пешком.
+//  • v1.56: третий вид — ВЕРТОЛЁТ Ми-8 (kind 'heli', у вида air: true; числа — CARS.heli и HELI). Без дверей: проёмы с обеих
+//    сторон и открытый зад. 8 мест: ты за штурвалом, второй пилот и 6 на лавках — 7 для рядовых. Вместо езды — fly():
+//    мышь — курс (нос догоняет взгляд), W — туда, куда смотришь (вниз — снижается), S — назад, A/D — вбок, Пробел/C — вверх/вниз.
+//    Без пилота (вышел, пересел, погиб) — сам медленно садится; бойцы в воздухе не выпрыгивают (Soldiers.seats, Car.aloft).
+//    Столкновения — точками по корпусу, хвосту и кругу винта (heliHits): задел — упёрся, быстрее HELI.crash — разбился.
+//    Пули: HELI.hp попаданий (shot; чужой — сообщение 'carShot'), боты и рядовые стреляют по нему, как по дрону (airborne →
+//    Drone.aiSpot). РПГ/FPV/шахед — сразу (как машина). Сбитый падает и горит (wreck.fall). Сеть — обычное 'car' + r, pt, rl, a, vl, hp.
 // ============================================================
+
+const HELI_BLADE = 14; // рад/с — как быстро на вид крутится несущий винт на полных оборотах (быстрее — мельтешит)
 
 const Car = {
   my: {},              // мои машины: вид → { kind, m, pos, yaw, speed, steer, vy, sendT, spin, engine, cells, cargoK }
@@ -54,12 +63,33 @@ const Car = {
       chest: 'Кузов пикапа',
       fire: [[0, -1.6], [-0.45, -0.15], [0.45, -0.15], [0, 1.3]],
     },
+    // Ми-8 (v1.56): нос — к −z, начало координат — на земле посреди кабины+салона. 4-е число у места — куда лицом (к носу + столько):
+    // на лавках сидят лицом в проход. HIT — коробки для луча (пули, ракеты): корпус, капот двигателей, хвостовая балка, киль
+    heli: {
+      SEATS: {
+        drive: [-0.5, -2.35, 0.5], co: [0.5, -2.35, 0.5],
+        l1: [-0.82, 0.1, 0.45, -Math.PI / 2], l2: [-0.82, 1.05, 0.45, -Math.PI / 2], l3: [-0.82, 2.0, 0.45, -Math.PI / 2],
+        r1: [0.82, 0.1, 0.45, Math.PI / 2], r2: [0.82, 1.05, 0.45, Math.PI / 2], r3: [0.82, 2.0, 0.45, Math.PI / 2],
+      },
+      SEAT_BOX: {
+        drive: [-0.95, 0.75, -2.85, -0.05, 2.3, -1.85], co: [0.05, 0.75, -2.85, 0.95, 2.3, -1.85],
+        l1: [-1.1, 0.75, -0.35, -0.4, 2.2, 0.55], l2: [-1.1, 0.75, 0.6, -0.4, 2.2, 1.5], l3: [-1.1, 0.75, 1.55, -0.4, 2.2, 2.45],
+        r1: [0.4, 0.75, -0.35, 1.1, 2.2, 0.55], r2: [0.4, 0.75, 0.6, 1.1, 2.2, 1.5], r3: [0.4, 0.75, 1.55, 1.1, 2.2, 2.45],
+      },
+      CHEST_BOX: null,
+      CAB: null,
+      HIT: [[-1.2, 0.5, -3.55, 1.2, 2.95, 3.2], [-0.85, 2.9, -2.1, 0.85, 3.85, 1.5], [-0.4, 2.15, 3.2, 0.4, 2.9, 9.45], [-0.1, 2.6, 8.9, 0.1, 3.9, 9.5]],
+      crew: ['co', 'l1', 'r1', 'l2', 'r2', 'l3', 'r3'],
+      fire: [[0, -2.4], [0, 0.4], [0, 2.0], [-0.7, 1.2], [0.7, 1.2]],
+      gear: [[0, -2.7], [-1.5, 0.9], [1.5, 0.9]], // колёса: носовое и два основных
+    },
   },
   others: new Map(),   // машины соперника: 'команда:вид' → { team, kind, m, pos, yaw, tp, tyaw, steer, speed, drv, seen, engine, kinds }
   wrecks: [],          // сгоревшие остовы (v0.86): { kind, m, pos, yaw, t, fireT, smokeT, crackT } — стоят до конца матча
   told: false,         // подсказку про управление показали
 
   spec(c) { return this.KIND[typeof c === 'string' ? c : c.kind]; },
+  wid(c) { return this.spec(c).width || CAR.width; }, // ширина: у машин общая CAR.width, у вертолёта своя
   mine() { return Object.values(this.my).filter(Boolean); }, // список моих машин
   // Все места всех видов по порядку — номер места в сообщении 'sol' (рядовой в машине): 'вид:место'
   seatList() {
@@ -68,7 +98,7 @@ const Car = {
   },
 
   // ---------- Модель ----------
-  buildModel(team, kind) { return kind === 'pickup' ? this.buildPickup(team) : this.buildJeep(team); },
+  buildModel(team, kind) { return kind === 'heli' ? this.buildHeli(team) : kind === 'pickup' ? this.buildPickup(team) : this.buildJeep(team); },
 
   // ---------- Модель вездехода: квадратный открытый внедорожник. Нос — к −z, начало координат — на земле посередине ----------
   buildJeep(team) {
@@ -300,6 +330,149 @@ const Car = {
     return g;
   },
 
+  // ---------- Модель: вертолёт Ми-8 (v1.56). Нос — к −z, начало координат — на земле посреди кабины+салона ----------
+  // Кабина пилотов (z −3.2…−1.7) с остеклением, салон (−1.7…3.2) с проёмами без дверей по бокам и открытым задом,
+  // сверху капот двигателей и несущий винт (userData.rotor — крутится, disc — размытый круг на оборотах), сзади хвостовая балка
+  // с килем и рулевым винтом (userData.tail). Всё из коробок, как машины.
+  buildHeli(team) {
+    const g = new THREE.Group();
+    const box = (w, h, d, c, x, y, z, parent = g) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.mat(c));
+      m.position.set(x, y, z); parent.add(m); return m;
+    };
+    const glassMat = new THREE.MeshBasicMaterial({ color: 0xa8c8d8, transparent: true, opacity: 0.14, depthWrite: false });
+    const glass = (w, h, d, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glassMat);
+      m.position.set(x, y, z); m.userData.glass = true; g.add(m); return m;
+    };
+    const S = this.KIND.heli, W = S.width - 0.1, hw = W / 2, L0 = -S.length / 2, L1 = S.length / 2, T = HELI.tail;
+    const BODY = 0x5b6537, DARK = 0x464f2a, BELLY = 0x76806a, BLACK = 0x1c1c1a, METAL = 0x6e716a, INSIDE = 0x6a705c,
+      SEAT = 0x3a3024, BENCH = 0x4c4a32, WIN = 0x24343e, TANK = 0x66703e, TEAM = TEAMS[team].color;
+    const Y0 = 0.55, FL = 0.75, RF = S.roof - 0.05; // низ фюзеляжа, пол, крыша
+    const CZ = -1.7;                                // перегородка между кабиной пилотов и салоном
+    const D0 = -1.45, D1 = -0.35, DT = 2.35;        // проём без двери: от и до по z, верх
+
+    // днище, пол, крыша (на всю длину)
+    box(W, FL - Y0, L1 - L0, BELLY, 0, (Y0 + FL) / 2, 0);
+    box(W - 0.16, 0.02, L1 - L0 - 0.1, DARK, 0, FL + 0.01, 0);
+    box(W, 0.08, L1 - L0, BODY, 0, RF - 0.04, 0);
+    box(W + 0.06, 0.12, 0.12, DARK, 0, RF - 0.06, L0);                 // козырёк над остеклением
+
+    // ----- салон: стены с проёмами, иллюминаторы, полоса цвета команды, подвесные баки -----
+    for (const s of [-1, 1]) {
+      const x = s * (hw - 0.04);
+      box(0.08, RF - FL, D0 - CZ, BODY, x, (FL + RF) / 2, (CZ + D0) / 2);   // перед проёмом
+      box(0.08, RF - DT, D1 - D0, BODY, x, (DT + RF) / 2, (D0 + D1) / 2);   // над проёмом
+      box(0.08, RF - FL, L1 - D1, BODY, x, (FL + RF) / 2, (D1 + L1) / 2);   // за проёмом до хвоста
+      box(0.1, 0.06, D1 - D0, DARK, x, FL + 0.03, (D0 + D1) / 2);           // порог
+      box(0.1, 0.06, D1 - D0 + 0.1, DARK, x, DT + 0.03, (D0 + D1) / 2);     // верх проёма — направляющая (двери нет)
+      box(0.02, RF - FL - 0.12, L1 - D1 - 0.1, INSIDE, s * (hw - 0.09), (FL + RF) / 2, (D1 + L1) / 2); // обшивка изнутри
+      for (const z of [0.2, 1.05, 1.9, 2.75]) {
+        box(0.012, 0.36, 0.36, WIN, s * (hw + 0.002), 1.85, z);          // иллюминатор снаружи…
+        box(0.012, 0.36, 0.36, WIN, s * (hw - 0.102), 1.85, z);          // …и изнутри
+      }
+      box(0.012, 0.1, L1 - D1 - 0.3, TEAM, s * (hw + 0.004), 1.45, (D1 + L1) / 2); // полоса цвета команды
+      box(0.42, 0.5, 1.8, TANK, s * (hw + 0.23), 1.05, 1.2);            // подвесной бак
+      box(0.3, 0.38, 0.08, DARK, s * (hw + 0.23), 1.05, 0.27);          // его торцы
+      box(0.3, 0.38, 0.08, DARK, s * (hw + 0.23), 1.05, 2.13);
+    }
+    // открытый зад: рама по краю
+    box(W, 0.12, 0.1, DARK, 0, RF - 0.06, L1 - 0.05);
+    for (const s of [-1, 1]) box(0.12, RF - FL, 0.1, DARK, s * (hw - 0.06), (FL + RF) / 2, L1 - 0.05);
+    // перегородка к кабине пилотов с проходом посередине
+    for (const s of [-1, 1]) box(hw - 0.35, RF - FL, 0.06, INSIDE, s * (0.35 + (hw - 0.35) / 2), (FL + RF) / 2, CZ);
+    box(0.7, RF - 2.2, 0.06, INSIDE, 0, (2.2 + RF) / 2, CZ);
+    // лавки вдоль бортов (лицом в проход)
+    for (const s of [-1, 1]) {
+      box(0.48, 0.1, 3.1, BENCH, s * 0.82, 1.15, 1.35);                  // сиденье (верх — 1.2)
+      box(0.04, 0.6, 3.1, BENCH, s * (hw - 0.13), 1.6, 1.35);            // брезентовая спинка
+      for (const z of [0.0, 1.4, 2.8]) box(0.04, 0.4, 0.04, METAL, s * 0.62, 0.95, z); // ножки
+    }
+
+    // ----- кабина пилотов: низ бортов, нос, остекление, приборы, кресла -----
+    for (const s of [-1, 1]) {
+      const x = s * (hw - 0.04);
+      box(0.08, 1.25 - Y0, CZ - L0, BODY, x, (Y0 + 1.25) / 2, (L0 + CZ) / 2);  // низ борта
+      for (const z of [L0, -2.45, CZ]) box(0.05, RF - 1.25, 0.05, BLACK, s * (hw - 0.03), (1.25 + RF) / 2, z); // стойки
+      box(0.07, 0.05, CZ - L0, BLACK, s * (hw - 0.035), 1.27, (L0 + CZ) / 2);   // нижний край окон
+      glass(0.015, RF - 1.3, CZ - L0 - 0.08, s * (hw - 0.03), (1.25 + RF) / 2, (L0 + CZ) / 2); // боковое стекло
+    }
+    box(W - 0.3, 0.75, 0.35, BODY, 0, 0.93, L0 - 0.17);                   // нос («подбородок»)
+    box(W - 0.4, 0.05, 0.35, DARK, 0, 1.33, L0 - 0.17);
+    glass(W - 0.4, 0.015, 0.33, 0, 1.36, L0 - 0.17);                      // нижнее остекление носа
+    box(0.04, RF - 1.25, 0.04, BLACK, 0, (1.25 + RF) / 2, L0 - 0.02);     // средняя стойка лобового
+    box(W - 0.06, 0.04, 0.05, BLACK, 0, 2.6, L0 - 0.02);                  // поперечина лобового — выше глаз пилота (глаза на 2.12)
+    glass(W - 0.1, RF - 1.3, 0.015, 0, (1.3 + RF) / 2, L0 - 0.01);         // лобовое стекло
+    box(W - 0.4, 0.32, 0.25, 0x2a2c26, 0, 1.36, L0 + 0.2);                // приборная доска
+    box(W - 0.4, 0.04, 0.36, BLACK, 0, 1.54, L0 + 0.22);                  // козырёк над приборами
+    for (const x of [-0.6, -0.3, 0.3, 0.6]) box(0.12, 0.1, 0.012, 0x8ab070, x, 1.4, L0 + 0.07); // зеленоватые циферблаты
+    box(W - 0.2, 0.02, CZ - L0, DARK, 0, FL + 0.01, (L0 + CZ) / 2);        // пол кабины
+    for (const s of [-1, 1]) {
+      box(0.3, 0.44, 0.3, BLACK, s * 0.5, 0.97, -2.35);                   // основание кресла
+      box(0.5, 0.12, 0.5, SEAT, s * 0.5, 1.19, -2.35);                    // подушка (верх — 1.25)
+      box(0.5, 0.68, 0.1, SEAT, s * 0.5, 1.58, -2.05);                    // спинка
+      box(0.05, 0.45, 0.05, BLACK, s * 0.5, 1.0, -2.78).rotation.x = -0.2; // ручка управления
+    }
+
+    // ----- капот двигателей, редуктор, несущий винт -----
+    box(1.7, 0.62, 3.6, BODY, 0, RF + 0.31, -0.3);
+    box(1.72, 0.03, 3.62, DARK, 0, RF + 0.42, -0.3);                      // шов капота
+    for (const s of [-1, 1]) {
+      box(0.5, 0.42, 0.06, BLACK, s * 0.43, RF + 0.32, -2.12);            // воздухозаборники
+      box(0.28, 0.28, 0.55, 0x2a2a26, s * 0.92, RF + 0.3, 0.95).rotation.y = s * 0.25; // выхлопные трубы
+    }
+    box(1.0, 0.3, 1.2, DARK, 0, RF + 0.77, 0);                            // редуктор
+    box(0.2, 0.3, 0.2, BLACK, 0, HELI.rotorY - 0.12, 0);                  // вал винта
+    const rotor = new THREE.Group();
+    rotor.position.set(0, HELI.rotorY + 0.02, 0);
+    g.add(rotor);
+    box(0.55, 0.16, 0.55, METAL, 0, 0, 0, rotor);                         // втулка
+    const R = HELI.rotorR;
+    for (let k = 0; k < 5; k++) {
+      const piv = new THREE.Group();
+      piv.rotation.y = (k * Math.PI * 2) / 5;
+      rotor.add(piv);
+      box(0.3, 0.05, R - 0.25, 0x2a2c26, 0, 0.02, -(0.25 + (R - 0.25) / 2), piv); // лопасть
+    }
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(R, 40),
+      new THREE.MeshBasicMaterial({ color: 0x24261f, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    disc.rotation.x = -Math.PI / 2; disc.position.set(0, HELI.rotorY + 0.04, 0); disc.userData.glass = true; // остов — винт встал, круга нет
+    g.add(disc);
+
+    // ----- хвостовая балка, киль, стабилизатор, рулевой винт -----
+    box(0.8, 0.7, 2.3, BODY, 0, 2.5, L1 + 1.15);
+    box(0.6, 0.52, 2.3, BODY, 0, 2.56, L1 + 3.45);
+    box(0.62, 0.54, 0.4, TEAM, 0, 2.56, L1 + 3.0);                        // полоса цвета команды на балке
+    box(0.44, 0.4, T - 4.6, BODY, 0, 2.6, L1 + 4.6 + (T - 4.6) / 2);
+    box(0.1, 1.3, 0.6, BODY, 0, 3.25, L1 + T - 0.3);                      // киль
+    box(1.7, 0.05, 0.45, BODY, 0, 2.45, L1 + T - 1.1);                    // стабилизатор
+    const tail = new THREE.Group();
+    tail.position.set(-0.12, 3.45, L1 + T - 0.25);
+    g.add(tail);
+    box(0.08, 0.16, 0.16, METAL, 0, 0, 0, tail);
+    for (let k = 0; k < 3; k++) {
+      const piv = new THREE.Group();
+      piv.rotation.x = (k * Math.PI * 2) / 3;
+      tail.add(piv);
+      box(0.03, 1.1, 0.16, 0x2a2c26, -0.03, 0.6, 0, piv);
+    }
+
+    // ----- шасси: носовые колёса и два основных на подкосах -----
+    for (const s of [-1, 1]) box(0.14, 0.4, 0.4, BLACK, s * 0.13, 0.2, -2.7).userData.tire = true;
+    box(0.08, 0.4, 0.08, METAL, 0, 0.5, -2.7);
+    for (const s of [-1, 1]) {
+      box(0.22, 0.56, 0.56, BLACK, s * 1.5, 0.28, 0.9).userData.tire = true;
+      const t2 = box(0.22, 0.56, 0.56, BLACK, s * 1.5, 0.28, 0.9); t2.rotation.x = Math.PI / 4; t2.userData.tire = true;
+      box(0.24, 0.2, 0.2, METAL, s * 1.5, 0.28, 0.9);                     // диск
+      box(0.43, 0.08, 0.08, METAL, s * 1.32, 0.58, 0.9).rotation.z = -s * 0.62; // подкос к фюзеляжу
+      box(0.08, 0.35, 0.08, METAL, s * 1.5, 0.68, 0.9);                   // стойка к баку
+    }
+    g.userData.rotor = rotor;
+    g.userData.tail = tail;
+    g.userData.disc = disc;
+    return g;
+  },
+
   // Общие материалы по цвету (на все машины и ящики — их много, а цветов мало). Остов получает свои (makeWreck)
   mat(c) {
     if (!this.mats) this.mats = new Map();
@@ -490,27 +663,31 @@ const Car = {
   },
 
   buy(kind) {
-    const S = this.spec(kind), s = this.spawnSpot(S);
+    const S = this.spec(kind), s = S.air ? this.heliSpot(S) : this.spawnSpot(S);
     if (!s) return false;
-    const m = this.buildModel(Game.myTeam, kind);
-    App.scene.add(m);
-    const c = { kind, m, pos: new THREE.Vector3(s.x, s.y, s.z), yaw: s.yaw, speed: 0, steer: 0, vy: 0, sendT: 0, spin: 0, engine: null, cells: Inv.make(S.slots), cargoK: '' };
-    this.my[kind] = c;
-    this.place(c);
+    const c = this.make(kind, s.x, s.y, s.z, s.yaw);
     this.send(c, true);
     return true;
   },
 
-  // Вернуть свою машину на место (возвращение в бой после перезагрузки, resume.js)
-  restore(kind, p, yaw, cells) {
-    const S = this.spec(kind);
-    if (!S) return;
-    const m = this.buildModel(Game.myTeam, kind);
+  // Новая своя машина вида kind в точке (x, y, z): модель в сцену, в Car.my. У вертолёта ещё: скорость vel, винт rotor (0..1),
+  // наклон корпуса nose/bank (только вид; не tp — у машин соперника tp — «куда ехать»), air — в воздухе, hp — сколько пуль ещё выдержит, shade — тень на земле
+  make(kind, x, y, z, yaw) {
+    const S = this.spec(kind), m = this.buildModel(Game.myTeam, kind);
     App.scene.add(m);
-    const c = { kind, m, pos: new THREE.Vector3(p[0], p[1], p[2]), yaw, speed: 0, steer: 0, vy: 0, sendT: 0, spin: 0, engine: null, cells: Inv.make(S.slots), cargoK: '' };
-    (cells || []).forEach((it, i) => { if (i < c.cells.length) c.cells[i] = it; });
+    const c = { kind, m, pos: new THREE.Vector3(x, y, z), yaw, speed: 0, steer: 0, vy: 0, sendT: 0, spin: 0, engine: null, cells: Inv.make(S.slots), cargoK: '' };
+    if (S.air) Object.assign(c, { vel: new THREE.Vector3(), rotor: 0, blade: 0, nose: 0, bank: 0, air: false, hp: HELI.hp, smokeT: 0, shade: this.shadow() });
     this.my[kind] = c;
     this.place(c);
+    return c;
+  },
+
+  // Вернуть свою машину на место (возвращение в бой после перезагрузки, resume.js). Вертолёт в воздухе — сам сядет
+  restore(kind, p, yaw, cells) {
+    if (!this.spec(kind)) return;
+    const c = this.make(kind, p[0], p[1], p[2], yaw);
+    (cells || []).forEach((it, i) => { if (i < c.cells.length) c.cells[i] = it; });
+    if (c.vel) { const g = this.heliGround(c.pos.x, c.pos.y + 0.05, c.pos.z, c.yaw); c.air = g === null || g < c.pos.y - 0.05; c.rotor = c.air ? 1 : 0; }
   },
 
   // ---------- Сесть / выйти ----------
@@ -562,8 +739,9 @@ const Car = {
     P.vel.set(0, 0, 0);
     Game.breaking = null;
     Game.stopHeal();
-    if (!c.engine) c.engine = Sound.engine();
+    if (!c.engine) c.engine = this.spec(c).air ? Sound.heli() : Sound.engine();
     Sound.play('door');
+    if (this.spec(c).air) { this.seat(true); return; } // вертолёт (v1.56): подсказок на экране нет (решение владельца v1.06)
     if (this.driving && !this.told) { this.told = true; UI.feed('W/S — газ и тормоз, A/D — руль, Пробел — ручник, F — выйти'); }
     if (this.passenger && !this.toldPass) { this.toldPass = true; UI.feed('Пассажиром можно стрелять. ПКМ по другому месту — пересесть. F — выйти'); }
     this.seat(true);
@@ -582,7 +760,7 @@ const Car = {
     Game.breaking = null;
     Game.stopHeal();
     Sound.play('click');
-    if (this.driving && !this.told) { this.told = true; UI.feed('W/S — газ и тормоз, A/D — руль, Пробел — ручник, F — выйти'); }
+    if (this.driving && !this.told && !this.spec(c).air) { this.told = true; UI.feed('W/S — газ и тормоз, A/D — руль, Пробел — ручник, F — выйти'); }
     this.seat(true);
   },
 
@@ -597,9 +775,9 @@ const Car = {
     this.cur = null;
     const P = App.player;
     P.driving = false;
-    if (c.engine) c.engine.set(30, 0);
+    if (c.engine && !S.air) c.engine.set(30, 0); // у вертолёта винт ещё крутится — звук ведёт fly()
     if (silent) return;
-    const hw = CAR.width / 2 + 0.45, hl = S.length / 2 + 0.45;
+    const hw = this.wid(c) / 2 + 0.45, hl = S.length / 2 + 0.45;
     const side = Math.sign(sx);
     for (const [lx, lz] of [[side * hw, sz], [side * hw, 0], [-side * hw, sz], [-side * hw, 0], [0, hl], [0, -hl]]) {
       const p = this.toWorld(c.pos.x, c.pos.z, c.yaw, lx, lz);
@@ -617,20 +795,26 @@ const Car = {
   seat(full, dyaw = 0) {
     const c = this.cur, P = App.player, S = this.spec(c);
     const [lx, lz, dy] = S.SEATS[this.seatId] || S.SEATS.drive;
-    const s = this.toWorld(c.pos.x, c.pos.z, c.yaw, lx, lz);
-    P.pos.set(s.x, c.pos.y + dy, s.z); // ноги «на земле»: бёдра как раз на подушке (0.75), глаза — на PLAYER.eye
+    P.pos.copy(this.seatWorld(c, lx, dy, lz)); // ноги «на земле»: бёдра как раз на подушке (0.75), глаза — на PLAYER.eye
     P.vel.set(0, 0, 0);
     P.onGround = true;
     if (Drone.piloting()) return; // пассажир запустил дрон — камерой управляет дрон
-    App.camera.position.set(P.pos.x, P.pos.y + PLAYER.eye, P.pos.z);
+    App.camera.position.copy(this.seatWorld(c, lx, dy + PLAYER.eye, lz));
     if (full) App.camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
     else App.camera.rotation.y += dyaw;
+    if (S.air) App.camera.rotation.z += (c.bank || 0) * 0.7; // в вертолёте горизонт кренится вместе с ним
+  },
+
+  // Точка места в мире: (lx, lz) в осях машины, dy — над её низом. У вертолёта корпус наклоняется (nose, bank) — точка вместе с ним
+  seatWorld(c, lx, dy, lz) {
+    if (!c.nose && !c.bank) { const w = this.toWorld(c.pos.x, c.pos.z, c.yaw, lx, lz); return new THREE.Vector3(w.x, c.pos.y + dy, w.z); }
+    return new THREE.Vector3(lx, dy, lz).applyEuler(new THREE.Euler(c.nose, c.yaw, c.bank, 'YXZ')).add(c.pos);
   },
 
   // Всё убрать (новый раунд)
   clear() {
     this.exit(true);
-    for (const c of this.mine()) { this.closeChestOf(c); App.scene.remove(c.m); if (c.engine) c.engine.stop(); }
+    for (const c of this.mine()) { this.closeChestOf(c); App.scene.remove(c.m); if (c.engine) c.engine.stop(); if (c.shade) App.scene.remove(c.shade); }
     this.my = {};
     for (const t of [...this.others.keys()]) this.remove(t);
     for (const w of this.wrecks) App.scene.remove(w.m);
@@ -646,6 +830,7 @@ const Car = {
 
   drive(c, dt) {
     const G = Game, P = App.player, S = this.spec(c);
+    if (S.air) { this.fly(c, dt); return; } // вертолёт (v1.56) — своя физика
     if (this.cur === c && (!G.alive || G.phase === 'end')) this.exit(true);
     const inside = this.cur === c, drv = inside && this.driving;
     const ctl = drv && Input.locked && G.fighting() && !G.panelOpen();
@@ -697,7 +882,7 @@ const Car = {
     if (c.pos.y < VOID_Y) { // упала за мир (на всякий случай)
       if (inside) this.exit(true);
       this.closeChestOf(c);
-      App.scene.remove(c.m); if (c.engine) c.engine.stop();
+      App.scene.remove(c.m); if (c.engine) c.engine.stop(); if (c.shade) App.scene.remove(c.shade);
       delete this.my[c.kind];
       UI.feed(S.name + ' потерян');
       return;
@@ -718,8 +903,21 @@ const Car = {
   // Расставить части модели по состоянию машины
   place(c) {
     c.m.position.copy(c.pos);
-    c.m.rotation.y = c.yaw;
     const u = c.m.userData;
+    if (u.rotor) { // вертолёт: наклон корпуса, винты, размытый круг на оборотах, тень на земле
+      c.m.rotation.set(c.nose || 0, c.yaw, c.bank || 0, 'YXZ');
+      u.rotor.rotation.y = c.blade || 0;
+      u.tail.rotation.x = (c.blade || 0) * 2.6;
+      u.disc.material.opacity = Math.max(0, (c.rotor || 0) - 0.4) * 0.3;
+      if (c.shade) {
+        const gy = Drone.groundTop(c.pos.x, c.pos.z), h = c.pos.y - gy;
+        c.shade.position.set(c.pos.x, gy + 0.03, c.pos.z);
+        c.shade.material.opacity = 0.32 * Math.max(0, 1 - h / 40);
+        c.shade.visible = h > -0.5;
+      }
+      return;
+    }
+    c.m.rotation.y = c.yaw;
     u.wheels.forEach((w) => (w.rotation.x = c.spin || 0));
     u.front.forEach((p) => (p.rotation.y = c.steer || 0));
     u.steering.rotation.y = (c.steer || 0) * 3; // руль крутится вокруг своей оси: налево (A) — против часовой
@@ -727,11 +925,14 @@ const Car = {
   },
 
   send(c, moving) {
-    c.sendT = moving ? 1 / CAR.sendRate : 1; // стоит — раз в секунду (чтобы новый игрок тоже увидел)
+    c.sendT = moving || c.rotor > 0.05 ? 1 / CAR.sendRate : 1; // стоит — раз в секунду (чтобы новый игрок тоже увидел)
     if (!Net.peers || !Net.peers.size) return;
     const r = (v) => Math.round(v * 100) / 100;
-    Net.send({ t: 'car', kd: c.kind, p: [r(c.pos.x), r(c.pos.y), r(c.pos.z)], y: r(c.yaw), s: r(c.steer), v: r(c.speed),
-      d: this.cur === c && this.driving ? 1 : 0, k: c.cargoK || '' });
+    const m = { t: 'car', kd: c.kind, p: [r(c.pos.x), r(c.pos.y), r(c.pos.z)], y: r(c.yaw), s: r(c.steer), v: r(c.speed),
+      d: this.cur === c && this.driving ? 1 : 0, k: c.cargoK || '' };
+    // вертолёт (v1.56): r — обороты винта, pt/rl — наклон корпуса, a — в воздухе, vl — скорость (боты целятся с упреждением), hp — цел ли
+    if (c.vel) Object.assign(m, { r: r(c.rotor), pt: r(c.nose), rl: r(c.bank), a: c.air ? 1 : 0, vl: [r(c.vel.x), r(c.vel.y), r(c.vel.z)], hp: c.hp });
+    Net.send(m);
   },
 
   // Луч из глаз попал в машину c? → расстояние или null. b — только в эту коробку (в осях машины)
@@ -743,9 +944,9 @@ const Car = {
     const ox = origin.x - c.pos.x, oz = origin.z - c.pos.z;
     const o = new THREE.Vector3(ox * co + oz * s, origin.y - c.pos.y, -ox * s + oz * co);
     const d = new THREE.Vector3(dir.x * co + dir.z * s, dir.y, -dir.x * s + dir.z * co);
-    const hw = CAR.width / 2, hl = S.length / 2;
-    // без коробки — вся машина: низ на всю длину (+ кабина до крыши у пикапа)
-    const boxes = b ? [b] : [[-hw, 0.1, -hl, hw, 1.3, hl]];
+    const hw = this.wid(c) / 2, hl = S.length / 2;
+    // без коробки — вся машина: низ на всю длину (+ кабина до крыши у пикапа; у вертолёта — свои коробки HIT)
+    const boxes = b ? [b] : S.HIT || [[-hw, 0.1, -hl, hw, 1.3, hl]];
     if (!b && S.CAB) boxes.push([-hw, 1.2, S.CAB.z0, hw, S.roof, S.CAB.z1]);
     const ray = new THREE.Ray(o, d);
     let best = null;
@@ -764,7 +965,7 @@ const Car = {
       // сидим: что ближе по лучу — хранилище или другое место (на нём ПКМ — пересесть, v0.91)
       const S = this.spec(c);
       let best = null, bd = Math.min(blockDist, reach);
-      const cd = this.rayHit(eye, dir, reach, c, S.CHEST_BOX);
+      const cd = S.CHEST_BOX ? this.rayHit(eye, dir, reach, c, S.CHEST_BOX) : null; // у вертолёта хранилища нет
       if (cd !== null && cd < bd) { best = 'chest'; bd = cd; }
       for (const [k, b] of Object.entries(S.SEAT_BOX)) {
         if (k === this.seatId) continue;
@@ -780,14 +981,14 @@ const Car = {
     for (const m of this.mine()) {
       const d = this.rayHit(eye, dir, reach, m);
       if (d === null || d >= md) continue;
-      mine = m; md = d; chest = this.rayHit(eye, dir, reach, m, this.spec(m).CHEST_BOX) !== null;
+      mine = m; md = d; chest = !!this.spec(m).CHEST_BOX && this.rayHit(eye, dir, reach, m, this.spec(m).CHEST_BOX) !== null;
     }
     if (mine) { if (chest) this.openChest(mine); else this.enter(mine); return true; }
     for (const o of this.others.values()) {
       const od = this.rayHit(eye, dir, reach, o);
       if (od === null || od >= blockDist) continue;
-      const cd = this.rayHit(eye, dir, reach, o, this.spec(o).CHEST_BOX);
-      UI.feed(cd !== null ? 'Это чужое' : 'Это чужая машина'); Sound.play('deny'); return true;
+      const cd = this.spec(o).CHEST_BOX ? this.rayHit(eye, dir, reach, o, this.spec(o).CHEST_BOX) : null;
+      UI.feed(cd !== null ? 'Это чужое' : this.spec(o).air ? 'Это чужой вертолёт' : 'Это чужая машина'); Sound.play('deny'); return true;
     }
     return false;
   },
@@ -815,6 +1016,13 @@ const Car = {
     o.tp.set(...m.p); o.tyaw = m.y; o.steer = m.s || 0; o.speed = m.v || 0; o.drv = m.d;
     o.kinds = typeof m.k === 'string' ? m.k.slice(0, this.spec(o).slots) : ''; // ящики в его кузове
     o.seen = performance.now();
+    if (this.spec(o).air) { // вертолёт (v1.56): винт, наклон, в воздухе ли, скорость, повреждения
+      if (!o.vel) Object.assign(o, { vel: new THREE.Vector3(), rotor: 0, blade: 0, nose: 0, bank: 0, tnose: 0, tbank: 0, air: false, hp: HELI.hp, smokeT: 0, shade: this.shadow() });
+      o.rotor = m.r || 0; o.tnose = m.pt || 0; o.tbank = m.rl || 0; o.air = !!m.a; o.hp = m.hp === undefined ? HELI.hp : m.hp;
+      if (Array.isArray(m.vl)) o.vel.set(m.vl[0], m.vl[1], m.vl[2]);
+      if (o.rotor > 0.02 && !o.engine) o.engine = Sound.heli();
+      return;
+    }
     if (o.drv && !o.engine) o.engine = Sound.engine();
   },
 
@@ -823,6 +1031,7 @@ const Car = {
     if (!o) return;
     App.scene.remove(o.m);
     if (o.engine) o.engine.stop();
+    if (o.shade) App.scene.remove(o.shade);
     this.others.delete(key);
   },
 
@@ -847,6 +1056,15 @@ const Car = {
       let dy = o.tyaw - o.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       o.yaw += dy * k;
       o.spin -= o.speed * dt / 0.42;
+      if (o.vel) { // вертолёт: наклон плавно, винт крутится по оборотам, подбит — дымит
+        o.nose += (o.tnose - o.nose) * k; o.bank += (o.tbank - o.bank) * k;
+        o.blade += o.rotor * HELI_BLADE * dt;
+        this.place(o);
+        Soldiers.seatIn(o.team, o);
+        this.damageSmoke(o, dt);
+        if (o.engine) o.engine.set(o.rotor, 0.9 * Sound.far({ x: o.pos.x - 0.5, y: o.pos.y + 2, z: o.pos.z - 0.5 }, HELI.hear));
+        continue;
+      }
       this.place(o);
       Soldiers.seatIn(o.team, o); // его рядовые в машине (v0.93)
       if (o.engine) o.engine.set(32 + 7 * Math.abs(o.speed), o.drv ? 0.4 * Sound.far({ x: o.pos.x - 0.5, y: o.pos.y - 0.5, z: o.pos.z - 0.5 }, 40) : 0);
@@ -860,7 +1078,7 @@ const Car = {
     const list = [];
     const add = (c, wreck) => {
       const S = this.spec(c), low = wreck ? 0.25 : 0;
-      list.push({ pos: c.pos, yaw: c.yaw, len: S.length, top: 1.25 - low, cab: S.CAB ? S.roof - low : null, cz0: S.CAB && S.CAB.z0, cz1: S.CAB && S.CAB.z1 });
+      list.push({ pos: c.pos, yaw: c.yaw, len: S.length, w: S.width || CAR.width, top: (S.air ? S.roof : 1.25) - low, cab: S.CAB ? S.roof - low : null, cz0: S.CAB && S.CAB.z0, cz1: S.CAB && S.CAB.z1 });
     };
     for (const c of this.mine()) add(c);
     for (const o of this.others.values()) add(o);
@@ -875,7 +1093,7 @@ const Car = {
     for (const c of this.solids()) {
       const dx = px - c.pos.x, dz = pz - c.pos.z, co = Math.cos(c.yaw), si = Math.sin(c.yaw);
       const lx = dx * co - dz * si, lz = dx * si + dz * co;
-      if (Math.abs(lx) >= CAR.width / 2 + hw || Math.abs(lz) >= c.len / 2 + hw) continue;
+      if (Math.abs(lx) >= c.w / 2 + hw || Math.abs(lz) >= c.len / 2 + hw) continue;
       const bottom = c.pos.y + 0.1, top = c.pos.y + this.topAt(c, lz, hw);
       if (py >= top || py + H <= bottom) continue;
       if (!res) res = { top, bottom, x0: px + hw, x1: px - hw, z0: pz + hw, z1: pz - hw };
@@ -894,7 +1112,7 @@ const Car = {
       let lx = dx * co - dz * si, lz = dx * si + dz * co;
       const top = c.pos.y + this.topAt(c, lz, hw);
       if (p.y >= top - 0.35 || p.y + PLAYER.height <= c.pos.y + 0.1) continue; // стоишь на ней — не толкаем
-      const ex = CAR.width / 2 + hw - Math.abs(lx), ez = c.len / 2 + hw - Math.abs(lz);
+      const ex = c.w / 2 + hw - Math.abs(lx), ez = c.len / 2 + hw - Math.abs(lz);
       if (ex <= 0 || ez <= 0) continue;
       if (ex < ez) lx += Math.sign(lx || 1) * (ex + 0.01); else lz += Math.sign(lz || 1) * (ez + 0.01);
       const w = this.toWorld(c.pos.x, c.pos.z, c.yaw, lx, lz);
@@ -933,7 +1151,7 @@ const Car = {
   },
 
   // Моя машина вида kind подбита: кто в ней — погибает, машина — в остов. byEnemy — подбил соперник
-  destroyMine(kind, byEnemy) {
+  destroyMine(kind, byEnemy, how) {
     const c = this.my[kind];
     if (!c) return;
     const S = this.spec(c), inside = this.cur === c;
@@ -943,19 +1161,23 @@ const Car = {
     Soldiers.carBurned(byEnemy ? Game.enemyTeam() : -1, kind); // рядовые в машине сгорают тоже (v0.93)
     delete this.my[kind];
     if (c.engine) c.engine.stop();
+    if (c.shade) App.scene.remove(c.shade);
+    if (S.air) { const at = c.pos.clone(); at.y += 2; Game.bigFireball(at); Sound.play('boom', { x: at.x - 0.5, y: at.y - 0.5, z: at.z - 0.5 }); }
     this.makeWreck(c.m, c.pos, c.yaw, kind);
     const r = (v) => Math.round(v * 100) / 100;
     Net.send({ t: 'carWreck', kd: kind, p: [r(c.pos.x), r(c.pos.y), r(c.pos.z)], y: r(c.yaw) });
     const nm = S.name.toLowerCase();
-    UI.feed((byEnemy ? `Твой ${nm} подбили — он горит!` : `${S.name} сгорел.`) + (lost ? ' Вещи в нём сгорели вместе с ним.' : ''));
-    if (inside && Game.alive && Game.fighting()) { Game.hp = 0; Game.die(byEnemy, 'сгорел в машине'); }
+    UI.feed(S.air ? (byEnemy ? `Твой ${S.name} сбит!` : `${S.name} разбился.`)
+      : (byEnemy ? `Твой ${nm} подбили — он горит!` : `${S.name} сгорел.`) + (lost ? ' Вещи в нём сгорели вместе с ним.' : ''));
+    if (inside && Game.alive && Game.fighting()) { Game.hp = 0; Game.die(byEnemy, how || (S.air ? 'погиб в вертолёте' : 'сгорел в машине')); }
   },
 
   // Соперник сообщил: его машина сгорела вот здесь
   onWreck(m, team) {
     const kind = this.KIND[m.kd] ? m.kd : 'jeep', key = team + ':' + kind;
     let o = this.others.get(key);
-    if (o) { this.others.delete(key); if (o.engine) o.engine.stop(); }
+    if (o) { this.others.delete(key); if (o.engine) o.engine.stop(); if (o.shade) App.scene.remove(o.shade); }
+    if (this.spec(kind).air) { const at = new THREE.Vector3(m.p[0], m.p[1] + 2, m.p[2]); Game.bigFireball(at); Sound.play('boom', { x: at.x - 0.5, y: at.y - 0.5, z: at.z - 0.5 }); }
     else { o = { kind, m: this.buildModel(team, kind) }; App.scene.add(o.m); if (o.m.userData.cargo) this.cargo(o, typeof m.k === 'string' ? m.k : ''); }
     this.makeWreck(o.m, new THREE.Vector3(...m.p), m.y, kind);
   },
@@ -975,8 +1197,10 @@ const Car = {
     const lift = 0.24; // без шин — на дисках, ниже
     model.position.set(pos.x, pos.y - lift, pos.z);
     model.rotation.set((Math.random() - 0.5) * 0.06, yaw, (Math.random() - 0.5) * 0.08); // чуть перекосило
-    model.userData.steering.rotation.y = 0;
-    this.wrecks.push({ kind, m: model, pos: pos.clone(), yaw, t: 0, fireT: 0, smokeT: 0, crackT: 0 });
+    if (model.userData.steering) model.userData.steering.rotation.y = 0;
+    const w = { kind, m: model, pos: pos.clone(), yaw, t: 0, fireT: 0, smokeT: 0, crackT: 0 };
+    if (this.spec(kind).air) { w.fall = true; w.vy = 0; w.lift = lift; } // сбитый вертолёт падает, крутясь (updateWrecks)
+    this.wrecks.push(w);
   },
 
   // Огонь и дым над остовами. Первые CAR.burnTime секунд горит, потом тлеет (только дымит) — и так до конца матча
@@ -984,6 +1208,17 @@ const Car = {
     const cam = App.camera.position, rnd = () => Math.random() - 0.5;
     for (const w of this.wrecks) {
       w.t += dt;
+      if (w.fall) { // вертолёт (v1.56): падает до земли, крутясь, у земли — второй взрыв
+        w.vy = Math.max(-40, w.vy - CAR.gravity * dt);
+        const g = this.heliGround(w.pos.x, w.pos.y + 0.05, w.pos.z, w.yaw), ny = w.pos.y + w.vy * dt;
+        w.yaw += dt * 2.2;
+        if ((g !== null && ny <= g) || ny < 0) {
+          w.pos.y = g !== null ? g : 0; w.fall = false;
+          const at = w.pos.clone(); at.y += 1.2; Game.bigFireball(at); Sound.play('crash', { x: at.x - 0.5, y: at.y, z: at.z - 0.5 });
+        } else w.pos.y = ny;
+        w.m.position.set(w.pos.x, w.pos.y - w.lift, w.pos.z);
+        w.m.rotation.y = w.yaw;
+      }
       if (cam.distanceTo(w.pos) > 90) continue; // далеко — не тратим силы на частицы
       const burning = w.t < CAR.burnTime, F = this.spec(w).fire;
       // где горит: под капотом, на сиденьях, сзади (в осях машины; y — над землёй)
@@ -1010,6 +1245,217 @@ const Car = {
           2.5 + Math.random() * 1.5, 2.2, new THREE.Vector3(rnd() * 0.5 + 0.3, 1.1 + Math.random() * 0.6, rnd() * 0.5));
       }
     }
+  },
+
+  // ============================================================
+  // ВЕРТОЛЁТ Ми-8 (v1.56): место у базы, полёт, столкновения, пули, тень
+  // ============================================================
+
+  // Тень под вертолётом на земле — по ней видно высоту, когда садишься
+  shadow() {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(3.6, 24),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    App.scene.add(m);
+    return m;
+  },
+
+  // Место у базы под открытым небом: ровно под колёсами, корпус и винт ни во что не упираются, и есть куда взлететь
+  // (в ангаре винт влезает, а подняться уже некуда — туда не ставим). Ищем кольцами всё дальше от возрождения
+  heliSpot(S) {
+    const sp = MAP.spawns[Game.myTeam], P = App.player, yaw = sp.yaw, R = HELI.rotorR + 1;
+    for (let r = 10; r <= 70; r += 2)
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        const x = sp.x + Math.cos(a) * r, z = sp.z + Math.sin(a) * r;
+        if (x < R || x > WORLD.X - R || z < R || z > WORLD.Z - R) continue;
+        if (Math.hypot(P.pos.x - x, P.pos.z - z) < 5) continue;
+        if (this.mine().some((c) => Math.hypot(c.pos.x - x, c.pos.z - z) < R + this.spec(c).length / 2)) continue;
+        const g = this.heliGround(x, sp.y + 3, z, yaw);
+        if (g === null || Math.abs(g - sp.y) > 2) continue;
+        if (S.gear.some(([lx, lz]) => { const p = this.toWorld(x, z, yaw, lx, lz), t = this.supportAt(p.x, p.z, g + 0.01); return t === null || g - t > 0.6; })) continue;
+        if ([0, 3, 7].some((up) => this.heliHits(x, g + 0.02 + up, z, yaw).some((h) => h))) continue;
+        return { x, y: g, z, yaw };
+      }
+    return null;
+  },
+
+  // Точки корпуса для столкновений с блоками (в осях вертолёта, один раз): корпус, колёса, капот, хвост с килем, круг винта
+  heliSamples() {
+    const S = this.KIND.heli;
+    if (S.samples) return S.samples;
+    const L = [], hw = S.width / 2 - 0.05, hl = S.length / 2 - 0.05;
+    for (const y of [0.6, 1.7, 2.85]) for (let i = 0; i < 5; i++) for (let j = 0; j < 9; j++)
+      L.push([-hw + (2 * hw * i) / 4, y, -hl + (2 * hl * j) / 8]);
+    for (const [x, z] of S.gear) L.push([x, 0.15, z]);
+    for (const x of [-0.8, 0, 0.8]) for (const z of [-2, -0.3, 1.4]) L.push([x, 3.5, z]);
+    for (let k = 0; k < 8; k++) L.push([0, 2.5, S.length / 2 + 0.4 + (k * (HELI.tail - 0.6)) / 7]);
+    L.push([0, 3.8, S.length / 2 + HELI.tail - 0.3]);
+    for (const [r, n] of [[HELI.rotorR - 0.1, 16], [HELI.rotorR * 0.52, 8]])
+      for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; L.push([Math.cos(a) * r, HELI.rotorY + 0.02, Math.sin(a) * r]); }
+    return (S.samples = L);
+  },
+  // Какие точки упёрлись в блоки, если вертолёт стоит в (x, y, z) с поворотом yaw
+  heliHits(x, y, z, yaw) {
+    return this.heliSamples().map(([lx, h, lz]) => { const p = this.toWorld(x, z, yaw, lx, lz); return this.solidAt(p.x, y + h, p.z); });
+  },
+  // Земля под колёсами: самая высокая опора не выше top (null — под колёсами пусто на 8 блоков вниз)
+  heliGround(x, top, z, yaw) {
+    let g = null;
+    for (const [lx, lz] of this.KIND.heli.gear) {
+      const p = this.toWorld(x, z, yaw, lx, lz), t = this.supportAt(p.x, p.z, top);
+      if (t !== null && (g === null || t > g)) g = t;
+    }
+    return g;
+  },
+
+  // Каждый кадр: свой вертолёт летит
+  fly(c, dt) {
+    const G = Game, P = App.player, S = this.spec(c), H = HELI;
+    if (this.cur === c && (!G.alive || G.phase === 'end')) this.exit(true);
+    const inside = this.cur === c, drv = inside && this.driving;
+    const ctl = drv && Input.locked && G.fighting() && !G.panelOpen();
+    // винт: пилот на месте — раскручивается; в воздухе крутится всегда (садится сам); на земле без пилота — встаёт
+    c.rotor = drv || c.air ? Math.min(1, c.rotor + dt / H.spinUp) : Math.max(0, c.rotor - dt / H.spinDown);
+    const lift = c.rotor >= H.liftAt;
+    // ----- чего хочет пилот: скорость want и куда нос -----
+    const f = this.fwd(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw); // нос и правый борт
+    let wx = 0, wy = 0, wz = 0, turnTo = null;
+    if (ctl && lift) {
+      const fw = (Input.down('KeyW') ? 1 : 0) - (Input.down('KeyS') ? 1 : 0);
+      const sd = (Input.down('KeyD') ? 1 : 0) - (Input.down('KeyA') ? 1 : 0);
+      const up = (Input.down('Space') ? 1 : 0) - (Input.down('KeyC') ? 1 : 0);
+      const sp = fw > 0 ? H.maxSpeed * Math.cos(P.pitch) : H.back;          // смотришь вниз/вверх — часть скорости в высоту
+      wx = f.x * fw * sp + rx * sd * H.side;
+      wz = f.z * fw * sp + rz * sd * H.side;
+      wy = up * H.climb + (fw > 0 ? Math.sin(P.pitch) * H.maxSpeed * H.pitchClimb : 0);
+      wy = Math.max(-H.dive, Math.min(H.climb * 1.3, wy));
+      if (!c.air && wy <= 0 && (fw || sd)) wy = H.climb * 0.6;              // стоит на земле, а хочет лететь — сперва оторваться
+      turnTo = P.yaw;
+    } else if (c.air) wy = lift ? -H.autoDescend : 0;                        // без пилота — плавно вниз
+    // ----- скорость догоняет желаемую (инерция). Нет подъёмной силы в воздухе — падает -----
+    const k = 1 - Math.exp(-H.resp * dt);
+    c.vel.x += (wx - c.vel.x) * k;
+    c.vel.z += (wz - c.vel.z) * k;
+    if (c.air && !lift) c.vel.y = Math.max(-40, c.vel.y - CAR.gravity * dt);
+    else c.vel.y += (wy - c.vel.y) * Math.min(1, k * 1.6);
+    if (!c.air && c.vel.y <= 0) { c.vel.set(0, 0, 0); }                    // стоит — не ползёт по земле
+    if (c.pos.y + H.rotorY > WORLD.Y - 1 && c.vel.y > 0) c.vel.y = 0;      // потолок мира
+    // ----- поворот носа за взглядом (не крутится, если винт упрётся) -----
+    const yaw0 = c.yaw;
+    let before = this.heliHits(c.pos.x, c.pos.y, c.pos.z, c.yaw);
+    if (turnTo !== null) {
+      let d = turnTo - c.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      const ny = c.yaw + Math.max(-H.turn * dt, Math.min(H.turn * dt, d));
+      const after = this.heliHits(c.pos.x, c.pos.y, c.pos.z, ny);
+      if (!after.some((h, i) => h && !before[i])) { c.yaw = ny; before = after; }
+    }
+    // ----- двигаемся мелкими шагами: сначала по горизонтали, потом по высоте -----
+    const len = c.vel.length() * dt, steps = Math.max(1, Math.ceil(len / 0.3)), sdt = dt / steps;
+    let crash = false, bumped = false;
+    const fresh = (a, b) => a.some((h, i) => h && !b[i]); // новое касание (поставили блок прямо в вертолёт — выберется)
+    for (let i = 0; i < steps && !crash; i++) {
+      const hx = c.vel.x * sdt, hz = c.vel.z * sdt;
+      if (hx || hz) {
+        const after = this.heliHits(c.pos.x + hx, c.pos.y, c.pos.z + hz, c.yaw);
+        if (fresh(after, before)) {
+          if (Math.hypot(c.vel.x, c.vel.z) > H.crash) crash = true;
+          c.vel.x *= -H.bump; c.vel.z *= -H.bump; bumped = true;
+        } else { c.pos.x += hx; c.pos.z += hz; before = after; }
+      }
+      const dy = c.vel.y * sdt, g = this.heliGround(c.pos.x, c.pos.y + 0.05, c.pos.z, c.yaw);
+      if (dy <= 0 && g !== null && c.pos.y + dy <= g) {                      // колёса коснулись земли
+        if (c.air && c.vel.y < -H.crash) crash = true;
+        if (c.air && !crash) Sound.play('door', { x: c.pos.x - 0.5, y: c.pos.y, z: c.pos.z - 0.5 });
+        c.pos.y = g; c.vel.y = 0; c.air = false;
+      } else if (dy) {
+        const after = this.heliHits(c.pos.x, c.pos.y + dy, c.pos.z, c.yaw);
+        if (fresh(after, before)) { if (Math.abs(c.vel.y) > H.crash) crash = true; c.vel.y = 0; bumped = true; }
+        else { c.pos.y += dy; before = after; c.air = true; }
+      } else if (g === null || g < c.pos.y - 0.02) c.air = true;             // под ним сломали землю — повис/опускается
+    }
+    if (crash) { Sound.play('crash', { x: c.pos.x - 0.5, y: c.pos.y + 1, z: c.pos.z - 0.5 }); this.destroyMine(c.kind, false, 'разбился на вертолёте'); return; }
+    if (bumped) { Sound.play('crash', drv ? undefined : { x: c.pos.x - 0.5, y: c.pos.y + 1, z: c.pos.z - 0.5 }); if (drv) P.shake = 0.04; }
+    // ----- вид: нос клюёт вперёд на скорости, корпус кренится вбок и в поворот -----
+    const vf = c.vel.x * f.x + c.vel.z * f.z, vs = c.vel.x * rx + c.vel.z * rz;
+    let dyaw = c.yaw - yaw0; dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    const tk = Math.min(1, dt * 3);
+    c.nose += (-(vf / H.maxSpeed) * 0.16 - c.nose) * tk;
+    c.bank += (-(vs / H.side) * 0.12 + (dyaw / Math.max(dt, 1e-3)) * 0.06 - c.bank) * tk;
+    if (!c.air) { c.nose *= 1 - tk; c.bank *= 1 - tk; }
+    c.speed = Math.hypot(c.vel.x, c.vel.z);
+    c.blade += c.rotor * HELI_BLADE * dt;
+    this.place(c);
+    Soldiers.seatIn(Game.myTeam, c);
+    this.damageSmoke(c, dt);
+    if (c.engine) c.engine.set(c.rotor, inside ? 0.32 : 0.9 * Sound.far({ x: c.pos.x - 0.5, y: c.pos.y + 2, z: c.pos.z - 0.5 }, H.hear));
+    if (!c.engine && c.rotor > 0.02) c.engine = Sound.heli();
+    if (c.engine && c.rotor <= 0 && !inside) { c.engine.stop(); c.engine = null; }
+    if (inside) this.seat(false, 0); // взгляд не крутим: нос сам догоняет взгляд
+    if ((c.sendT -= dt) <= 0) this.send(c, c.air || c.rotor > 0.05);
+  },
+
+  // Подбитый пулями (меньше половины запаса) — из-под капота тянется дым
+  damageSmoke(c, dt) {
+    if (c.hp > HELI.hp / 2) return;
+    c.smokeT += dt * (c.hp < HELI.hp / 4 ? 10 : 5);
+    while (c.smokeT >= 1) {
+      c.smokeT -= 1;
+      const p = this.seatWorld(c, (Math.random() - 0.5) * 0.8, 3.6, 0.6 + Math.random());
+      Game.puff(p, 0.4 + Math.random() * 0.3, c.hp < HELI.hp / 4 ? 0x1e1c1a : 0x4a4844, 1.6 + Math.random(), 1.8,
+        new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.2, (Math.random() - 0.5) * 0.6));
+    }
+  },
+
+  // Сидит ли тот, кто стоит в pos, в летящем вертолёте команды team? Тогда пуля, попавшая в него, бьёт в вертолёт
+  // (корпус не пробивают): Game.mobShotMe / soldierShotMe и Soldiers.damage отдают её в Car.shot с весом HELI.aiDmg
+  sheltered(team, pos) {
+    const near = (c) => c.air && c.vel && Math.hypot(c.pos.x - pos.x, c.pos.z - pos.z) < 4 && pos.y - c.pos.y > -0.5 && pos.y - c.pos.y < 3;
+    if (team === Game.myTeam) return this.mine().some(near);
+    for (const o of this.others.values()) if (o.team === team && near(o)) return true;
+    return false;
+  },
+
+  // Мой вертолёт в воздухе? (рядовые в нём не выпрыгивают, пока не сядет)
+  aloft(kind) { const c = this.my[kind]; return !!c && !!c.air; },
+
+  // Пуля попала в мой вертолёт вида kind (byEnemy — стрелял соперник/бот). Кончился запас — сбит
+  shot(kind, byEnemy, dmg = 1) {
+    const c = this.my[kind];
+    if (!c || !c.vel) return;
+    c.hp = Math.round((c.hp - Math.max(0, Math.min(1, dmg))) * 100) / 100; // dmg — доля пули игрока (боты и рядовые — HELI.aiDmg)
+    Sound.impact(B.METAL, { x: c.pos.x - 0.5, y: c.pos.y + 1.5, z: c.pos.z - 0.5 });
+    if (c.hp <= HELI.hp / 2 && c.hp + Math.max(0, Math.min(1, dmg)) > HELI.hp / 2) UI.feed(`${this.spec(c).name} подбит — дымит`);
+    if (c.hp <= 0) this.destroyMine(kind, byEnemy, 'сбит в вертолёте');
+    else c.sendT = 0;
+  },
+
+  // Луч пули упёрся в вертолёт (чужой или мой, если я не в нём — огонь по своим разрешён)? → { team, kind, dist } или null
+  shotRay(origin, dir, maxDist) {
+    let best = null;
+    const test = (c, team) => {
+      if (!this.spec(c).air) return;
+      const d = this.rayHit(origin, dir, maxDist, c);
+      if (d !== null && (!best || d < best.dist)) best = { team, kind: c.kind, dist: d };
+    };
+    for (const c of this.mine()) if (c !== this.cur) test(c, Game.myTeam);
+    for (const o of this.others.values()) test(o, o.team);
+    return best;
+  },
+
+  // Вертолёты в воздухе — для ботов и рядовых: стреляют по ним, как по дронам (Drone.airborne → aiSpot/aiShoot)
+  airborne(list) {
+    const add = (c, team, mine) => {
+      if (!c.air || !c.vel) return;
+      list.push({ id: 'H' + team, team, pos: new THREE.Vector3(c.pos.x, c.pos.y + 1.7, c.pos.z), vel: c.vel, mine, r: HELI.hitR, range: HELI.aiRange, every: HELI.aiEvery, heli: c.kind });
+    };
+    for (const c of this.mine()) add(c, Game.myTeam, true);
+    for (const o of this.others.values()) add(o, o.team, false);
+  },
+  // Бот или рядовой попал в вертолёт t (из airborne): мой — считаю сам, чужой — сообщаю хозяину
+  aiHit(t) {
+    if (t.mine) this.shot(t.heli, true, HELI.aiDmg);
+    else Net.send({ t: 'carShot', team: t.team, kd: t.heli, d: HELI.aiDmg });
   },
 };
 // Числа видов (имя, цена, длина, база, крыша) — из CARS в config.js

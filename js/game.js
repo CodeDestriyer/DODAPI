@@ -546,6 +546,8 @@ const Game = {
     if (sol && sol.dist < dist) { dist = sol.dist; target = { kind: 'sol', s: sol.s }; }
     const dr = Drone.rayHit(eye, dir, dist); // вражеский FPV-дрон — можно сбить
     if (dr && dr.dist < dist) { dist = dr.dist; target = { kind: 'drone', id: dr.id, shahed: dr.shahed }; }
+    const hh = Car.shotRay(eye, dir, dist); // вертолёт (v1.56): пули его не пробивают, HELI.hp попаданий — сбит
+    if (hh && hh.dist < dist) { dist = hh.dist; target = { kind: 'heli', team: hh.team, kd: hh.kind }; }
     const mh = Mines.rayHit(eye, dir, dist); // мина — обезвредить выстрелами (v1.38)
     if (mh && mh.dist < dist) { dist = mh.dist; target = { kind: 'mine', mn: mh.mn }; }
     const end = eye.clone().addScaledVector(dir, dist);
@@ -570,6 +572,14 @@ const Game = {
       else Net.send({ t: 'fpvHit', id: target.id });
       UI.hitMarker(false); Sound.play('hitmark');
       UI.feed(target.shahed ? `Попал в ${SHAHED.name.toLowerCase()}!` : 'Вражеский дрон сбит!'); // шахед держит SHAHED.hp попаданий
+      if (this.ammo[id] === 0) this.reload();
+      return;
+    }
+    if (target.kind === 'heli') { // мой — считаю сам (огонь по своим), чужой — хозяину 'carShot'
+      if (target.team === this.myTeam) Car.shot(target.kd, false);
+      else Net.send({ t: 'carShot', team: target.team, kd: target.kd });
+      UI.hitMarker(false); Sound.play('hitmark');
+      Sound.impact(B.METAL, { x: end.x - 0.5, y: end.y - 0.5, z: end.z - 0.5 });
       if (this.ammo[id] === 0) this.reload();
       return;
     }
@@ -1236,6 +1246,7 @@ const Game = {
   // В нас попал рядовой. team — чей он (свой — это огонь по своим), from — где стоит
   soldierShotMe(dmg, from, team) {
     if (!this.alive || !this.fighting()) return;
+    if (Car.cur && Car.sheltered(this.myTeam, App.player.pos)) { Car.shot(Car.cur.kind, team !== this.myTeam, HELI.aiDmg); return; } // в летящем вертолёте — пуля в корпус (v1.56)
     const own = team === this.myTeam;
     this.hp -= dmg;
     this.lastHitAt = this.time;
@@ -1280,6 +1291,7 @@ const Game = {
   // В нас попал боевик. from — где он стоит (толкнёт от него)
   mobShotMe(dmg, from, head) {
     if (!this.alive || (this.phase !== 'play' && this.phase !== 'solo')) return;
+    if (Car.cur && Car.sheltered(this.myTeam, App.player.pos)) { Car.shot(Car.cur.kind, true, HELI.aiDmg); return; } // в летящем вертолёте — пуля в корпус (v1.56)
     if (head && this.time - (this.headMsgT || -9) > 3) { this.headMsgT = this.time; UI.feed('💥 Попали в голову!'); }
     this.hp -= dmg;
     this.lastHitAt = this.time;
@@ -1578,7 +1590,7 @@ const Game = {
       return;
     }
     if (plan.car) {
-      if (!Car.buy(item.car)) { UI.shopMsg('У базы нет места для машины'); UI.shopResult(i, false); Sound.play('deny'); return; }
+      if (!Car.buy(item.car)) { UI.shopMsg(CARS[item.car].air ? 'У базы нет места для вертолёта' : 'У базы нет места для машины'); UI.shopResult(i, false); Sound.play('deny'); return; }
       this.pay(item.cost.coin);
       UI.shopMsg(CARS[item.car].name + ' ждёт у базы');
       UI.feed(CARS[item.car].name + ' ждёт у базы');
@@ -1677,6 +1689,9 @@ const Game = {
         break;
       case 'carHit': // соперник попал ракетой/дроном прямо в мою машину (v0.86) — сгорает, я в ней — тоже
         if (m.team === this.myTeam) Car.destroyMine(m.kd || (Car.cur ? Car.cur.kind : 'jeep'), true);
+        break;
+      case 'carShot': // соперник (или его рядовой) попал пулей в мой вертолёт (v1.56)
+        if (m.team === this.myTeam) Car.shot(m.kd || 'heli', true, typeof m.d === 'number' ? m.d : 1); // d — доля пули (рядовой — HELI.aiDmg)
         break;
       case 'carWreck': // машина соперника сгорела — остов вот здесь (v0.86)
         Car.onWreck(m, this.enemyTeam());

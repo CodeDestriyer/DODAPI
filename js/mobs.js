@@ -982,7 +982,7 @@ const Mobs = {
     m.droneAim += dt;
     if ((m.droneReact -= dt) > 0) return true;
     if ((m.droneFireT -= dt) <= 0) {
-      m.droneFireT = FPV.aiFireEvery * (0.8 + Math.random() * 0.4);
+      m.droneFireT = (t.every || FPV.aiFireEvery) * (0.8 + Math.random() * 0.4); // по вертолёту — реже (HELI.aiEvery)
       const i = this.list.indexOf(m), r = Drone.aiShoot(eye, t, m.droneAim, true);
       const e = [r.end.x, r.end.y, r.end.z].map((v) => Math.round(v * 100) / 100);
       this.shotFx(i, e);

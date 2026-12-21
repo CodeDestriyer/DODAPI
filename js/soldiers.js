@@ -458,7 +458,7 @@ const Soldiers = {
       const co = Math.cos(c.yaw), si = Math.sin(c.yaw);
       for (let x = cx - R; x <= cx + R; x++) for (let z = cz - R; z <= cz + R; z++) {
         const dx = x + 0.5 - c.pos.x, dz = z + 0.5 - c.pos.z;
-        if (Math.abs(dx * co - dz * si) > CAR.width / 2 + m || Math.abs(dx * si + dz * co) > c.len / 2 + m) continue;
+        if (Math.abs(dx * co - dz * si) > c.w / 2 + m || Math.abs(dx * si + dz * co) > c.len / 2 + m) continue;
         for (const y of [cy - 1, cy, cy + 1]) ban.set(this.key(x, y, z), Infinity);
       }
     }
@@ -663,7 +663,7 @@ const Soldiers = {
       if (!d) s.seat = null; // к двери не подойти (машина у стены) — пешком
       else {
         goal = d; want = true;
-        if (Math.hypot(d.x - pos.x, d.z - pos.z) < 1.6 && Math.abs(d.y - pos.y) < 1.2 && Math.abs(c.speed) < 1.5) { this.board(s); want = false; }
+        if (Math.hypot(d.x - pos.x, d.z - pos.z) < 1.6 && Math.abs(d.y - pos.y) < 1.2 && Math.abs(c.speed) < 1.5 && !c.air) { this.board(s); want = false; } // вертолёт — только на земле
       }
     }
     // ----- медик: раненый важнее приказа (первым — командир) -----
@@ -806,7 +806,7 @@ const Soldiers = {
       s.pitch = 0;
       if (s.dig) s.yaw = Math.atan2(-(s.dig.x + 0.5 - pos.x), -(s.dig.z + 0.5 - pos.z));
       else if (dir) s.yaw = Math.atan2(-dir.x, -dir.z);
-      else if (s.ride && Car.my[s.carKind]) s.yaw = Car.my[s.carKind].yaw; // едет — смотрит вперёд
+      else if (s.ride && Car.my[s.carKind]) s.yaw = Car.my[s.carKind].yaw + ((Car.spec(s.carKind).SEATS[s.ride] || [])[3] || 0); // едет — смотрит вперёд (на лавке — в проход)
     }
     s.view.root.position.copy(pos);
     s.view.setTarget(pos.x, pos.y, pos.z, s.yaw);
@@ -1200,7 +1200,7 @@ const Soldiers = {
     if ((s.droneFireT -= dt) <= 0) {
       // свой на линии огня — придержит
       if (this.friendInWay(s, { pos: new THREE.Vector3(t.pos.x, t.pos.y - 1.1, t.pos.z) })) { s.droneFireT = 0.2; return true; }
-      s.droneFireT = FPV.aiFireEvery * (0.8 + Math.random() * 0.4);
+      s.droneFireT = (t.every || FPV.aiFireEvery) * (0.8 + Math.random() * 0.4); // по вертолёту — реже (HELI.aiEvery)
       const r = Drone.aiShoot(eye, t, s.droneAim, false);
       const e = [r.end.x, r.end.y, r.end.z].map((v) => Math.round(v * 100) / 100);
       this.shotFx(s, e);
@@ -1305,6 +1305,7 @@ const Soldiers = {
   damage(id, dmg, from, byTeam) {
     const s = this.byId(id);
     if (!s || !s.mine || !s.alive) return;
+    if (s.ride && Car.sheltered(s.team, s.body.pos)) { Car.shot(s.carKind, byTeam !== s.team, HELI.aiDmg); return; } // в летящем вертолёте — пуля в корпус (v1.56)
     s.hp -= dmg;
     s.view.hurt();
     s.view.setHp(Math.max(0, s.hp));
@@ -1444,6 +1445,7 @@ const Soldiers = {
     const free = on ? Car.spec(c).crew.filter((k) => k !== Car.seatId) : [];
     for (const s of mine) {
       if (s.mode === 'follow' && s.seat && on && s.carKind === c.kind && free.includes(s.seat) && !s.uavD) continue;
+      if (s.ride && Car.aloft(s.carKind)) continue; // вертолёт в воздухе (v1.56) — сидят, пока не сядет
       if (s.ride) this.unboard(s);
       s.seat = null;
     }
@@ -1463,7 +1465,7 @@ const Soldiers = {
   // body — чьё тело проверяем (столкновения как у игрока). null — подойти некуда
   door(c, key, body) {
     const S = Car.spec(c), [sx, sz] = S.SEATS[key], side = Math.sign(sx) || 1;
-    const hw = CAR.width / 2 + 0.5, hl = S.length / 2 + 0.5;
+    const hw = Car.wid(c) / 2 + 0.5, hl = S.length / 2 + 0.5;
     for (const [lx, lz] of [[side * hw, sz], [side * hw, 0], [-side * hw, sz], [0, hl]]) {
       const p = Car.toWorld(c.pos.x, c.pos.z, c.yaw, lx, lz);
       for (const dy of [0, 1, -1]) {
@@ -1506,13 +1508,13 @@ const Soldiers = {
       if (s.team !== team || !s.alive || !s.ride || s.carKind !== c.kind) continue;
       const place = Car.spec(c).SEATS[s.ride];
       if (!place) continue;
-      const [lx, lz, dy] = place;
-      const w = Car.toWorld(c.pos.x, c.pos.z, c.yaw, lx, lz), y = c.pos.y + dy;
-      s.body.pos.set(w.x, y, w.z);
+      const [lx, lz, dy, face] = place;
+      const w = Car.seatWorld(c, lx, dy, lz); // у вертолёта — с наклоном корпуса
+      s.body.pos.copy(w);
       s.body.onGround = true;
       const v = s.view;
-      v.target.set(w.x, y, w.z); v.root.position.copy(v.target); v.lastPos.copy(v.target);
-      v.sit = true; v.seatYaw = c.yaw;
+      v.target.copy(w); v.root.position.copy(v.target); v.lastPos.copy(v.target);
+      v.sit = true; v.seatYaw = c.yaw + (face || 0); // на лавках вертолёта — лицом в проход
     }
   },
 
@@ -1539,7 +1541,7 @@ const Soldiers = {
   // ПРИКАЗЫ (ПКМ по своему рядовому)
   // ============================================================
   setMode(s, mode) {
-    if (mode !== 'follow') { if (s.ride) this.unboard(s); s.seat = null; } // другой приказ — вылезает из машины
+    if (mode !== 'follow') { if (s.ride && !Car.aloft(s.carKind)) this.unboard(s); s.seat = null; } // другой приказ — вылезает из машины (из вертолёта — когда сядет)
     s.mode = mode; s.path = []; s.pathT = 0; s.dig = null; s.digPath = mode === 'bed'; s.hunt = null; s.huntT = 0; s.skip.clear();
     if (mode === 'stay') s.stay = s.body.pos.clone();
     s.mapGo = false;   // приказ с карты (tacmap.js) — ставит moveTo уже после setMode
