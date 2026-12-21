@@ -41,10 +41,15 @@ const Sound = {
 
   // Звук можно включить только после клика игрока — браузер так требует
   ensure() {
-    if (this.ctx) { if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume(); return true; }
+    if (this.ctx) { this.wake(); return true; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
     const c = this.ctx = new AC();
+    // v1.53: браузер или Windows могут «усыпить» звук (сменились колонки/наушники, вкладку свернули) —
+    // будим сразу и на любое нажатие (без нажатия браузер может не дать разбудить)
+    c.onstatechange = () => this.wake();
+    addEventListener('pointerdown', () => this.wake(), true);
+    addEventListener('keydown', () => this.wake(), true);
 
     // master → «оглушение» → мягкий ограничитель → колонки.
     // Ограничитель: тихое и среднее пропускает как есть, а громкое (очередь + взрыв разом)
@@ -99,6 +104,23 @@ const Sound = {
     slapLp.connect(slapOut); slapOut.connect(this.master); slapOut.connect(this.verb);
     this.prerender();
     return true;
+  },
+
+  wake() {
+    const c = this.ctx;
+    if (c && c.state !== 'running' && c.state !== 'closed') c.resume().catch(() => {});
+  },
+
+  // Для проверки (v1.53): звук пропал — набери в консоли (F12) DBG.sound() и пришли, что выдаст
+  report() {
+    const c = this.ctx;
+    if (!c) return 'звук ещё не включался';
+    return {
+      состояние: c.state, время: +c.currentTime.toFixed(1), частота: c.sampleRate,
+      громкость: +this.master.gain.value.toFixed(2), выключен: this.muted,
+      оглушение: Math.round(this.muffle.frequency.value), звуков: this.voices.filter((e) => e > c.currentTime).length,
+      рация: !!Voice.audio, голос: !!(window.speechSynthesis && speechSynthesis.speaking),
+    };
   },
 
   // Заранее «записываем» выстрелы: по 4 варианта каждого ствола (свой и чужой).
@@ -616,9 +638,17 @@ const Voice = {
 
   stop() {
     if (window.speechSynthesis) speechSynthesis.cancel();
-    if (this.audio) { this.audio.pause(); this.audio = null; }
+    if (this.audio) { const a = this.audio; this.audio = null; a.pause(); this.free(a); }
     this.hiss(false);
     this.duck(false);
+  },
+
+  // Запись договорила или её перебили — отцепляем от звуковой цепочки (v1.53). Раньше каждая фраза рации
+  // оставалась подключённой навсегда, браузер обрабатывал их все каждый миг — за долгую игру копились сотни.
+  free(a) {
+    a.onplay = a.onended = a.onerror = null;
+    if (a.node) { try { a.node.disconnect(); } catch (e) { /* уже отцеплена */ } a.node = null; }
+    a.removeAttribute('src'); a.load();
   },
 
   // ---------- Рация (v1.27, владелец: «по рации и добавь эффект рации») ----------
@@ -697,10 +727,21 @@ const Voice = {
 
   // Приглушить (on=true) или вернуть громкость остальных звуков игры
   duck(on) {
+    clearTimeout(this.duckT);
+    if (on) this.duckT = setTimeout(() => this.unstick(), 1000);
     if (!Sound.master || Sound.muted) return;
     const g = Sound.master.gain, t = Sound.ctx.currentTime;
     g.cancelScheduledValues(t);
     g.setTargetAtTime(SOUND_VOLUME * (on ? TRADER_VOICE.duck : 1), t, 0.08);
+  },
+
+  // Страховка (v1.53): голос уже молчит, а звуки игры всё ещё приглушены — браузер иногда не сообщает,
+  // что голос договорил. Раз в секунду проверяем; молчит — возвращаем громкость и гасим шипение рации.
+  unstick() {
+    const talking = (this.audio && !this.audio.paused && !this.audio.ended) || (window.speechSynthesis && speechSynthesis.speaking);
+    if (talking) { this.duckT = setTimeout(() => this.unstick(), 1000); return; }
+    this.hiss(false);
+    this.duck(false);
   },
 
   // Сказать фразу. who — чей голос (свой тембр), vol — громкость 0..1, radio — через эффект рации (v1.27)
@@ -716,11 +757,12 @@ const Voice = {
       // рация: запись идёт через фильтры. При открытии двойным кликом (file://) браузер не даёт пропустить файл
       // через фильтры (выдал бы тишину) — тогда голос чистый, но щелчки и шипение всё равно есть
       if (radio && location.protocol !== 'file:' && this.radioIn()) {
-        try { Sound.ctx.createMediaElementSource(a).connect(this.rin); } catch (e) { /* не вышло — звучит без фильтра */ }
+        try { (a.node = Sound.ctx.createMediaElementSource(a)).connect(this.rin); } catch (e) { a.node = null; /* не вышло — звучит без фильтра */ }
       }
-      a.onplay = () => { this.duck(true); if (radio) this.radioOn(); };
-      a.onended = a.onerror = () => { if (this.audio === a) { this.audio = null; this.duck(false); if (radio) this.radioOff(); } };
-      a.play().catch(() => {});
+      // перебитая фраза могла ещё успеть «начаться» — тогда она глушила остальные звуки и уже не возвращала (v1.53)
+      a.onplay = () => { if (this.audio !== a) return; this.duck(true); if (radio) this.radioOn(); };
+      a.onended = a.onerror = () => { if (this.audio !== a) return; this.audio = null; this.free(a); this.duck(false); if (radio) this.radioOff(); };
+      a.play().catch(() => { if (this.audio === a && a.paused) { this.audio = null; this.free(a); this.duck(false); } });
       return;
     }
     // 2) нет записи (новая фраза из config.js) — голос браузера, 3) нет и его — бубнёж

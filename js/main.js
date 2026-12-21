@@ -368,4 +368,4 @@ function stress(n = 25) {
 }
 
 // для отладки из консоли браузера (F12): DBG.Game, DBG.App …
-window.DBG = { App, Game, Net, Input, Soldiers, Drone, Car, stress };
+window.DBG = { App, Game, Net, Input, Soldiers, Drone, Car, stress, sound: () => Sound.report() };
