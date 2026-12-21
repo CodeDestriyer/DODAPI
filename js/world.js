@@ -88,9 +88,23 @@ class World {
   // Поставить блок
   set(x, y, z, type) {
     if (!this.inside(x, y, z)) return;
-    this.data[this.idx(x, y, z)] = type;
+    const i = this.idx(x, y, z);
+    this.data[i] = type;
+    if (this.changed) this.changed.add(i); // с начала матча: какие клетки менялись (для возвращения в бой, resume.js)
     this.markDirty(x, y, z);
     if (this.onSet) this.onSet(x, z); // миникарта: перерисовать этот столбец (minimap.js)
+  }
+
+  // Поставить блок по номеру клетки (номер — как в idx)
+  setIdx(i, type) {
+    const x = i % WORLD.X, t = (i - x) / WORLD.X, z = t % WORLD.Z;
+    this.set(x, (t - z) / WORLD.Z, z, type);
+  }
+  // Что поменялось с начала матча: [номер, блок, номер, блок, …]
+  diff() {
+    const out = [];
+    if (this.changed) for (const i of this.changed) out.push(i, this.data[i]);
+    return out;
   }
 
   markDirty(x, y, z) {

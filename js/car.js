@@ -501,6 +501,18 @@ const Car = {
     return true;
   },
 
+  // Вернуть свою машину на место (возвращение в бой после перезагрузки, resume.js)
+  restore(kind, p, yaw, cells) {
+    const S = this.spec(kind);
+    if (!S) return;
+    const m = this.buildModel(Game.myTeam, kind);
+    App.scene.add(m);
+    const c = { kind, m, pos: new THREE.Vector3(p[0], p[1], p[2]), yaw, speed: 0, steer: 0, vy: 0, sendT: 0, spin: 0, engine: null, cells: Inv.make(S.slots), cargoK: '' };
+    (cells || []).forEach((it, i) => { if (i < c.cells.length) c.cells[i] = it; });
+    this.my[kind] = c;
+    this.place(c);
+  },
+
   // ---------- Сесть / выйти ----------
   near(c) {
     const p = App.player.pos;

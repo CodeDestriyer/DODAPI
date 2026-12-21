@@ -151,7 +151,7 @@ function setupMenu() {
 
   Net.on('error', (text) => {
     if (App.started) UI.fatal(text);
-    else { busy(''); $('status').textContent = text; }
+    else { busy(''); $('resume').disabled = $('goOnline').disabled = $('goOffline').disabled = false; $('status').textContent = text; }
   });
   Net.on('message', (from, m) => {
     if (!App.started) { // гость ещё в меню: ждём от хоста 'start' — в нём команда хоста
@@ -174,7 +174,9 @@ function setupMenu() {
     if (mode() === 'online' && typeof Peer === 'undefined') { $('status').textContent = 'Не загрузилась библиотека PeerJS.'; return; }
     busy('Создаю комнату…');
     const n = name();
+    Resume.clear(); Resume.newRid(); // новая комната — старый бой забываем
     Net.on('ready', (code) => {
+      if (App.started) return; // сервер знакомств переподключился — игра уже идёт
       Game.startCash = +cashIn.value || 0; // уйдут гостю в 'start'
       startGame(n, Hero.team, test(), 'beds', mapPick); // хост играет за ту команду, которую выбрал, на выбранной карте
       const link = location.origin + location.pathname + '?join=' + code + (mode() === 'local' ? '&local' : '');
@@ -189,13 +191,42 @@ function setupMenu() {
     if (code.length < 4) { $('status').textContent = 'Введи код комнаты'; return; }
     busy('Подключаюсь…');
     const n = name();
+    Resume.clear(); Resume.newRid();
     Net.on('ready', () => {
       // команду решает хост: он выбрал свою, гостю достаётся другая (её узнаем из 'start')
       busy('Подключено, ждём хоста…');
       joining = n;
-      Net.send({ t: 'hello', name: n, team: Hero.team, hat: Hero.hat, face: Hero.face, suit: Hero.suit });
+      Net.send(Game.helloMsg(n));
     });
     Net.join(mode(), code);
+  };
+
+  // «Вернуться в бой» (v1.54): вышел из боя с другом — карта заново, своё из браузера, мир пришлёт соперник (resume.js)
+  const back = Resume.load();
+  if (back && !(params.get('join') && params.get('join').toUpperCase() !== back.code)) $('resume').hidden = false;
+  $('resume').onclick = () => {
+    const s = Resume.load();
+    if (!s) { $('resume').hidden = true; return; }
+    if (s.net === 'online' && typeof Peer === 'undefined') { $('status').textContent = 'Не загрузилась библиотека PeerJS.'; return; }
+    Game.startCash = s.cash0;
+    const go = () => { startGame(s.name, s.team, s.free, 'beds', s.map); Resume.apply(s); };
+    if (s.host) {
+      $('resume').disabled = $('goOnline').disabled = $('goOffline').disabled = true;
+      $('status').textContent = 'Возвращаюсь в комнату…';
+      Net.on('ready', (code) => {
+        if (App.started) return;
+        go();
+        UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника…`);
+      });
+      Net.host(s.net, s.code); // тот же код — гость стучится именно туда
+    } else {
+      go();
+      UI.lobby('Переподключаюсь…');
+      Net.on('ready', () => Net.send(Game.helloMsg()));
+      Net.retrying = true; // хоста может ещё не быть — стучимся, пока не ответит
+      Net.join(s.net, s.code);
+      Net.retry();
+    }
   };
 
   // «Офлайн» (v0.99): та же карта, что онлайн, но вместо соперника — боты. Без комнаты и без сети — сам себе хост
@@ -212,6 +243,7 @@ function setupMenu() {
     const wanted = Hero.team, n = joining;
     joining = null;
     startGame(n, team, !!m.free, 'beds', m.map); // тестовый режим и карту решает хост
+    Net.on('ready', () => Net.send(Game.helloMsg())); // связь пропала и вернулась — представляемся снова (тот же rid)
     if (!!m.free !== test()) UI.feed(m.free ? 'Хост включил тестовый режим — всё бесплатно' : 'Хост играет без тестового режима — всё за монетки');
     const za = ['красных', 'синих'];
     if (team !== wanted) UI.feed(`За ${za[wanted]} уже играет соперник — ты за ${za[team]}`);

@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v1.53';
+  var BUILD = 'v1.54';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -24,6 +24,8 @@
 
     <!-- Главный экран меню: два режима -->
     <div id="menuMain" class="modeBtns">
+      <!-- v1.54: вышел из боя с другом (закрыл вкладку, перезагрузил) — вернуться в него (resume.js) -->
+      <button id="resume" class="mode" hidden>Вернуться в бой</button>
       <button id="goOnline" class="mode">Онлайн</button>
       <button id="goOffline" class="mode">Офлайн</button>
     </div>
@@ -208,7 +210,7 @@
   // порядок важен, как в таблице файлов в CLAUDE.md
   ['config', 'inventory', 'textures', 'voices', 'sound', 'world', 'map',
    'grass', 'forest', 'minimap', 'tacmap', 'player', 'avatars', 'mobs', 'soldiers', 'drone', 'shahed', 'car', 'smoke', 'mines', 'cigarette',
-   'net', 'game', 'ui', 'hero', 'main'
+   'net', 'resume', 'game', 'ui', 'hero', 'main'
   ].forEach(function (f) { document.write('<script src="js/' + f + '.js?v=' + BUILD + '"><\/script>'); });
 </script>
 </body>

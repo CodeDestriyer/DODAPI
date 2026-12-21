@@ -58,6 +58,8 @@ button.mode { width: 100%; padding: 22px 20px; font-size: 26px; font-weight: bol
 #goOnline:hover, #create:hover { background: #4a7e54; }
 #goOffline, #solo { background: #6a4a2e; box-shadow: inset -3px -3px 0 #4a321e, inset 3px 3px 0 #8e6a46; }
 #goOffline:hover, #solo:hover { background: #7e5a38; }
+#resume { background: #8a3a2e; box-shadow: inset -3px -3px 0 #5e261e, inset 3px 3px 0 #b05646; } /* v1.54: вернуться в бой с другом */
+#resume:hover { background: #a0463a; }
 #menu label.startCash { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 16px; color: #ffcf6a; }
 #menu label.startCash img { width: 20px; height: 20px; image-rendering: pixelated; }
 #menu label.startCash b { min-width: 56px; }

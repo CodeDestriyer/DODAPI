@@ -71,6 +71,7 @@ const Game = {
     Object.assign(MOB_AK, MOB_AK_DEFAULT, M ? M.ak : {});
     Object.assign(SOLDIER, SOLDIER_DEFAULT, M ? M.soldier : {});
     setAtmosphere(this.map); // небо, туман, пепел (main.js)
+    App.world.changed = null; // стройка карты — не «изменения мира» (resume.js)
     buildMap(App.world, this.map, this.single()); // карта нужна сразу: по ней расставляются склады, боты, генераторы
     App.player.hand.setTeam(team);
     App.player.hand.setSuit(Hero.suit); // рукав под одежду из меню (v1.43)
@@ -98,7 +99,10 @@ const Game = {
   },
 
   resetRound() {
+    App.world.changed = null;
     buildMap(App.world, this.map, this.single());
+    App.world.changed = new Set(); // дальше запоминаем, какие клетки менялись — вернувшемуся сопернику (resume.js)
+    Net.queue = [];
     this.beds = [true, true]; // офлайн у ботов тоже есть кровать — в их ангаре (v0.99)
     this.kills = 0; this.deaths = 0; this.huntStart = this.time;
     this.gens = MAP.gens.map((g) => ({ ...g, ...GEN_TYPES[g.type], count: 0, t: 0 }));
@@ -127,6 +131,7 @@ const Game = {
   // Хост и гость вызывают это одновременно по сообщению 'start'
   startMatch() {
     this.resetRound();
+    Resume.fresh = false; // новый матч — возвращаться не во что
     this.phase = 'countdown';
     this.countdownT = COUNTDOWN;
     App.player.frozen = true;
@@ -160,6 +165,7 @@ const Game = {
     Drone.clear();
     Shahed.clear();
     App.player.frozen = true;
+    Resume.clear(); // матч кончился — «Вернуться в бой» в меню больше не нужно
     if (Net.isHost) Net.send({ t: 'win', team: winner });
     UI.showEnd(winner === this.myTeam, winner);
   },
@@ -254,6 +260,8 @@ const Game = {
       Net.send({ t: 'gens', c: this.gens.map((g) => g.count) });
     }
     Net.checkTimeouts();
+    Net.keep = this.mode === 'beds' && (this.phase === 'play' || this.phase === 'countdown'); // соперник отвалился — важное копим (net.js)
+    if (this.mode === 'beds') Resume.tick(dt); // своё — в браузер, чтобы вернуться после перезагрузки
     if (this.remote) this.remote.update(dt);
   },
 
@@ -927,6 +935,25 @@ const Game = {
     if (inv === this.inv) this.cash -= n - fromCells; // кошелёк не в ячейках — черновику не мешает
     return n - fromCells;
   },
+  // Гость представляется хосту (и при возвращении — тем же rid; fresh — после перезагрузки, мира ещё нет)
+  helloMsg(name = this.myName) {
+    return { t: 'hello', name, team: Hero.team, hat: Hero.hat, face: Hero.face, suit: Hero.suit,
+      rid: Resume.rid, fresh: Resume.fresh ? 1 : 0, alive: this.alive ? 1 : 0, out: this.eliminated ? 1 : 0 };
+  },
+  // Хост — вернувшемуся гостю: кто я, что с матчем
+  backMsg() {
+    return { t: 'back', name: this.myName, hat: Hero.hat, face: Hero.face, suit: Hero.suit,
+      fresh: Resume.fresh ? 1 : 0, alive: this.alive ? 1 : 0, out: this.eliminated ? 1 : 0, phase: this.phase, winner: this.winner };
+  },
+  // Соперник снова на связи: его человечек, жив ли (m — 'hello' или 'back')
+  remoteBack(m) {
+    this.remoteName = m.name || this.remoteName;
+    if (!this.remote) this.remote = new Avatar(App.scene, this.remoteName, this.enemyTeam(), m.hat, m.face, m.suit);
+    this.remoteAlive = m.alive !== 0 && !m.out;
+    this.remote.setVisible(this.remoteAlive);
+    UI.lobby('');
+    UI.feed(`${this.remoteName} снова на связи`);
+  },
   // Сообщение 'start': тестовый режим, карту, команду и стартовые монетки решает хост
   startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, hostHat: Hero.hat, hostFace: Hero.face, hostSuit: Hero.suit, free: this.free, map: this.map, cash: this.startCash }; },
 
@@ -1485,6 +1512,19 @@ const Game = {
   },
 
   onPeerLeave(id) {
+    // v1.54: идёт матч — не сбрасываем, ждём, что соперник вернётся (гость сам переподключается, хост ждёт)
+    if (!Net.isHost || this.phase === 'play' || this.phase === 'countdown') {
+      if (this.remote) this.remote.setVisible(false);
+      if (Net.isHost) {
+        UI.feed(`${this.remoteName || 'Соперник'} отключился — ждём, пока вернётся`);
+        UI.lobby(`Код комнаты: <b>${Net.code}</b> — ${escapeHtml(this.remoteName || 'соперник')} отключился, ждём…`);
+      } else {
+        UI.feed('Связь с хостом пропала — переподключаюсь');
+        UI.lobby('Связь пропала — переподключаюсь…');
+        Net.retry();
+      }
+      return;
+    }
     if (Net.isHost) {
       UI.feed(`${this.remoteName || 'Соперник'} отключился`);
       if (this.remote) { this.remote.dispose(); this.remote = null; }
@@ -1496,14 +1536,20 @@ const Game = {
       UI.setRespawn(0);
       UI.lobby(`Код комнаты: <b>${Net.code}</b> — ждём соперника…`);
       UI.hud();
-    } else {
-      UI.fatal('Хост вышел из игры или связь пропала.');
     }
   },
 
   onMessage(from, m) {
     switch (m.t) {
       case 'hello': // гость представился (видит только хост)
+        if (m.rid && m.rid === Resume.peerRid && this.phase !== 'solo') { // тот же гость вернулся — матч продолжается (v1.54)
+          this.remoteBack(m);
+          Net.send(this.backMsg());
+          Resume.meet(!!m.fresh);
+          if (m.out && this.phase === 'play') this.endMatch(this.myTeam); // выбыл, пока был без связи
+          break;
+        }
+        Resume.peerRid = m.rid || '';
         this.remoteName = m.name;
         if (this.remote) this.remote.dispose();
         this.remote = new Avatar(App.scene, m.name, this.enemyTeam(), m.hat, m.face, m.suit); // m.hat / m.face — что у гостя на голове и на лице (у старых версий нет — каска); гостю — команда, которую не выбрал хост
@@ -1517,6 +1563,14 @@ const Game = {
         if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam(), m.hostHat, m.hostFace, m.hostSuit); }
         UI.lobby(`Комната <b>${Net.code}</b> — против тебя: <b>${escapeHtml(this.remoteName)}</b>`);
         this.startMatch();
+        break;
+      case 'back': // хост ответил вернувшемуся гостю (v1.54)
+        this.remoteBack(m);
+        if (m.phase === 'end' && this.phase !== 'end') this.endMatch(m.winner);
+        Resume.meet(!!m.fresh);
+        break;
+      case 'sync': // соперник прислал свой мир (я вернулся после перезагрузки) — resume.js
+        Resume.onSync(m);
         break;
       case 'pos':
         if (this.remote) { this.remote.setState(m); Cig.onNet(this.remote, m.cg); }
