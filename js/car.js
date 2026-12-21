@@ -487,8 +487,8 @@ const Car = {
   crateKind(s) {
     const id = s.id, it = ITEMS[id] || {};
     if (id === 'ammo') return String(Math.max(1, Math.min(4, Math.ceil((s.n / it.stack) * 4))));
-    if (it.gun || it.sword !== undefined) return 'g';
-    if (id === 'fpv' || id === 'smoke') return 'x';
+    if (it.gun) return 'g';
+    if (id === 'fpv' || id === 'smoke' || id === 'frag') return 'x';
     if (id === 'medkit') return 'm';
     if (id === 'coin') return 'c';
     if (id === 'wood') return 'w';

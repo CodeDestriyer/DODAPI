@@ -272,7 +272,7 @@ const ItemMeshes = {
     }
     return this.tileMats[tileName];
   },
-  // what: {kind:'sword', tier} | {kind:'block', type} | {kind:'gun', gun: 'gun' | 'ak'} | null
+  // what: {kind:'block', type} | {kind:'gun', gun: 'gun' | 'ak'} | null
   build(what) {
     const g = new THREE.Group();
     if (!what) return g;
@@ -281,19 +281,6 @@ const ItemMeshes = {
       const def = BLOCKS[what.type];
       const mats = [1, 1, 0, 2, 1, 1].map((s) => this.tileMaterial(def.tiles[s]));
       g.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), mats));
-    } else if (what.kind === 'sword') {
-      // нож: короткий клинок с тёмным обухом и скосом к острию, маленький упор, тёмная рукоять с навершием
-      const k = SWORDS[what.tier];
-      const box = (w, h, d, c, x, y) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, 0); g.add(m); return m; };
-      box(0.065, 0.22, 0.025, k.color, 0, 0.18);                       // клинок
-      box(0.018, 0.22, 0.03, new THREE.Color(k.color).multiplyScalar(0.6).getHex(), -0.03, 0.18); // обух (потемнее)
-      box(0.045, 0.05, 0.025, k.color, 0.01, 0.315);                   // скос к острию
-      box(0.022, 0.035, 0.025, k.color, 0.02, 0.355);                  // самый кончик
-      box(0.13, 0.035, 0.06, 0x1e1f22, 0, 0.055);                     // упор (маленькая гарда)
-      box(0.06, 0.17, 0.06, k.handle, 0, -0.05);                      // рукоять
-      box(0.065, 0.025, 0.065, 0x1e1f22, 0, -0.02);                   // насечки на рукояти
-      box(0.065, 0.025, 0.065, 0x1e1f22, 0, -0.08);
-      box(0.07, 0.03, 0.07, 0x1e1f22, 0, -0.145);                     // навершие
     } else if (what.kind === 'gun' && what.gun === 'ak') {
       this.buildAK(g, basic);
     } else if (what.kind === 'fpv') {
@@ -332,6 +319,19 @@ const ItemMeshes = {
       box(0.06, 0.035, 0.06, 0x2a2c30, 0, 0.12, 0);                 // крышка-запал
       box(0.02, 0.15, 0.025, 0x8a8c88, 0.05, 0.06, 0);              // рычаг вдоль корпуса
       box(0.04, 0.04, 0.008, 0xb0b2ae, -0.04, 0.15, 0);             // кольцо чеки
+    } else if (what.kind === 'frag') {
+      // осколочная граната (v1.58): тёмно-оливковое «яйцо» в насечках (коробки накрест + тёмные поясы), запал, рычаг и кольцо
+      const box = (w, h, d, c, x, y, z, ry = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic(c)); m.position.set(x, y, z); m.rotation.y = ry; g.add(m); return m; };
+      box(0.1, 0.12, 0.1, 0x48522c, 0, 0.02, 0);
+      box(0.1, 0.12, 0.1, 0x414a28, 0, 0.02, 0, Math.PI / 4);
+      box(0.075, 0.16, 0.075, 0x48522c, 0, 0.02, 0, Math.PI / 8);             // вытянута сверху и снизу
+      for (const y of [-0.015, 0.035]) {                                       // насечки поясом
+        box(0.106, 0.008, 0.106, 0x2c321c, 0, y, 0);
+        box(0.106, 0.008, 0.106, 0x2c321c, 0, y, 0, Math.PI / 4);
+      }
+      box(0.04, 0.04, 0.04, 0x5c5e58, 0, 0.115, 0);                            // запал
+      box(0.018, 0.13, 0.024, 0x7c7e78, 0.045, 0.06, 0);                       // рычаг
+      box(0.04, 0.04, 0.008, 0xb0b2ae, -0.035, 0.145, 0);                      // кольцо чеки
     } else if (what.kind === 'mine') {
       // мина (v1.35): оливковый «блин» с тёмным взрывателем сверху, держим ребром к себе
       const cyl = (r0, r1, h, c, y) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 12), basic(c)); m.position.y = y; g.add(m); return m; };
@@ -494,7 +494,7 @@ const GUN_HOLD = {
   rpg: { hip: [0.28, 0.04, -0.38], ads: [0.12, -0.274, -0.36], tilt: 0, left: [-0.02, -0.04, -0.5], leftTo: [-0.5, -0.55, -0.15], keepFist: true },
 };
 
-// Короткая запись предмета для сети: 's0' нож, 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, 'f' FPV-дрон, 'm' аптечка, 'o' бинокль, 'd' дымовая граната, '' пусто
+// Короткая запись предмета для сети: 'b4' блок, 'g' пистолет, 'a' автомат, 'r' РПГ, 'f' FPV-дрон, 'm' аптечка, 'o' бинокль, 'd' дымовая граната, 'k' осколочная, 'n' мина, '' пусто
 function itemCode(what) {
   if (!what) return '';
   if (what.kind === 'fpv') return 'f';
@@ -502,12 +502,12 @@ function itemCode(what) {
   if (what.kind === 'medkit') return 'm';
   if (what.kind === 'binoc') return 'o';
   if (what.kind === 'smoke') return 'd';
+  if (what.kind === 'frag') return 'k';
   if (what.kind === 'mine') return 'n';
-  return what.kind === 'sword' ? 's' + what.tier : what.kind === 'block' ? 'b' + what.type : what.gun === 'ak' ? 'a' : what.gun === 'rpg' ? 'r' : 'g';
+  return what.kind === 'block' ? 'b' + what.type : what.gun === 'ak' ? 'a' : what.gun === 'rpg' ? 'r' : 'g';
 }
 function itemFromCode(code) {
   if (!code) return null;
-  if (code[0] === 's') return { kind: 'sword', tier: Math.min(+code.slice(1), SWORDS.length - 1) };
   if (code[0] === 'b') return { kind: 'block', type: +code.slice(1) };
   if (code[0] === 'g') return { kind: 'gun', gun: 'gun' };
   if (code[0] === 'a') return { kind: 'gun', gun: 'ak' };
@@ -517,6 +517,7 @@ function itemFromCode(code) {
   if (code[0] === 'm') return { kind: 'medkit' };
   if (code[0] === 'o') return { kind: 'binoc' };
   if (code[0] === 'd') return { kind: 'smoke' };
+  if (code[0] === 'k') return { kind: 'frag' };
   if (code[0] === 'n') return { kind: 'mine' };
   return null;
 }
@@ -587,7 +588,6 @@ class HeldItem {
     this.key = key;
     if (this.current) this.slot.remove(this.current);
     this.current = ItemMeshes.build(what);
-    if (what && what.kind === 'sword') this.current.rotation.set(-0.6, 0, 0.15);
     if (what && what.kind === 'block') this.current.rotation.set(0, 0.6, 0);
     if (what && what.kind === 'medkit') this.current.rotation.set(0, -1.1, 0); // крестом к тебе
     if (what && what.kind === 'shahed') this.current.rotation.set(-0.35, -1.1 + Math.PI, 0); // планшет шахеда — экраном к тебе

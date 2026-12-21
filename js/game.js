@@ -291,7 +291,7 @@ const Game = {
     const G = isGun ? GUNS[held.gun] : null; // числа ствола в руке (пистолет / автомат)
     this.updateGun(dt, isGun ? held.gun : null);
     // прицел-крестик (v0.65, решение владельца): со стволом в руке его НЕТ — целишься мушкой (ПКМ) или на глаз с бедра.
-    // С ножом, блоком и пустой рукой — есть (ставить/ломать/бить без него неудобно).
+    // С блоком, гранатой и пустой рукой — есть (ставить/ломать/бить без него неудобно).
     UI.crosshair(!isGun);
     if (!held || held.kind !== 'medkit' || !this.alive || !this.canAct()) this.stopHeal();       // аптечку убрали — лечение сорвалось
     // за рулём действовать нельзя, но ПКМ по другому месту в машине — пересесть (v0.91)
@@ -356,7 +356,7 @@ const Game = {
       if (Input.mouseLeft) { this.breaking = null; Mines.defuse(mh.mn, dt); return; }
     }
     Mines.stopDefuse();
-    if (held && ['mine', 'smoke', 'fpv', 'shahed', 'medkit'].includes(held.kind)) this.stopDepotBreak(); // этим склад не ломают
+    if (held && ['mine', 'smoke', 'frag', 'fpv', 'shahed', 'medkit'].includes(held.kind)) this.stopDepotBreak(); // этим склад не ломают
 
     // ---------- мина в руке (v1.35): ПКМ — поставить на верх блока, ПКМ по складу/сундуку — открыть ----------
     if (held && held.kind === 'mine') {
@@ -366,11 +366,11 @@ const Game = {
       return;
     }
 
-    // ---------- дымовая граната (v0.84): ЛКМ — бросить (smoke.js), ПКМ — склад/сундук как обычно ----------
-    if (held && held.kind === 'smoke') {
+    // ---------- дымовая (v0.84) и осколочная (v1.58) граната: ЛКМ — бросить (smoke.js), ПКМ — склад/сундук как обычно ----------
+    if (held && (held.kind === 'smoke' || held.kind === 'frag')) {
       this.breaking = null;
       if (Input.mouseRightPressed && !fight && this.useStation(depot, block)) return;
-      if (Input.mouseLeftPressed) Smoke.throw();
+      if (Input.mouseLeftPressed) Smoke.throw(held.kind);
       return;
     }
 
@@ -779,9 +779,12 @@ const Game = {
     const r2 = (v) => Math.round(v * 100) / 100;
     Net.send({ t: 'boom', id, p: [r2(at.x), r2(at.y), r2(at.z)], c: cells, ...(blast && blast.big ? { big: 1 } : {}) });
     // k — сила взрыва для этого тела: 1 в центре, 0 на краю радиуса, -1 — вне радиуса (не задело). Считаем от середины тела.
+    // blast.cover (осколочная граната, v1.58) — за целым блоком не задевает: открыты ни середина тела, ни голова — -1
     const hurtK = (feet) => {
       const d = Math.hypot(feet.x - at.x, feet.y + 0.9 - at.y, feet.z - at.z);
-      return d < R ? 1 - d / R : -1;
+      if (d >= R) return -1;
+      if (blast && blast.cover && !this.blastSees(at, feet)) return -1;
+      return 1 - d / R;
     };
     // урон по силе k: от splashMax в центре до splashMin на краю; прямое попадание — direct
     // (прямое попадание не слабее взрыва в самом центре — иначе у дрона «рядом» било бы больнее, чем «прямо в лоб»)
@@ -827,6 +830,16 @@ const Game = {
         }
       }
     }
+  },
+
+  // Видно ли тело (ноги feet) из точки взрыва at: луч до середины тела или до головы не упёрся в блок
+  blastSees(at, feet) {
+    for (const up of [0.9, 1.5]) {
+      const to = new THREE.Vector3(feet.x, feet.y + up, feet.z), dir = to.clone().sub(at), d = dir.length();
+      if (d < 0.3) return true;
+      if (!App.world.raycast(at, dir.divideScalar(d), d - 0.3)) return true;
+    }
+    return false;
   },
 
   // Как выглядит и звучит взрыв (у обоих игроков): огненный шар, дым, обломки, тряска камеры, дыра в стене
@@ -920,7 +933,6 @@ const Game = {
   heldItem() {
     const s = this.inv[this.slot], it = s && ITEMS[s.id];
     if (!it) return null;
-    if (it.sword !== undefined) return { kind: 'sword', tier: it.sword };
     if (it.tool) return { kind: it.tool }; // дрон, аптечка: { kind: 'fpv' | 'medkit' }
     if (it.gun) return { kind: 'gun', gun: it.gun };
     if (it.block) return { kind: 'block', type: this.blockOf(s.id) };
@@ -1200,10 +1212,9 @@ const Game = {
     return true;
   },
 
-  // Сила нашего удара: меч в руке или кулак (как в Майнкрафте — важно, что держишь), в падении — критический (×1.5)
+  // Сила нашего удара: кулак (ножа нет с v1.58), в падении — критический (×1.5)
   hitDamage() {
-    const P = App.player, held = this.heldItem();
-    const dmg = held && held.kind === 'sword' ? SWORDS[held.tier].dmg : PLAYER.fistDmg;
+    const P = App.player, dmg = PLAYER.fistDmg;
     const crit = !P.onGround && P.vel.y < -1;
     return { dmg: crit ? Math.round(dmg * 1.5) : dmg, crit };
   },
@@ -1552,7 +1563,6 @@ const Game = {
       return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { car: true };
     }
     // «уже есть» — считаем и то, что лежит на складе
-    if (item.sword !== undefined && this.have('sword' + item.sword)) return { why: 'owned', msg: 'Нож у тебя уже есть', line: 'sword' };
     if (item.gun && this.have(item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
     if (item.give && item.give.binoc && this.have('binoc')) return { why: 'owned', msg: 'Бинокль у тебя уже есть', line: 'have' };
     if (item.give && item.give.chest && (MAP.chests[this.myTeam] || this.have('chest')))
@@ -1564,8 +1574,7 @@ const Game = {
     const tmp = Inv.clone(this.inv);
     const fromCash = this.pay(price, tmp); // на черновике снимаются только ячейки, кошелёк — в buy()
     let id, n = 1;
-    if (item.sword !== undefined) id = 'sword' + item.sword;
-    else if (item.gun) id = item.gun;
+    if (item.gun) id = item.gun;
     else { id = Object.keys(item.give)[0]; n = item.give[id]; }
     // всегда — доставка на склад (пачка только целиком)
     const dep = Inv.clone(this.depot);
@@ -1757,6 +1766,7 @@ const Game = {
       case 'boom': { // его ракета (или дрон, или мина — v1.35) взорвалась: убираем её, рисуем взрыв, сносим те же блоки
         Drone.remove(m.id);
         Mines.remove(m.id);
+        Smoke.remove(m.id); // осколочная граната (v1.58)
         Shahed.removeOther(m.id);
         const r = (this.rockets || []).find((q) => q.id === m.id);
         if (r) { App.scene.remove(r.m); this.rockets = this.rockets.filter((q) => q !== r); }

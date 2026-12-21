@@ -163,7 +163,6 @@ class Avatar {
     this.rifle.visible = this.akPose;
     if (this.akPose) { this.hasGun = false; this.gunMesh = null; return; }
     const m = ItemMeshes.build(what);
-    if (what && what.kind === 'sword') m.rotation.x = -Math.PI / 2; // клинок вперёд
     if (what && what.kind === 'gun') { // рука поднята — ствол вперёд (автомат длиннее — его не увеличиваем так сильно)
       m.rotation.x = -Math.PI / 2; m.position.set(0, 0.05, 0); m.scale.setScalar(what.gun === 'ak' || what.gun === 'rpg' ? 0.95 : 1.3);
     }
