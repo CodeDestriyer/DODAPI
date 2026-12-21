@@ -273,7 +273,13 @@ const ItemMeshes = {
     return this.tileMats[tileName];
   },
   // what: {kind:'block', type} | {kind:'gun', gun: 'gun' | 'ak'} | null
-  build(what) {
+  // skins (v1.59) — набор скинов (Skins.cur или соперника): окраска ствола; без него — заводской вид
+  build(what, skins = null) {
+    const g = this.buildBase(what);
+    if (skins) Skins.applyItem(g, what, skins);
+    return g;
+  },
+  buildBase(what) {
     const g = new THREE.Group();
     if (!what) return g;
     const basic = (c) => new THREE.MeshBasicMaterial({ color: c });
@@ -571,6 +577,25 @@ class HeldItem {
 
   setTeam(team) { this.team = team; this.setSuit(this.suit); }
 
+  // Перчатки из скинов (v1.59): кулак — в узор перчатки и манжета на запястье; 'none' — голая рука
+  setGloves(id) {
+    this.gloves = id;
+    const tex = Skins.gloveTex(id), m = this.fist.material;
+    m.map = tex;
+    m.color.setHex(tex ? 0xffffff : 0xd9a77f);
+    m.needsUpdate = true;
+    Skins.uvBox(this.fist.geometry, Skins.SIZE.glove);
+    if (!this.gloveCuff) {
+      this.gloveCuffMat = new THREE.MeshBasicMaterial({ color: 0x222222 });
+      this.gloveCuff = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.215, 0.07), this.gloveCuffMat);
+      this.gloveCuff.position.z = 0.15; // у запястья, рядом с рукавом
+      this.fist.add(this.gloveCuff);
+    }
+    this.gloveCuff.visible = !!tex;
+    if (tex) this.gloveCuffMat.color.setHex(Skins.GLOVE_CUFF[id]);
+    this.key = null; // пересобрать левую руку у АК
+  }
+
   // Рукав от первого лица — под одежду, выбранную в меню (v1.43): камуфляж команды или рукав генеральского пальто с галуном
   setSuit(suit) {
     this.suit = suit;
@@ -583,11 +608,11 @@ class HeldItem {
   }
 
   show(what) {
-    const key = JSON.stringify(what);
+    const key = JSON.stringify(what) + '|' + Skins.ver; // сменили скин — пересобрать
     if (key === this.key) return;
     this.key = key;
     if (this.current) this.slot.remove(this.current);
-    this.current = ItemMeshes.build(what);
+    this.current = ItemMeshes.build(what, Skins.cur);
     if (what && what.kind === 'block') this.current.rotation.set(0, 0.6, 0);
     if (what && what.kind === 'medkit') this.current.rotation.set(0, -1.1, 0); // крестом к тебе
     if (what && what.kind === 'shahed') this.current.rotation.set(-0.35, -1.1 + Math.PI, 0); // планшет шахеда — экраном к тебе
@@ -604,6 +629,12 @@ class HeldItem {
       arm.lookAt(to);
       const fist = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.26), this.fist.material);
       fist.position.z = 0.1;
+      Skins.uvBox(fist.geometry, Skins.SIZE.glove);
+      if (this.gloveCuff && this.gloveCuff.visible) { // манжета перчатки и на левой руке
+        const gc = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.055), this.gloveCuffMat);
+        gc.position.z = 0.11;
+        fist.add(gc);
+      }
       const sleeve = new THREE.Mesh(camoBox(0.19, 0.19, 0.5, 2), this.sleeve.material);
       sleeve.position.z = 0.47;
       if (this.suit === 'coat') { // галун и на левом обшлаге

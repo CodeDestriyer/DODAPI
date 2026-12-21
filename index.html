@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v1.58';
+  var BUILD = 'v1.59';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -79,6 +79,17 @@
       <button id="pickRed" class="red">Красные</button>
       <button id="pickBlue" class="blue">Синие</button>
     </div>
+    <button id="skinsBtn" class="skinsBtn">Скины</button>
+  </div>
+</div>
+
+<!-- Скины (v1.59, skins.js): вкладки, крутящееся превью, стрелки ‹ › -->
+<div id="skins" hidden>
+  <div class="panel skinsPanel">
+    <div id="skinTabs"></div>
+    <canvas id="skinView"></canvas>
+    <div id="skinRows"></div>
+    <button id="skinsClose" class="big">Готово</button>
   </div>
 </div>
 
@@ -208,7 +219,7 @@
 <!-- Игра. Порядок важен! -->
 <script>
   // порядок важен, как в таблице файлов в CLAUDE.md
-  ['config', 'inventory', 'textures', 'voices', 'sound', 'world', 'map',
+  ['config', 'inventory', 'textures', 'skins', 'voices', 'sound', 'world', 'map',
    'grass', 'forest', 'minimap', 'tacmap', 'player', 'avatars', 'mobs', 'soldiers', 'drone', 'shahed', 'car', 'smoke', 'mines', 'cigarette',
    'net', 'resume', 'game', 'ui', 'hero', 'main'
   ].forEach(function (f) { document.write('<script src="js/' + f + '.js?v=' + BUILD + '"><\/script>'); });

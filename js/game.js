@@ -75,6 +75,7 @@ const Game = {
     buildMap(App.world, this.map, this.single()); // карта нужна сразу: по ней расставляются склады, боты, генераторы
     App.player.hand.setTeam(team);
     App.player.hand.setSuit(Hero.suit); // рукав под одежду из меню (v1.43)
+    App.player.hand.setGloves(Skins.cur.gloves); // перчатки из скинов (v1.59)
     this.depots = [];
     MAP.shops.forEach((s, i) => { if (s) this.depots[i] = new Depot(App.scene, s, i); }); // склад там, где раньше стоял торговец
     Mobs.init(App.scene);
@@ -968,25 +969,25 @@ const Game = {
   },
   // Гость представляется хосту (и при возвращении — тем же rid; fresh — после перезагрузки, мира ещё нет)
   helloMsg(name = this.myName) {
-    return { t: 'hello', name, team: Hero.team, hat: Hero.hat, face: Hero.face, suit: Hero.suit,
+    return { t: 'hello', name, team: Hero.team, hat: Hero.hat, face: Hero.face, suit: Hero.suit, sk: Skins.cur,
       rid: Resume.rid, fresh: Resume.fresh ? 1 : 0, alive: this.alive ? 1 : 0, out: this.eliminated ? 1 : 0 };
   },
   // Хост — вернувшемуся гостю: кто я, что с матчем
   backMsg() {
-    return { t: 'back', name: this.myName, hat: Hero.hat, face: Hero.face, suit: Hero.suit,
+    return { t: 'back', name: this.myName, hat: Hero.hat, face: Hero.face, suit: Hero.suit, sk: Skins.cur,
       fresh: Resume.fresh ? 1 : 0, alive: this.alive ? 1 : 0, out: this.eliminated ? 1 : 0, phase: this.phase, winner: this.winner };
   },
   // Соперник снова на связи: его человечек, жив ли (m — 'hello' или 'back')
   remoteBack(m) {
     this.remoteName = m.name || this.remoteName;
-    if (!this.remote) this.remote = new Avatar(App.scene, this.remoteName, this.enemyTeam(), m.hat, m.face, m.suit);
+    if (!this.remote) this.remote = new Avatar(App.scene, this.remoteName, this.enemyTeam(), m.hat, m.face, m.suit, m.sk); // m.sk — скины соперника (v1.59)
     this.remoteAlive = m.alive !== 0 && !m.out;
     this.remote.setVisible(this.remoteAlive);
     UI.lobby('');
     UI.feed(`${this.remoteName} снова на связи`);
   },
   // Сообщение 'start': тестовый режим, карту, команду и стартовые монетки решает хост
-  startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, hostHat: Hero.hat, hostFace: Hero.face, hostSuit: Hero.suit, free: this.free, map: this.map, cash: this.startCash }; },
+  startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, hostHat: Hero.hat, hostFace: Hero.face, hostSuit: Hero.suit, hostSkins: Skins.cur, free: this.free, map: this.map, cash: this.startCash }; },
 
   blockOf(item) {
     if (item === 'bed') return this.myTeam ? B.BED_B_HEAD : B.BED_R_HEAD;
@@ -1670,7 +1671,7 @@ const Game = {
         Resume.peerRid = m.rid || '';
         this.remoteName = m.name;
         if (this.remote) this.remote.dispose();
-        this.remote = new Avatar(App.scene, m.name, this.enemyTeam(), m.hat, m.face, m.suit); // m.hat / m.face — что у гостя на голове и на лице (у старых версий нет — каска); гостю — команда, которую не выбрал хост
+        this.remote = new Avatar(App.scene, m.name, this.enemyTeam(), m.hat, m.face, m.suit, m.sk); // m.sk — скины гостя (v1.59); m.hat / m.face — что у гостя на голове и на лице (у старых версий нет — каска); гостю — команда, которую не выбрал хост
         UI.lobby(`Код комнаты: <b>${Net.code}</b> — против тебя: <b>${escapeHtml(m.name)}</b>`);
         Net.send(this.startMsg()); // free — тестовый режим хоста, гостю тоже; map — карта хоста; cash — стартовые монетки
         this.startMatch();
@@ -1678,7 +1679,7 @@ const Game = {
       case 'start': // хост начал матч (видит только гость)
         this.free = !!m.free; // тестовый режим решает хост (у старых версий поля нет — обычная игра)
         this.startCash = Math.max(0, m.cash | 0); // стартовые монетки тоже (у старых версий поля нет — 0)
-        if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam(), m.hostHat, m.hostFace, m.hostSuit); }
+        if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam(), m.hostHat, m.hostFace, m.hostSuit, m.hostSkins); }
         UI.lobby(`Комната <b>${Net.code}</b> — против тебя: <b>${escapeHtml(this.remoteName)}</b>`);
         this.startMatch();
         break;
