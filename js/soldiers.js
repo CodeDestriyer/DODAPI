@@ -41,9 +41,8 @@
 // ============================================================
 
 const ORDER_NAMES = { follow: 'за мной', stay: 'стоит', bed: '⚔ кровать', clear: '⚔ зачистка' };
-// Третий приказ: атака на вражескую кровать; когда она уже сломана — зачистка (добить оставшихся ботов и чужих рядовых).
-// v1.15: и с другом тоже — там зачищают его рядовых
-const thirdOrder = () => (!Game.bedStanding(Game.enemyTeam()) ? 'clear' : 'bed');
+// Третий приказ — всегда зачистка: добить ботов и чужих рядовых (v1.52, владелец: «убери приказ ломать кровать, оставь зачистка»).
+// Режим 'bed' в коде остался, но только сам по себе: приказ с карты привёл к кровати (bedAtGoal, v1.40) и DBG.stress.
 
 const Soldiers = {
   list: [],         // все рядовые на карте: свои (mine) и соперника
@@ -1557,11 +1556,6 @@ const Soldiers = {
     $('ordersGroup').textContent = this.fireTeam(s).length;
     $('ordersTitle').textContent = `Приказ огневой группе ${s.sq}-${s.ftn}`;
     $('ordersNow').textContent = ORDER_NAMES[s.mode];
-    // третий приказ зависит от режима: кровать или зачистка
-    const clear = thirdOrder() === 'clear';
-    $('ordAtk1').textContent = clear ? '3 · Зачистка' : '3 · В атаку на кровать';
-    $('ordAtk2').textContent = clear ? '6 · Зачистка' : '6 · В атаку';
-    $('ordAtk1').dataset.o = $('ordAtk2').dataset.o = thirdOrder();
     $('orders').hidden = false;
     document.exitPointerLock();
   },
@@ -1573,15 +1567,9 @@ const Soldiers = {
     App.lock();
   },
 
-  // Приказ: mode — follow / stay / bed / clear (когда вражеская кровать не стоит), all — всем своим рядовым (иначе тому, по кому кликнули)
+  // Приказ: mode — follow / stay / clear, all — всем своим рядовым (иначе тому, по кому кликнули)
   order(mode, all) {
     const list = all ? this.mine() : this.ordering && this.ordering.alive ? this.fireTeam(this.ordering) : []; // приказ — всей его группе (v0.97)
-    if (mode === 'bed' && !Game.bedStanding(Game.enemyTeam())) {
-      Sound.play('deny');
-      UI.feed('Вражеская кровать сейчас не стоит — атаковать нечего');
-      this.closeOrders();
-      return;
-    }
     if (mode === 'clear' && !this.huntList(Game.myTeam).length) {
       Sound.play('deny');
       UI.feed('Врагов не осталось — зачищать некого');
@@ -1591,7 +1579,7 @@ const Soldiers = {
     for (const s of list) this.setMode(s, mode);
     if (list.length) {
       const who = all ? `Бойцы (${list.length})` : `Группа ${list[0].sq}-${list[0].ftn}`;
-      UI.feed(`${who}: «${{ follow: 'Есть, за вами!', stay: 'Есть стоять здесь!', bed: 'Есть, в атаку на кровать!', clear: 'Есть, зачищаем этажи!' }[mode]}»`);
+      UI.feed(`${who}: «${{ follow: 'Есть, за вами!', stay: 'Есть стоять здесь!', clear: 'Есть, зачищаем этажи!' }[mode]}»`);
     }
     this.closeOrders();
   },
