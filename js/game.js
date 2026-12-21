@@ -110,6 +110,8 @@ const Game = {
     this.inv = Inv.make(INV_SIZE);     // пустые руки
     this.chest = Inv.make(CHEST_SIZE);
     this.depot = Inv.make(DEPOT.size); // склад на базе — пустой (v1.27)
+    this.depots.forEach((dp) => dp && dp.home()); // оба склада — у своих ангаров (v1.55: их переносят)
+    this.depBreak = null;
     this.chestAlive = [false, false]; // сундуки не поставлены — их покупают в лавке (v0.33)
     this.ammo = this.fullAmmo(); this.reloadT = 0; this.gunCd = 0; this.bloom = 0;
     this.hp = PLAYER.maxHp;
@@ -295,7 +297,8 @@ const Game = {
     // за рулём действовать нельзя, но ПКМ по другому месту в машине — пересесть (v0.91)
     if (Car.driving && Input.mouseRightPressed && Input.locked && this.alive && !this.panelOpen()) Car.click(P.eyePos(), P.lookDir(), Infinity);
     P.canLean = false; // наклон Q/E — только со стволом в руке (ниже; с v1.07 и без прицела)
-    if (!this.canAct()) { this.breaking = null; P.aiming = false; Mines.stopDefuse(); return; }
+    this.depotGuard();
+    if (!this.canAct()) { this.breaking = null; P.aiming = false; Mines.stopDefuse(); this.stopDepotBreak(); return; }
 
     const eye = P.eyePos(), dir = P.lookDir();
     const hit = W.raycast(eye, dir, PLAYER.reach, true); // true — видим и проволоку (её режут рукой)
@@ -333,6 +336,7 @@ const Game = {
       if (Input.mouseLeftPressed || (G.auto && Input.mouseLeft)) this.shoot(held.gun, Input.mouseLeftPressed);
       this.breaking = null;
       Mines.stopDefuse();
+      this.stopDepotBreak();
       return;
     }
     P.aiming = false;
@@ -342,7 +346,7 @@ const Game = {
       if (Input.mouseRightPressed && !fight && this.useStation(depot, block)) return;
       P.aiming = P.binoc = Input.mouseRight; // aiming: не бежишь, идёшь медленно, камера — BINOC.fov
       P.aimFov = BINOC.fov;
-      if (P.binoc) { this.breaking = null; return; } // смотришь — не бьёшь и не ломаешь
+      if (P.binoc) { this.breaking = null; this.stopDepotBreak(); return; } // смотришь — не бьёшь и не ломаешь
     }
 
     // ---------- мина под прицелом (v1.35): держи ЛКМ — снять (любую, и чужую) ----------
@@ -352,6 +356,7 @@ const Game = {
       if (Input.mouseLeft) { this.breaking = null; Mines.defuse(mh.mn, dt); return; }
     }
     Mines.stopDefuse();
+    if (held && ['mine', 'smoke', 'fpv', 'shahed', 'medkit'].includes(held.kind)) this.stopDepotBreak(); // этим склад не ломают
 
     // ---------- мина в руке (v1.35): ПКМ — поставить на верх блока, ПКМ по складу/сундуку — открыть ----------
     if (held && held.kind === 'mine') {
@@ -402,6 +407,10 @@ const Game = {
       else if (solHit) { if (this.hitCd <= 0) this.attackSoldier(solHit); }
       else if (!block) Sound.play('swing');
     }
+
+    // ---------- зажатая ЛКМ на складе (v1.55): свой — в руки, чужой — разграбить ----------
+    if (Input.mouseLeft && depot >= 0 && !fight) this.breakDepot(depot, dt, Input.mouseLeftPressed);
+    else this.stopDepotBreak();
 
     // ---------- зажатая ЛКМ: ломаем блок ----------
     this.breakCd -= dt;
@@ -959,6 +968,7 @@ const Game = {
 
   blockOf(item) {
     if (item === 'bed') return this.myTeam ? B.BED_B_HEAD : B.BED_R_HEAD;
+    if (item === 'depot') return B.CHEST; // склад в руке — ящик (v1.55)
     return item === 'wood' ? B.PLANKS : item === 'chest' ? B.CHEST : B.HARD;
   },
 
@@ -1150,8 +1160,10 @@ const Game = {
     if (this.remote && this.remoteAlive && this.remote.occupies(x, y, z)) return false;
     if (Mobs.occupies(x, y, z)) return false;
     if (Soldiers.occupies(x, y, z)) return false;
-    for (const s of MAP.shops) // в склад (v1.27, поддон ~1.8×1.8) нельзя
-      if (x + 1 > s.x - 0.9 && x < s.x + 0.9 && z + 1 > s.z - 0.9 && z < s.z + 0.9 && y >= s.y && y < s.y + 2) return false;
+    for (const dp of this.depots) { // в склад (v1.27, поддон ~1.8×1.8) нельзя — туда, где он стоит сейчас (v1.55)
+      const s = dp && dp.up ? dp.pos : null;
+      if (s && x + 1 > s.x - 0.9 && x < s.x + 0.9 && z + 1 > s.z - 0.9 && z < s.z + 0.9 && y >= s.y && y < s.y + 2) return false;
+    }
     // над кроватью (любой команды) два блока строить нельзя — не замуровать её сверху (v1.28, решение владельца)
     for (const c of MAP.beds) if (c)
       for (const [bx, by, bz] of c) if (bx === x && bz === z && (y === by + 1 || y === by + 2)) return false;
@@ -1165,6 +1177,7 @@ const Game = {
     const s = this.inv[this.slot];
     if (!s || !ITEMS[s.id].block) return false;
     if (s.id === 'bed') return this.placeBed(x, y, z);
+    if (s.id === 'depot') return this.placeDepot(x, y, z);
     if (!this.canPlaceAt(x, y, z)) return false;
     const type = this.blockOf(s.id);
     App.world.set(x, y, z, type);
@@ -1417,12 +1430,93 @@ const Game = {
   // ---------- Закупки (v1.27: в планшете, B; торговца нет — покупки доставляются на склад у базы) ----------
   // v1.44 (владелец: «покупное ВСЕГДА на складе, в разгрузке ничего»): в руки покупка не попадает никогда, даже у склада.
 
-  // Место перед складом (на 2 блока в сторону кровати) — там появляются купленные бойцы
+  // ---------- Склад ломается и переносится (v1.55, владелец: «склад тоже можно сломать и перемещать») ----------
+  // Держишь ЛКМ на складе DEPOT.breakTime секунд. Свой — в руки предметом 'depot' (вещи на складе целы, пока он в руках — закупок нет).
+  // Чужой — его хозяин присылает вещи ('loot'), а сам склад пустым возвращается к их ангару. Офлайн у ботов склад пустой — просто пропадает.
+  breakDepot(team, dt, first) {
+    const dp = this.depots[team];
+    if (team === this.myTeam && Inv.room(this.inv, 'depot') <= 0) {
+      if (first) { Sound.play('deny'); UI.feed('Некуда положить склад — освободи ячейку'); }
+      this.stopDepotBreak();
+      return;
+    }
+    let b = this.depBreak;
+    if (!b || b.team !== team) { this.stopDepotBreak(); b = this.depBreak = { team, f: 0, tick: 0 }; }
+    b.f += dt / DEPOT.breakTime;
+    dp.shake(0.3 + b.f);
+    const c = { x: Math.floor(dp.pos.x), y: Math.floor(dp.pos.y), z: Math.floor(dp.pos.z) };
+    if ((b.tick -= dt) <= 0) { // стук, взмах и пара щепок
+      b.tick = 0.25;
+      App.player.hand.swing();
+      Sound.block('dig', B.PLANKS, c);
+      this.spawnDebris(c.x, c.y, c.z, B.PLANKS, 2);
+    }
+    if (b.f < 1) return;
+    this.depBreak = null;
+    Sound.block('break', B.PLANKS, c);
+    this.spawnDebris(c.x, c.y, c.z, B.PLANKS, 14);
+    dp.hide();
+    if (team === this.myTeam) { // свой — в руки
+      Inv.add(this.inv, 'depot', 1);
+      Net.send({ t: 'dep', team, up: 0 });
+      UI.feed('Склад у тебя — поставь ПКМ на землю, где хочешь');
+    } else if (this.single()) UI.feed('Склад врага разбит — там пусто');
+    else { Net.send({ t: 'depBreak', team }); UI.feed('Ты разбил склад соперника!'); } // вещи пришлёт его хозяин
+    UI.hud();
+  },
+  stopDepotBreak() {
+    const b = this.depBreak;
+    if (!b) return;
+    const dp = this.depots[b.team];
+    if (dp && dp.up) dp.place(dp.pos, dp.rot); // перестал трястись
+    this.depBreak = null;
+  },
+
+  // Поставить свой склад: в пустую клетку (x,y,z) на твёрдый пол, рацией к тебе
+  placeDepot(x, y, z) {
+    const W = App.world, P = App.player, dp = this.depots[this.myTeam];
+    if (!dp) return false;
+    // поддон ~1.8×1.8 заходит в соседние клетки — вокруг на 3×3 и на 2 в высоту должно быть пусто (не в стену, не в кровать)
+    let room = this.canPlaceAt(x, y, z) && W.solid(x, y - 1, z);
+    for (let dx = -1; dx <= 1 && room; dx++)
+      for (let dz = -1; dz <= 1 && room; dz++)
+        if (W.solid(x + dx, y, z + dz) || W.solid(x + dx, y + 1, z + dz)) room = false;
+    if (!room) {
+      Sound.play('deny'); UI.feed('Складу нужна ровная земля и место вокруг');
+      return false;
+    }
+    const p = { x: x + 0.5, y, z: z + 0.5 };
+    if (Math.hypot(P.pos.x - p.x, P.pos.z - p.z) < 1.3) { Sound.play('deny'); UI.feed('Отойди — склад на тебя не встанет'); return false; } // поддон ~1.8×1.8
+    const rot = Math.atan2(-(P.pos.x - p.x), -(P.pos.z - p.z));
+    dp.place(p, rot);
+    this.useHeld();
+    P.hand.swing();
+    Sound.block('place', B.PLANKS, { x, y, z });
+    Net.send({ t: 'dep', team: this.myTeam, up: 1, p: [p.x, p.y, p.z], r: +rot.toFixed(3) });
+    UI.feed('Склад стоит — покупки едут сюда');
+    UI.hud();
+    return true;
+  },
+
+  // Склад не стоит и его нет ни в руках, ни на мышке в окне (умер с ним, выпал) — он сам возвращается к ангару, вещи целы
+  depotGuard() {
+    const dp = this.depots[this.myTeam];
+    if (!dp || dp.up || Inv.count(this.inv, 'depot') || (UI.cursor && UI.cursor.id === 'depot')) return;
+    this.depotHome();
+    UI.feed('Склад вернулся к ангару');
+  },
+  depotHome() {
+    const dp = this.depots[this.myTeam];
+    dp.home();
+    Net.send({ t: 'dep', team: this.myTeam, up: 1, p: [dp.pos.x, dp.pos.y, dp.pos.z], r: +dp.rot.toFixed(3) });
+  },
+
+  // Место перед складом (на 2 блока туда, куда он смотрит) — там появляются купленные бойцы
   depotFront() {
-    const s = MAP.shops[this.myTeam];
-    if (!s) return null;
-    const f = s.face || s, dx = f.x - s.x, dz = f.z - s.z, d = Math.hypot(dx, dz) || 1;
-    return { x: s.x + dx / d * 2, y: s.y, z: s.z + dz / d * 2 };
+    const dp = this.depots[this.myTeam];
+    if (!dp || !dp.up) return null;
+    const f = dp.facing(), s = dp.pos;
+    return { x: s.x + f.x * 2, y: s.y, z: s.z + f.z * 2 };
   },
 
   // Сколько таких вещей у тебя: в руках и на складе
@@ -1433,6 +1527,9 @@ const Game = {
   // Одна проверка и для покупки, и для цвета плиток в планшете — чтобы они не расходились.
   planBuy(i) {
     const item = SHOP[i];
+    // склад в руках (v1.55) — доставлять некуда; машины едут к базе — им склад не нужен
+    const dp = this.depots[this.myTeam];
+    if (!item.car && dp && !dp.up) return { why: 'nodepot', msg: DEPOT.name + ' не стоит — поставь его' };
     if (item.soldier) { // рядовой не ложится в инвентарь — он приходит сам (к складу). Лимита нет (решение владельца)
       const price = this.free ? 0 : item.cost.coin, coins = this.coins();
       return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { soldier: true };
@@ -1688,12 +1785,33 @@ const Game = {
       case 'win':
         this.endMatch(m.team);
         break;
-      case 'loot': // мы сломали сундук соперника — его хозяин прислал содержимое
+      case 'loot': // мы сломали сундук (или склад, w: 'depot') соперника — его хозяин прислал содержимое
         for (const it of m.items) if (ITEMS[it.id]) this.give(it.id, it.n);
         Sound.play('coin');
-        UI.feed('Ты вытряхнул сундук соперника!');
+        UI.feed(m.w === 'depot' ? (m.items.length ? 'Ты разграбил склад соперника!' : 'Склад соперника был пуст') : 'Ты вытряхнул сундук соперника!');
         UI.hud();
         break;
+      case 'dep': { // соперник унёс (up: 0) или поставил свой склад (v1.55)
+        const dp = this.depots[m.team];
+        if (!dp || m.team === this.myTeam) break;
+        if (!m.up) { dp.hide(); UI.feed(`${this.remoteName} унёс свой склад`); }
+        else dp.place({ x: m.p[0], y: m.p[1], z: m.p[2] }, m.r);
+        break;
+      }
+      case 'depBreak': { // соперник разбил мой склад: вещи — ему, склад пустым — к ангару
+        if (m.team !== this.myTeam) break;
+        const dp = this.depots[this.myTeam];
+        if (UI.chestCells === this.depot) UI.closeChest();
+        const all = Inv.list(this.depot), bed = all.some((it) => it.id === 'bed');
+        this.depot.splice(0, this.depot.length, ...Inv.make(DEPOT.size)); // на месте — на него ссылаются (оператор БПЛА)
+        Net.send({ t: 'loot', w: 'depot', items: all.filter((it) => it.id !== 'bed' && it.id !== 'depot') });
+        if (bed) { this.destroyBed(this.myTeam, false); Net.send({ t: 'bed', team: this.myTeam }); } // кровать лежала на складе — сломана
+        if (dp) { dp.hide(); this.depotHome(); }
+        UI.feed('Соперник разбил твой склад и забрал всё! Склад снова у ангара');
+        Sound.play('deny');
+        UI.hud();
+        break;
+      }
       // ----- боевики -----
       case 'mobs': // где они (шлёт хост)
         if (!Net.isHost) Mobs.applyState(m.s);

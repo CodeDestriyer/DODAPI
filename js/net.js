@@ -23,7 +23,7 @@ const Net = {
   keep: false,       // идёт матч: пока соперника нет, важные сообщения копим в очереди (ставит game.js)
   queue: [],
   // какие сообщения нельзя терять, пока соперника нет: то, что меняет мир и чужие вещи
-  QUEUE: new Set(['block', 'bed', 'bedTake', 'bedPut', 'boom', 'mn', 'carWreck', 'sdead', 'loot']),
+  QUEUE: new Set(['block', 'bed', 'bedTake', 'bedPut', 'boom', 'mn', 'carWreck', 'sdead', 'loot', 'dep', 'depBreak']), // dep, depBreak — склад (v1.55)
 
   on(event, fn) { this.handlers[event] = fn; },
 

@@ -912,9 +912,9 @@ const Soldiers = {
     const list = [], c = MAP.chests[s.team];
     if (c && s.team === Game.myTeam && Inv.count(Game.chest, 'fpv'))
       list.push({ kind: 'chest', at: 'box', p: new THREE.Vector3(c.x + 0.5, c.y, c.z + 0.5), r: UAV.reach, cells: Game.chest });
-    const dp = MAP.shops[s.team]; // склад на базе: туда приходят купленные дроны
-    if (dp && s.team === Game.myTeam && Game.depot && Inv.count(Game.depot, 'fpv'))
-      list.push({ kind: 'chest', at: 'depot', p: new THREE.Vector3(dp.x, dp.y, dp.z), r: 0.9 + UAV.reach, cells: Game.depot });
+    const dp = Game.depots[s.team]; // склад: туда приходят купленные дроны (v1.55 — где стоит сейчас; в руках — нет)
+    if (dp && dp.up && s.team === Game.myTeam && Game.depot && Inv.count(Game.depot, 'fpv'))
+      list.push({ kind: 'chest', at: 'depot', p: dp.pos.clone(), r: 0.9 + UAV.reach, cells: Game.depot });
     for (const car of Car.mine()) // хранилища моих машин (вездеход, пикап)
       if (Inv.count(car.cells, 'fpv') && Math.abs(car.speed) < 1) // едущую машину не догоняет
         list.push({ kind: 'chest', at: 'car', p: car.pos.clone(), r: Math.max(CAR.width, Car.spec(car).length) / 2 + UAV.reach, cells: car.cells });

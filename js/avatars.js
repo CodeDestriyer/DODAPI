@@ -396,15 +396,19 @@ class Avatar {
 // СКЛАД НА БАЗЕ (v1.27, вместо торговца — владелец: «убери продавца, закупки в планшете, с доставкой»)
 // Стоит там, где стоял торговец (MAP.shops[team]): поддон, штабель ящиков под брезентом цвета команды
 // и полевая рация с антенной — по ней база и говорит с тобой (Radio в sound.js).
-// Сюда приходят покупки из планшета (Game.depot). ПКМ по своему складу — окно как у сундука. Не ломается.
+// Сюда приходят покупки из планшета (Game.depot). ПКМ по своему складу — окно как у сундука.
+// v1.55 (владелец: «склад тоже можно сломать и перемещать»): держи ЛКМ — свой уходит в руки (вещи внутри целы),
+// чужой — разграблен (вещи тебе), а сам возвращается к своему ангару пустым. up — стоит ли он сейчас на карте.
 // ============================================================
 class Depot {
   constructor(scene, spot, team) {
     this.team = team;
-    this.pos = new THREE.Vector3(spot.x, spot.y, spot.z);
+    this.spot = spot; // родное место — у ангара (MAP.shops[team])
+    this.pos = new THREE.Vector3();
+    this.rot = 0;
+    this.up = true;
     this.root = new THREE.Group();
-    this.root.position.copy(this.pos);
-    this.root.rotation.y = spot.face ? Math.atan2(-(spot.face.x - spot.x), -(spot.face.z - spot.z)) : 0;
+    this.home();
     const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
     const box = (w, h, d, c, x, y, z) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
@@ -439,8 +443,32 @@ class Depot {
     scene.add(this.root);
   }
 
+  // Поставить в точку p (ноги поддона), повёрнутым на rot (как root.rotation.y)
+  place(p, rot) {
+    this.pos.set(p.x, p.y, p.z);
+    this.rot = rot;
+    this.up = true;
+    this.root.position.copy(this.pos);
+    this.root.rotation.y = rot;
+    this.root.visible = true;
+  }
+  // Вернуть к своему ангару (начало матча, разграбили, хозяин умер с ним в руках)
+  home() {
+    const s = MAP.shops[this.team] || this.spot; // карта перестраивается каждый раунд — берём свежее место
+    this.place(s, s.face ? Math.atan2(-(s.face.x - s.x), -(s.face.z - s.z)) : 0);
+  }
+  // Убрать с карты (унесли в руках или разграбили — пока хозяин не вернёт)
+  hide() { this.up = false; this.root.visible = false; this.root.position.copy(this.pos); }
+  // Трясётся, пока ломают (k — 0..1, сколько осталось до конца)
+  shake(k) {
+    this.root.position.set(this.pos.x + (Math.random() - 0.5) * 0.06 * k, this.pos.y, this.pos.z + (Math.random() - 0.5) * 0.06 * k);
+  }
+  // Куда он «смотрит» (рацией вперёд) — единичный вектор по полу
+  facing() { return { x: -Math.sin(this.rot), z: -Math.cos(this.rot) }; }
+
   // Попал ли луч (взгляд) в склад: расстояние или null
   rayHit(origin, dir, maxDist) {
+    if (!this.up) return null;
     const p = this.pos, hw = 0.9;
     const hit = new THREE.Ray(origin, dir).intersectBox(
       new THREE.Box3(new THREE.Vector3(p.x - hw, p.y, p.z - hw), new THREE.Vector3(p.x + hw, p.y + 1.3, p.z + hw)), new THREE.Vector3());

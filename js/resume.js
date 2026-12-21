@@ -57,10 +57,18 @@ const Resume = {
       sol: Soldiers.mine().map((s) => [s.id, s.medic ? 'medic' : s.uav ? 'uav' : '', r(s.body.pos.x), r(s.body.pos.y), r(s.body.pos.z), s.hp]),
       cars: Car.mine().map((c) => ({ kd: c.kind, p: [r(c.pos.x), r(c.pos.y), r(c.pos.z)], y: r(c.yaw), cells: c.cells })),
       mines: this.mineList(),
+      dep: this.depotState(G.myTeam),
       w: App.world.diff(),
     };
   },
   mineList() { return Mines.list.map((mn) => [mn.id, mn.team, mn.x, mn.y, mn.z]); },
+  // Склад переносной (v1.55): [стоит ли, x, y, z, поворот]
+  depotState(team) { const dp = Game.depots[team]; return dp ? [dp.up ? 1 : 0, dp.pos.x, dp.pos.y, dp.pos.z, dp.rot] : null; },
+  applyDepot(team, st) {
+    const dp = Game.depots[team];
+    if (!dp || !st) return;
+    if (st[0]) dp.place({ x: st[1], y: st[2], z: st[3] }, st[4]); else dp.hide();
+  },
 
   // ---------- Вернуться: карта уже построена (startGame), ставим своё на место ----------
   apply(s) {
@@ -87,6 +95,7 @@ const Resume = {
     }
     for (const c of s.cars) Car.restore(c.kd, c.p, c.y, c.cells);
     this.applyMines(s.mines);
+    this.applyDepot(G.myTeam, s.dep); // где стоял мой склад (или он был в руках)
     UI.feed('Ты вернулся в бой');
     UI.hud();
   },
@@ -111,7 +120,7 @@ const Resume = {
   sendSync() {
     const G = Game, w = App.world.diff(), N = 6000;
     for (let i = 0; i < w.length; i += N) Net.send({ t: 'sync', w: w.slice(i, i + N) });
-    Net.send({ t: 'sync', w: [], end: 1, beds: G.beds, mapBeds: MAP.beds, chests: MAP.chests, chestAlive: G.chestAlive, mines: this.mineList() });
+    Net.send({ t: 'sync', w: [], end: 1, beds: G.beds, mapBeds: MAP.beds, chests: MAP.chests, chestAlive: G.chestAlive, mines: this.mineList(), dep: this.depotState(G.myTeam) });
   },
 
   onSync(m) {
@@ -121,6 +130,7 @@ const Resume = {
     G.beds = m.beds; MAP.beds = m.mapBeds; MAP.chests = m.chests; G.chestAlive = m.chestAlive;
     if (!G.chestAlive[my]) G.chest = Inv.make(CHEST_SIZE); // мой сундук сломали, пока меня не было
     this.applyMines(m.mines);
+    this.applyDepot(G.enemyTeam(), m.dep); // где его склад
     // что я сам успел сделать после возвращения, пока не было связи, — поверх его мира (и ему — из очереди)
     for (const q of Net.queue) {
       if (q.t === 'block') App.world.set(q.x, q.y, q.z, q.b);
