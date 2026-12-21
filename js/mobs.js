@@ -648,7 +648,7 @@ const Mobs = {
   // ============================================================
   waves(dt) {
     const A = ASSAULT, e = Game.enemyTeam();
-    if (Game.phase !== 'play' || !Game.bedStanding(e)) return;
+    if (Game.phase !== 'play' || !Game.canRespawn(e)) return; // захват точек (v1.58): подкрепление идёт всегда
     if ((this.waveT -= dt) > 0) return;
     this.waveT = this.rand(A.every);
     const free = this.list.filter((m) => m.assault && !m.alive);
@@ -712,7 +712,12 @@ const Mobs = {
     if (m.healBy > this.time) return; // ранен, к нему бежит медик / бинтует — ждёт (v1.10)
     if (best) m.advT -= dt; // перебежка идёт, пока видит цель; не видит — бежит, сколько нужно
     let goal = null, gd = Infinity;
-    for (const t of targets) { const d = Math.hypot(t.pos.x - m.x, t.pos.z - m.z); if (d < gd) { gd = d; goal = t.pos; } }
+    // захват точек (v1.58): идут не на ближайшего из вас, а на точку — отбить свою или взять следующую; дошли — держат её
+    const pt = Points.goalFor(Game.enemyTeam(), m.x, m.z);
+    if (pt) {
+      if (Points.inside(pt, m.x, m.y, m.z)) { m.path = null; return; }
+      goal = { x: pt.x, y: pt.y, z: pt.z }; gd = Math.hypot(pt.x - m.x, pt.z - m.z);
+    } else for (const t of targets) { const d = Math.hypot(t.pos.x - m.x, t.pos.z - m.z); if (d < gd) { gd = d; goal = t.pos; } }
     if ((m.repathT -= dt) <= 0 || !m.path) {
       m.repathT = 2 + Math.random();
       if (goal) {

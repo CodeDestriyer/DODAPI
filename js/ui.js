@@ -408,7 +408,11 @@ const UI = {
   // Строка сверху справа: онлайн — чьи кровати стоят; офлайн — кровати, сколько ботов осталось и время
   top() {
     let h;
-    if (Game.single()) {
+    if (Game.goal === 'points') { // захват точек (v1.58): кроватей нет; офлайн — оборона, атакующие и время
+      const sec = Game.phase === 'play' || Game.phase === 'end' ? Math.floor(Game.time - Game.huntStart) : 0;
+      const att = Game.single() ? Mobs.attackersLeft() : 0;
+      h = Game.single() ? `<span>🎯 Оборона: ${Mobs.defendersLeft()}/${Mobs.defenders()}</span>${att ? `<span style="color:#ff8a6a">⚔ Атакуют: ${att}</span>` : ''}<span>⏱ ${clockText(sec)}</span>` : '';
+    } else if (Game.single()) {
       const sec = Game.phase === 'play' || Game.phase === 'end' ? Math.floor(Game.time - Game.huntStart) : 0;
       const bed = !Game.beds[Game.myTeam] ? '❌ сломана' : MAP.beds[Game.myTeam] ? '🛏️ стоит' : '✋ не стоит!';
       const theirs = Game.bedStanding(Game.enemyTeam()) ? '🛏️ стоит' : '❌ сломана';
@@ -430,8 +434,10 @@ const UI = {
     $('endText').textContent = `Победили «${TEAMS[winner].name}».`;
     if (Game.single()) {
       const sec = Math.floor(Game.time - Game.huntStart), tr = Game.map === 'trench';
-      $('endTitle').textContent = won ? (tr ? '🏆 БАХМУТ ВЗЯТ!' : '🏆 ЛОЗД ВЗЯТ!') : 'Поражение';
-      $('endText').textContent = won
+      $('endTitle').textContent = won ? (tr ? '🏆 МАЛАЯ ТОКМАЧКА ВЗЯТА!' : '🏆 БОЛЬШАЯ ТОКМАЧКА ВЗЯТА!') : 'Поражение';
+      $('endText').textContent = Game.goal === 'points' // захват точек (v1.58)
+        ? (won ? `Их ангар взят за ${clockText(sec)}. Убито врагов: ${Game.kills}. Смертей: ${Game.deaths}.` : `Наш ангар взят. Убито врагов: ${Game.kills}.`)
+        : won
         ? `Кровать врага сломана, все добиты за ${clockText(sec)}. Убито врагов: ${Game.kills}. Смертей: ${Game.deaths}.`
         : `Ты погиб, а кровать не стояла. Убито врагов: ${Game.kills}.`;
       $('again').textContent = 'Ещё раз';

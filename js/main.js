@@ -145,6 +145,12 @@ function setupMenu() {
   const showMap = () => mapBtns.forEach((b) => b.classList.toggle('on', b.dataset.map === mapPick));
   mapBtns.forEach((b) => (b.onclick = () => { mapPick = b.dataset.map; localStorage.setItem('nk_map', mapPick); showMap(); }));
   showMap();
+  // режим (v1.58): «Кровати» или «Захват точек» — тоже решает тот, кто создаёт комнату; гость получает его в 'start'
+  let goalPick = localStorage.getItem('nk_goal') === 'points' ? 'points' : 'beds';
+  const goalBtns = document.querySelectorAll('#goalPick button');
+  const showGoal = () => goalBtns.forEach((b) => b.classList.toggle('on', b.dataset.goal === goalPick));
+  goalBtns.forEach((b) => (b.onclick = () => { goalPick = b.dataset.goal; localStorage.setItem('nk_goal', goalPick); showGoal(); }));
+  showGoal();
   $('back').onclick = () => showScreen(null);
   if (params.get('join')) { $('code').value = params.get('join').toUpperCase(); showScreen('online'); } // пришёл по ссылке друга
   const busy = (text) => { $('status').textContent = text; $('create').disabled = $('join').disabled = $('back').disabled = !!text; };
@@ -178,7 +184,7 @@ function setupMenu() {
     Net.on('ready', (code) => {
       if (App.started) return; // сервер знакомств переподключился — игра уже идёт
       Game.startCash = +cashIn.value || 0; // уйдут гостю в 'start'
-      startGame(n, Hero.team, test(), 'beds', mapPick); // хост играет за ту команду, которую выбрал, на выбранной карте
+      startGame(n, Hero.team, test(), 'beds', mapPick, goalPick); // хост играет за ту команду, которую выбрал, на выбранной карте
       const link = location.origin + location.pathname + '?join=' + code + (mode() === 'local' ? '&local' : '');
       UI.lobby(`Код комнаты: <b>${code}</b> — ждём соперника… <button id="copyLink">Скопировать ссылку для друга</button>`);
       $('copyLink').onclick = () => { navigator.clipboard.writeText(link); UI.feed('Ссылка скопирована — отправь её другу'); };
@@ -209,7 +215,7 @@ function setupMenu() {
     if (!s) { $('resume').hidden = true; return; }
     if (s.net === 'online' && typeof Peer === 'undefined') { $('status').textContent = 'Не загрузилась библиотека PeerJS.'; return; }
     Game.startCash = s.cash0;
-    const go = () => { startGame(s.name, s.team, s.free, 'beds', s.map); Resume.apply(s); };
+    const go = () => { startGame(s.name, s.team, s.free, 'beds', s.map, s.goal); Resume.apply(s); };
     if (s.host) {
       $('resume').disabled = $('goOnline').disabled = $('goOffline').disabled = true;
       $('status').textContent = 'Возвращаюсь в комнату…';
@@ -233,7 +239,7 @@ function setupMenu() {
   // (боты работают). Играешь за ту команду, что выбрал (v1.10), боты — бойцы другой команды на её половине и в её ангаре.
   $('solo').onclick = () => {
     Net.isHost = true;
-    startGame(name(), Hero.team, test(), 'bots', mapPick);
+    startGame(name(), Hero.team, test(), 'bots', mapPick, goalPick);
     Game.startMatch();
   };
 
@@ -242,7 +248,7 @@ function setupMenu() {
     const team = 1 - (m.hostTeam === 1 ? 1 : 0); // старые версии не шлют hostTeam — хост красный
     const wanted = Hero.team, n = joining;
     joining = null;
-    startGame(n, team, !!m.free, 'beds', m.map); // тестовый режим и карту решает хост
+    startGame(n, team, !!m.free, 'beds', m.map, m.goal); // тестовый режим, карту и режим решает хост
     Net.on('ready', () => Net.send(Game.helloMsg())); // связь пропала и вернулась — представляемся снова (тот же rid)
     if (!!m.free !== test()) UI.feed(m.free ? 'Хост включил тестовый режим — всё бесплатно' : 'Хост играет без тестового режима — всё за монетки');
     const za = ['красных', 'синих'];
@@ -261,14 +267,14 @@ function setupMenu() {
   document.querySelectorAll('#orders [data-o]').forEach((b) => (b.onclick = () => Soldiers.order(b.dataset.o, !!b.dataset.all)));
 }
 
-function startGame(name, team, free, mode, map) {
+function startGame(name, team, free, mode, map, goal) {
   $('menu').hidden = true;
   $('hud').hidden = false;
   App.started = true;
   Hero.stop();
   UI.init();
   Game.free = !!free; // тестовый режим — всё бесплатно
-  Game.init(name, team, mode, map); // mode 'bots' — офлайн против ботов, иначе игра с другом; map — 'field' «Большая Токмачка» / 'trench' «Малая Токмачка»
+  Game.init(name, team, mode, map, goal); // goal — 'beds' кровати / 'points' захват точек (v1.58) // mode 'bots' — офлайн против ботов, иначе игра с другом; map — 'field' «Большая Токмачка» / 'trench' «Малая Токмачка»
   App.lock();
 }
 

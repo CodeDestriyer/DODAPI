@@ -9,7 +9,7 @@
   // а страницу берёт новую — получалась смесь «новое меню + старый код» (кнопки не жмутся).
   // С меткой ?v= каждая версия — это новые адреса файлов, кэш их не подменит.
   // ВАЖНО: поднимая VERSION в js/config.js, подними и BUILD здесь — иначе в консоли будет ошибка (проверка в main.js).
-  var BUILD = 'v1.57';
+  var BUILD = 'v1.58';
   document.write('<link rel="stylesheet" href="css/style.css?v=' + BUILD + '">');
 </script>
 </head>
@@ -39,6 +39,11 @@
       <div id="mapPick" class="mapPick">
         <button data-map="field"><img src="img/maps/field.png" alt=""><b>Большая Токмачка</b></button>
         <button data-map="trench"><img src="img/maps/trench.png" alt=""><b>Малая Токмачка</b></button>
+      </div>
+      <!-- режим (v1.58): кровати или захват точек (points.js) -->
+      <div id="goalPick" class="goalPick">
+        <button data-goal="beds">Кровати</button>
+        <button data-goal="points">Захват точек</button>
       </div>
       <div id="menuOnline" hidden>
         <!-- стартовые монетки (v1.13): решает тот, кто создаёт комнату. Без подписи — только монетка и число (решение владельца v1.06) -->
@@ -118,6 +123,9 @@
   </div>
   <div id="lobby"></div>
   <div id="beds"></div>
+  <!-- захват точек (v1.58): ряд флажков от своего ангара к их и полоска захвата, пока стоишь в точке -->
+  <div id="pts" hidden></div>
+  <div id="ptsBar" hidden><i></i></div>
   <div id="feed"></div>
   <canvas id="minimap" hidden></canvas>
   <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
@@ -209,7 +217,7 @@
 <script>
   // порядок важен, как в таблице файлов в CLAUDE.md
   ['config', 'inventory', 'textures', 'voices', 'sound', 'world', 'map',
-   'grass', 'forest', 'minimap', 'tacmap', 'player', 'avatars', 'mobs', 'soldiers', 'drone', 'shahed', 'car', 'smoke', 'mines', 'cigarette',
+   'grass', 'forest', 'minimap', 'tacmap', 'player', 'avatars', 'mobs', 'soldiers', 'drone', 'shahed', 'car', 'smoke', 'mines', 'cigarette', 'points',
    'net', 'resume', 'game', 'ui', 'hero', 'main'
   ].forEach(function (f) { document.write('<script src="js/' + f + '.js?v=' + BUILD + '"><\/script>'); });
 </script>

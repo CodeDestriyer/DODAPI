@@ -49,7 +49,7 @@ const Resume = {
     const G = Game, P = App.player, r = (v) => Math.round(v * 100) / 100;
     return {
       v: VERSION, at: Date.now(), code: Net.code, host: Net.isHost, net: Net.mode, rid: this.rid, peerRid: this.peerRid,
-      name: G.myName, team: G.myTeam, map: G.map, free: G.free, cash0: G.startCash, remoteName: G.remoteName,
+      name: G.myName, team: G.myTeam, map: G.map, goal: G.goal, pts: Net.isHost ? Points.save() : null, free: G.free, cash0: G.startCash, remoteName: G.remoteName,
       hp: G.hp, alive: G.alive, out: G.eliminated, inv: G.inv, slot: G.slot, ammo: G.ammo, cash: G.cash,
       chest: G.chest, depot: G.depot, beds: G.beds, chestAlive: G.chestAlive, mapBeds: MAP.beds, mapChests: MAP.chests,
       p: [r(P.pos.x), r(P.pos.y), r(P.pos.z)], yaw: r(P.yaw), pitch: r(P.pitch),
@@ -96,6 +96,7 @@ const Resume = {
     for (const c of s.cars) Car.restore(c.kd, c.p, c.y, c.cells);
     this.applyMines(s.mines);
     this.applyDepot(G.myTeam, s.dep); // где стоял мой склад (или он был в руках)
+    Points.load(s.pts); // хост: чьи были точки (v1.58)
     UI.feed('Ты вернулся в бой');
     UI.hud();
   },

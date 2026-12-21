@@ -21,6 +21,7 @@ const Game = {
   phase: 'solo',      // 'solo' — один в комнате (тренировка), 'countdown', 'play', 'end'
   mode: 'beds',       // 'beds' — с другом по сети, 'bots' — офлайн против ботов (v0.99)
   map: 'field',       // карта: 'field' — «Большая Токмачка», 'trench' — «Малая Токмачка» (онлайн выбирает хост)
+  goal: 'beds',       // v1.58: 'beds' — кровати (как раньше), 'points' — захват точек (points.js): кроватей нет, победа — их ангар
   kills: 0,           // офлайн: сколько ботов убил (ты и твои рядовые)
   deaths: 0,          // офлайн: сколько раз умер
   huntStart: 0,       // офлайн: когда начался бой (для времени на экране победы)
@@ -60,11 +61,12 @@ const Game = {
   time: 0,
 
   // ---------- Запуск ----------
-  init(name, team, mode, map) {
+  init(name, team, mode, map, goal) {
     this.myName = name;
     this.myTeam = team;
     this.mode = mode === 'bots' ? 'bots' : 'beds';
     this.map = map === 'trench' ? 'trench' : 'field';
+    this.goal = goal === 'points' ? 'points' : 'beds';
     // числа ботов офлайна накладываем поверх обычных (config.js, HUNT — «Большая Токмачка», TRENCH — «Малая Токмачка»)
     const M = this.mission();
     Object.assign(MOB, MOB_DEFAULT, M ? M.mob : {});
@@ -79,6 +81,7 @@ const Game = {
     MAP.shops.forEach((s, i) => { if (s) this.depots[i] = new Depot(App.scene, s, i); }); // склад там, где раньше стоял торговец
     Mobs.init(App.scene);
     Soldiers.init(App.scene);
+    Points.init(App.scene);
     this.makeGenVisuals();
     this.highlight = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
@@ -106,6 +109,13 @@ const Game = {
     this.beds = [true, true]; // офлайн у ботов тоже есть кровать — в их ангаре (v0.99)
     this.kills = 0; this.deaths = 0; this.huntStart = this.time;
     this.gens = MAP.gens.map((g) => ({ ...g, ...GEN_TYPES[g.type], count: 0, t: 0 }));
+    if (this.goal === 'points') { // захват точек (v1.58): кроватей нет, генераторов нет — монетки за точки
+      for (const t of [0, 1]) { for (const c of MAP.beds[t] || []) App.world.set(...c, B.AIR); MAP.beds[t] = null; }
+      this.beds = [false, false];
+      this.gens = [];
+      for (const v of this.genVis || []) { v.cube.visible = false; UI.setTextSprite(v.label, ''); }
+    }
+    Points.setup();
     this.pickT = this.gens.map(() => 0);
     this.inv = Inv.make(INV_SIZE);     // пустые руки
     this.chest = Inv.make(CHEST_SIZE);
@@ -141,6 +151,7 @@ const Game = {
     UI.closeChest();
     UI.hideEnd();
     UI.lobby('');
+    if (this.goal === 'points') { UI.feed('Захват точек: середина → их подход → их ангар.'); UI.hud(); return; }
     if (this.single()) UI.feed(`Ты за ${this.myTeam ? 'синих' : 'красных'}, против тебя — ${this.enemyTeam() ? 'синие' : 'красные'}: их кровать — в их ангаре на другом конце. Пока она стоит, к ним идёт подкрепление. Сломай её и добей всех. У них есть медики и операторы БПЛА — дроны сбивай.`);
     if (this.map === 'trench') UI.feed(this.single() ? 'Малая Токмачка: враг в своей траншее, колючая проволока режет — обходи или режь.'
       : 'Малая Токмачка: ангар соперника на другом конце. Посреди полосы — генератор монеток, проволока режет.');
@@ -157,6 +168,7 @@ const Game = {
   mobsLeft() { return Mobs.list.filter((m) => m.alive).length; },
   // Их кровать сломана и все добиты — победа (проверяем часто: бот может и сам упасть с крыши)
   checkHunt() {
+    if (this.goal === 'points') return; // там победа — их ангар (points.js)
     if (this.phase === 'play' && !this.bedStanding(this.enemyTeam()) && this.mobsLeft() === 0) this.endMatch(this.myTeam);
   },
 
@@ -173,6 +185,8 @@ const Game = {
   },
 
   enemyTeam() { return 1 - this.myTeam; },
+  // Можно ли возродиться: кровать стоит; в захвате точек кроватей нет — всегда (v1.58)
+  canRespawn(team) { return this.goal === 'points' || this.bedStanding(team); },
   // Идёт бой по правилам (матч или тренировка в одиночку): смерть настоящая — вещи пропадают, без кровати выбываешь
   fighting() { return this.phase === 'play' || this.phase === 'solo'; },
 
@@ -197,7 +211,7 @@ const Game = {
       this.respawnT -= dt;
       UI.setRespawn(this.blackT > 0 ? 0 : Math.ceil(this.respawnT));
       if (this.respawnT <= 0) {
-        if (this.bedStanding(this.myTeam)) this.respawn();
+        if (this.canRespawn(this.myTeam)) this.respawn();
         else { // кровать сломали (или она не стоит), пока мы ждали возрождения — выбываем
           if (this.beds[this.myTeam]) { this.beds[this.myTeam] = false; Net.send({ t: 'bed', team: this.myTeam }); }
           this.eliminated = true;
@@ -234,7 +248,8 @@ const Game = {
     // само здоровье не восстанавливается (v0.75) — только аптечка (medkitUpdate)
 
     this.interact(dt);
-    if (Net.isHost && this.phase !== 'end' && this.phase !== 'countdown') { this.runGenerators(dt); Mobs.think(dt, this.mobTargets()); }
+    if (Net.isHost && this.phase !== 'end' && this.phase !== 'countdown') { this.runGenerators(dt); Mobs.think(dt, this.mobTargets()); Points.think(dt); }
+    Points.update(dt); // флаги, ряд флажков сверху, сообщения о захвате (у обоих)
     Mobs.update(dt);
     if (this.fighting()) Soldiers.think(dt);
     Soldiers.update(dt);
@@ -974,7 +989,7 @@ const Game = {
     UI.feed(`${this.remoteName} снова на связи`);
   },
   // Сообщение 'start': тестовый режим, карту, команду и стартовые монетки решает хост
-  startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, hostHat: Hero.hat, hostFace: Hero.face, hostSuit: Hero.suit, free: this.free, map: this.map, cash: this.startCash }; },
+  startMsg() { return { t: 'start', hostName: this.myName, hostTeam: this.myTeam, hostHat: Hero.hat, hostFace: Hero.face, hostSuit: Hero.suit, free: this.free, map: this.map, cash: this.startCash, goal: this.goal }; },
 
   blockOf(item) {
     if (item === 'bed') return this.myTeam ? B.BED_B_HEAD : B.BED_R_HEAD;
@@ -1338,7 +1353,7 @@ const Game = {
     UI.closeChest(); // то, что держали мышкой в окне, вернётся в инвентарь — и пропадёт вместе с ним
     Soldiers.closeOrders();
     const loot = { coin: Inv.count(this.inv, 'coin') };
-    const final = !this.bedStanding(this.myTeam);
+    const final = !this.canRespawn(this.myTeam);
     const carried = this.beds[this.myTeam] && !MAP.beds[this.myTeam]; // кровать была в руках или в сундуке
     if (carried) { this.beds[this.myTeam] = false; Net.send({ t: 'bed', team: this.myTeam }); }
     this.inv = Inv.make(INV_SIZE); // всё пропадает (меч и пистолет тоже); сундук на базе — цел
@@ -1669,6 +1684,7 @@ const Game = {
       case 'start': // хост начал матч (видит только гость)
         this.free = !!m.free; // тестовый режим решает хост (у старых версий поля нет — обычная игра)
         this.startCash = Math.max(0, m.cash | 0); // стартовые монетки тоже (у старых версий поля нет — 0)
+        this.goal = m.goal === 'points' ? 'points' : 'beds'; // режим тоже решает хост (v1.58)
         if (!this.remote) { this.remoteName = m.hostName; this.remote = new Avatar(App.scene, m.hostName, this.enemyTeam(), m.hostHat, m.hostFace, m.hostSuit); }
         UI.lobby(`Комната <b>${Net.code}</b> — против тебя: <b>${escapeHtml(this.remoteName)}</b>`);
         this.startMatch();
@@ -1796,6 +1812,9 @@ const Game = {
       case 'got':
         this.give(m.res, m.n);
         Sound.play('coin');
+        break;
+      case 'pts': // захват точек (v1.58): хост прислал, чьи точки, и монетки
+        Points.onNet(m);
         break;
       case 'win':
         this.endMatch(m.team);

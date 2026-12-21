@@ -175,6 +175,7 @@ const Minimap = {
   // большая карта — столько, чтобы на экране значки были одного размера при любом приближении), me — то же для стрелки «ты»
   drawUnits(ctx, u, me = u) {
     const P = App.player, team = Game.myTeam || 0;
+    if (typeof Points !== 'undefined') Points.drawMap(ctx, u); // захват точек (v1.58): точки под значками бойцов
     // враги, которых видят твои бойцы (v1.42, Soldiers.spotted): красные точки; потеряли из виду — бледнеет там, где видели
     for (const v of Soldiers.spotted.values()) {
       const age = Game.time - v.t;

@@ -1508,6 +1508,21 @@ function buildMap(world, map = 'field', bots = false) {
   ];
   // Сундука на карте нет (v0.31) — с v0.33 его покупают в лавке и ставят сами (Game.placeAt записывает сюда)
   MAP.chests = [null, null];
+  // Режим «Захват точек» (v1.58, points.js): 7 точек от красного ангара к синему, в настоящих координатах.
+  // [ангар] — [подход] — [середина: лево, центр, право] — [подход] — [ангар]; синие — зеркало красных, середина — на линии зеркала
+  {
+    const H = WORLD.Z / 2, R = POINTS.r;
+    const near = duel ? { x: CX + 0.5, z: REAR / 2 } : { x: CX + 0.5, z: GAP + 26 };   // тыл «Малой» / у гаражей и блокпоста «Большой»
+    const mid = duel
+      ? [{ x: LANES[0] + 1, name: 'левый фланг' }, { x: LANES[1] + 1, name: 'центр' }, { x: LANES[2] + 1, name: 'правый фланг' }]
+      : [{ x: (LX.ind + 2 + SX - 3) / 2 + 0.5, name: 'вокзал' }, { x: CX + 0.5, name: 'многоэтажка' }, { x: SX + CW + 17, name: 'частный сектор' }];
+    const at = (x, z, r, name) => ({ x, y: TOP + 1, z, r, name });
+    MAP.points = [
+      at(CX + 0.5, 7, R.base), at(near.x, near.z, R.near),
+      ...mid.map((m) => at(m.x, H, R.mid, m.name)),
+      at(near.x, WORLD.Z - near.z, R.near), at(CX + 0.5, WORLD.Z - 7, R.base),
+    ];
+  }
   if (duel) deadGround();
   fence(); // последней: коренная порода поверх всего, что могло залезть в стену или дно
   MAP.mobs = bots ? mobs : []; // с другом ботов нет (v0.99, решение владельца)
