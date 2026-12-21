@@ -149,6 +149,7 @@ const Mines = {
     for (const s of Soldiers.list) if (s.mine && s.alive && !s.ride && near(s.body.pos)) return { sol: s };
     if (Net.isHost) for (let i = 0; i < Mobs.list.length; i++) { const m = Mobs.list[i]; if (m.alive && near(m)) return { mob: i }; }
     for (const c of Car.mine()) {
+      if (Car.spec(c).air) continue; // вертолёт (v1.55) колёсами по минам не катается
       if (Math.abs(c.speed) < MINE.carSpeed || Math.abs(c.pos.y - mn.y) > 0.7) continue;
       const dx = mn.x - c.pos.x, dz = mn.z - c.pos.z, co = Math.cos(c.yaw), si = Math.sin(c.yaw);
       const lx = dx * co - dz * si, lz = dx * si + dz * co, ax = Car.spec(c).axle;

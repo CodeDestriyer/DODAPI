@@ -383,6 +383,47 @@ const Sound = {
     };
   },
 
+  // Винт вертолёта (v1.55): «чоп-чоп» — шум через низкочастотный фильтр, громкость бьётся с частотой лопастей,
+  // под ним глухой гул, сверху тихий свист турбин. set(обороты 0..1, громкость), stop(). Громкость сам считаешь (Sound.far).
+  heli() {
+    if (!this.ensure()) return null;
+    const c = this.ctx;
+    const g = c.createGain(); g.gain.value = 0;
+    const src = c.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 380; f.Q.value = 0.9;
+    const chop = c.createGain(); chop.gain.value = 0.3;
+    const lfo = c.createOscillator(), lg = c.createGain();
+    lfo.type = 'triangle'; lfo.frequency.value = 1; lg.gain.value = 0.7;
+    lfo.connect(lg); lg.connect(chop.gain);
+    const hum = c.createOscillator(), hg = c.createGain();
+    hum.type = 'sine'; hum.frequency.value = 40; hg.gain.value = 0.35;
+    const whine = c.createOscillator(), wg = c.createGain();
+    whine.type = 'sine'; whine.frequency.value = 500; wg.gain.value = 0;
+    src.connect(f); f.connect(chop); hum.connect(hg); hg.connect(chop); chop.connect(g);
+    whine.connect(wg); wg.connect(g); g.connect(this.master);
+    src.start(); lfo.start(); hum.start(); whine.start();
+    let dead = false;
+    return {
+      set(rate, vol) {
+        if (dead) return;
+        const t = c.currentTime, r = Math.max(0, Math.min(1, rate));
+        lfo.frequency.setTargetAtTime(0.8 + 5.6 * r, t, 0.15);      // удары лопастей: от редких до ~6 в секунду
+        f.frequency.setTargetAtTime(220 + 300 * r, t, 0.15);
+        hum.frequency.setTargetAtTime(28 + 22 * r, t, 0.15);
+        whine.frequency.setTargetAtTime(380 + 900 * r, t, 0.2);
+        wg.gain.setTargetAtTime(0.035 * r, t, 0.2);
+        g.gain.setTargetAtTime(Math.max(0, vol) * Math.min(1, r * 3), t, 0.1);
+      },
+      stop() {
+        if (dead) return;
+        dead = true;
+        const t = c.currentTime;
+        g.gain.setTargetAtTime(0, t, 0.08);
+        for (const o of [src, lfo, hum, whine]) o.stop(t + 0.6);
+      },
+    };
+  },
+
   buzz() {
     if (!this.ensure()) return null;
     const c = this.ctx;

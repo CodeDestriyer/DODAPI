@@ -168,7 +168,7 @@ const UI = {
   // картинка товара: блоки — кубиком, мечи/яблоко — пиксельной иконкой
   shopIcon(it) {
     if (it.icon === 'sword') return itemIconURL('sword', it.tier);
-    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'fpv' || it.icon === 'shahed' || it.icon === 'medkit' || it.icon === 'car' || it.icon === 'pickup' || it.icon === 'binoc' || it.icon === 'smoke' || it.icon === 'mine') return itemIconURL(it.icon, 0);
+    if (it.icon === 'gun' || it.icon === 'ak' || it.icon === 'ammo' || it.icon === 'rpg' || it.icon === 'fpv' || it.icon === 'shahed' || it.icon === 'medkit' || it.icon === 'car' || it.icon === 'pickup' || it.icon === 'heli' || it.icon === 'binoc' || it.icon === 'smoke' || it.icon === 'mine') return itemIconURL(it.icon, 0);
     if (it.icon === 'chest') return blockIconURL('chest_top', 'chest_side');
     if (it.icon === 'soldier') return itemIconURL('soldier', Game.myTeam); // каска с полосой своей команды
     if (it.icon === 'medic') return itemIconURL('medic', Game.myTeam);     // то же + белый крест

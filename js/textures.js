@@ -575,6 +575,31 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
+  } else if (kind === 'heli') {
+    // Ми-8 сбоку (v1.55): нос с остеклением слева, проём без двери, иллюминаторы, бак, хвостовая балка с килем, винт сверху
+    const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
+    fill(0, 2, 15, 2, '#2a2c26');    // лопасти несущего винта
+    fill(7, 3, 8, 3, '#1c1c1a');     // вал
+    fill(4, 4, 10, 4, '#5b6537');    // капот двигателей
+    fill(1, 5, 10, 9, '#5b6537');    // фюзеляж
+    fill(0, 7, 0, 9, '#5b6537');     // нос
+    fill(1, 5, 2, 6, '#9ab8c8');     // остекление кабины
+    fill(0, 7, 0, 7, '#9ab8c8');
+    fill(4, 6, 5, 9, '#1e2218');     // проём без двери
+    fill(7, 6, 7, 6, '#24343e'); fill(9, 6, 9, 6, '#24343e'); // иллюминаторы
+    fill(6, 8, 10, 8, '#66703e');    // подвесной бак
+    fill(1, 9, 10, 9, '#76806a');    // светлое брюхо
+    fill(11, 5, 14, 6, '#5b6537');   // хвостовая балка
+    fill(12, 5, 12, 6, '#a83020');   // полоса на балке
+    fill(14, 2, 15, 4, '#5b6537');   // киль
+    fill(15, 0, 15, 1, '#2a2c26');   // рулевой винт
+    fill(2, 10, 3, 11, '#1a1a1a'); fill(8, 10, 9, 11, '#1a1a1a'); // колёса
+    const img = ctx.getImageData(0, 0, 16, 16), d = img.data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 0;
+    const outline = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
+      if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
+    for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
   } else if (kind === 'coin') {
     // золотая монетка с ободком и бликом
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
