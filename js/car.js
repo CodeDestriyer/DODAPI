@@ -87,12 +87,12 @@ const Car = {
     },
     // Мотоцикл с коляской (v1.64): водитель слева, коляска справа. Новые виды — только в конец: номера мест в 'sol' идут по порядку
     moto: {
-      SEATS: { drive: [-0.42, 0.3, 0.1], side: [0.34, 0.32, -0.15] }, // седло на 0.85, сиденье коляски на 0.6
-      SEAT_BOX: { drive: [-0.7, 0.6, 0.0, -0.14, 1.5, 0.6], side: [0.03, 0.4, -0.3, 0.66, 1.3, 0.7] },
+      SEATS: { drive: [-0.5, 0.26, 0.27], side: [0.41, 0.38, -0.03] }, // седло на 1.02, сиденье коляски на 0.72
+      SEAT_BOX: { drive: [-0.84, 0.72, 0.0, -0.17, 1.7, 0.72], side: [0.04, 0.48, -0.36, 0.79, 1.5, 0.84] },
       CHEST_BOX: null,
       CAB: null,
       crew: ['side'],
-      fire: [[-0.42, -0.1], [-0.42, 0.3], [0.34, 0.2]],
+      fire: [[-0.5, -0.1], [-0.5, 0.35], [0.41, 0.25]],
     },
   },
   others: new Map(),   // машины соперника: 'команда:вид' → { team, kind, m, pos, yaw, tp, tyaw, steer, speed, drv, seen, engine, kinds }
@@ -350,7 +350,7 @@ const Car = {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.mat(c));
       m.position.set(x, y, z); parent.add(m); return m;
     };
-    const S = this.KIND.moto, L = S.length, W = S.width, R = S.wheelR, MX = -0.42, SX = 0.34;
+    const S = this.KIND.moto, K = S.scale, L = S.length / K, W = S.width / K, R = S.wheelR / K, AX = S.axle / K, MX = -0.42, SX = 0.34;
     const BODY = 0x56602f, DARK = 0x464f26, BLACK = 0x1c1c1a, METAL = 0x8a8a82, SEAT = 0x3a3024, TEAM = TEAMS[team].color;
     g.userData.wheels = [];
     // колесо-восьмиугольник: 4 бруска через 45°
@@ -380,13 +380,13 @@ const Car = {
     for (const s of [-1, 1]) box(0.03, 0.05, 0.6, BLACK, MX + s * 0.11, R, 0.6); // маятник заднего колеса
     box(0.07, 0.07, 0.95, METAL, MX - 0.17, 0.3, 0.55);               // глушитель
     for (const s of [-1, 1]) box(0.14, 0.04, 0.1, BLACK, MX + s * 0.2, 0.32, -0.28); // подножки
-    wheel(MX, R, S.axle, g);
+    wheel(MX, R, AX, g);
 
     // ----- вилка: поворачивается вместе с рулём -----
     const fork = new THREE.Group();
     fork.position.set(MX, 0, -0.55);
     g.add(fork);
-    const fz = -S.axle + 0.55; // переднее колесо в осях вилки
+    const fz = -AX + 0.55; // переднее колесо в осях вилки
     for (const s of [-1, 1]) box(0.04, 0.8, 0.05, METAL, s * 0.1, 0.68, fz / 2, fork).rotation.x = 0.38; // перья
     box(0.18, 0.04, 0.55, BODY, 0, R * 2 + 0.05, fz, fork);           // переднее крыло
     box(0.24, 0.05, 0.1, BLACK, 0, 1.0, 0.02, fork);                  // траверса
@@ -415,6 +415,7 @@ const Car = {
     box(0.2, 0.05, 0.6, DARK, 0.7, R * 2 + 0.05, 0.25);               // крыло колеса коляски
     box(0.05, 0.3, 0.05, DARK, 0.63, 0.6, 0.25);
     wheel(0.72, R, 0.25, g);
+    g.scale.setScalar(K); // все размеры выше — до увеличения
 
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.1, L + 0.1),
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
