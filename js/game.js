@@ -1119,7 +1119,6 @@ const Game = {
     if (!this.beds[team]) return;
     this.beds[team] = false;
     this.removeBedBlocks(team);
-    if (team === this.myTeam) Radio.say('bed'); // свою кровать сломали — база кричит по рации
     Sound.play('bed');
     if (team === this.myTeam) UI.center('ТВОЯ КРОВАТЬ РАЗРУШЕНА!', 2.5);
     else UI.feed(byMe ? 'Ты сломал вражескую кровать!' : `Кровать команды «${TEAMS[team].name}» разрушена`);
@@ -1403,7 +1402,6 @@ const Game = {
     UI.setRespawn(0);
     this.blackT = 0; UI.setBlack(false);
     Net.send({ t: 'respawn' });
-    Radio.say('died'); // база ворчит по рации
     UI.hud();
   },
 
@@ -1511,7 +1509,7 @@ const Game = {
     this.depBreak = null;
   },
 
-  // Поставить свой склад: в пустую клетку (x,y,z) на твёрдый пол, рацией к тебе
+  // Поставить свой склад: в пустую клетку (x,y,z) на твёрдый пол, передом к тебе
   placeDepot(x, y, z) {
     const W = App.world, P = App.player, dp = this.depots[this.myTeam];
     if (!dp) return false;
@@ -1571,18 +1569,18 @@ const Game = {
     if (!item.car && dp && !dp.up) return { why: 'nodepot', msg: DEPOT.name + ' не стоит — поставь его' };
     if (item.soldier) { // рядовой не ложится в инвентарь — он приходит сам (к складу). Лимита нет (решение владельца)
       const price = this.free ? 0 : item.cost.coin, coins = this.coins();
-      return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { soldier: true };
+      return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток` } : { soldier: true };
     }
     if (item.car) { // машина не в инвентарь — приезжает на базу (v0.81). Каждого вида — одна на игрока (v1.11: вездеход и пикап)
-      if (Car.my[item.car]) return { why: 'owned', msg: CARS[item.car].name + ' у тебя уже есть', line: 'have' };
+      if (Car.my[item.car]) return { why: 'owned', msg: CARS[item.car].name + ' у тебя уже есть' };
       const price = this.free ? 0 : item.cost.coin, coins = this.coins();
-      return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' } : { car: true };
+      return coins < price ? { why: 'poor', msg: `Не хватает ${price - coins} монеток` } : { car: true };
     }
     // «уже есть» — считаем и то, что лежит на складе
-    if (item.gun && this.have(item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть', line: 'have' };
-    if (item.give && item.give.binoc && this.have('binoc')) return { why: 'owned', msg: 'Бинокль у тебя уже есть', line: 'have' };
+    if (item.gun && this.have(item.gun)) return { why: 'owned', msg: ITEMS[item.gun].name + ' у тебя уже есть' };
+    if (item.give && item.give.binoc && this.have('binoc')) return { why: 'owned', msg: 'Бинокль у тебя уже есть' };
     if (item.give && item.give.chest && (MAP.chests[this.myTeam] || this.have('chest')))
-      return { why: 'owned', msg: 'Сундук у тебя уже есть', line: 'have' };
+      return { why: 'owned', msg: 'Сундук у тебя уже есть' };
     const price = this.free ? 0 : item.cost.coin, coins = this.coins();
     // Сначала проверяем место, потом деньги: если покупке негде лечь, честно пишем «нет места»,
     // даже когда и монеток мало (иначе игрок накопит, а купить всё равно не сможет).
@@ -1594,8 +1592,8 @@ const Game = {
     else { id = Object.keys(item.give)[0]; n = item.give[id]; }
     // всегда — доставка на склад (пачка только целиком)
     const dep = Inv.clone(this.depot);
-    if (Inv.add(dep, id, n) > 0) return { why: 'full', msg: DEPOT.name + ' полон — забери вещи', line: 'full' };
-    if (coins < price) return { why: 'poor', msg: `Не хватает ${price - coins} монеток`, line: 'poor' };
+    if (Inv.add(dep, id, n) > 0) return { why: 'full', msg: DEPOT.name + ' полон — забери вещи' };
+    if (coins < price) return { why: 'poor', msg: `Не хватает ${price - coins} монеток` };
     return { inv: tmp, depot: dep, id, cash: fromCash };
   },
 
@@ -1603,12 +1601,11 @@ const Game = {
     const item = SHOP[i];
     if (!item || !this.alive) return;
     const plan = this.planBuy(i);
-    if (plan.why) { UI.shopMsg(plan.msg); Radio.say(plan.line); UI.shopResult(i, false); Sound.play('deny'); return; }
+    if (plan.why) { UI.shopMsg(plan.msg); UI.shopResult(i, false); Sound.play('deny'); return; }
     if (plan.soldier) {
       this.pay(item.cost.coin);
       Soldiers.buy(item.medic ? 'medic' : item.uav ? 'uav' : '', this.depotFront()); // появляется у склада
       UI.shopMsg((item.medic ? 'Медик' : item.uav ? 'Оператор БПЛА' : 'Рядовой') + ' ждёт у склада');
-      Radio.say('buy');
       Sound.play('coin');
       UI.hud();
       UI.shopResult(i, true);
@@ -1619,7 +1616,6 @@ const Game = {
       this.pay(item.cost.coin);
       UI.shopMsg(CARS[item.car].name + ' ждёт у базы');
       UI.feed(CARS[item.car].name + ' ждёт у базы');
-      Radio.say('buy');
       Sound.play('coin');
       UI.hud();
       UI.shopResult(i, true);
@@ -1634,7 +1630,6 @@ const Game = {
     if (item.gun) this.ammo[id] = GUNS[id].rocket ? GUNS[id].mag : 0;
     const what = item.name + (item.count ? ' ×' + item.count : '');
     UI.shopMsg(what + ' — на складе');
-    Radio.say(id === 'ammo' ? (Math.random() < 0.5 ? 'ammo' : 'buy') : id === 'rpg' ? 'rpg' : item.gun && Math.random() < 0.6 ? 'gun' : 'buy');
     Sound.play('coin');
     UI.hud();
     UI.shopResult(i, true);
@@ -1800,7 +1795,6 @@ const Game = {
         UI.feed(m.byEnemy
           ? `${this.remoteName} ${m.how === 'убит' ? 'сражён' : 'сброшен в пустоту'} тобой!` + (m.loot && m.loot.coin ? ` +${m.loot.coin} 🪙` : '')
           : `${this.remoteName}: ${m.how}`);
-        if (m.byEnemy && !m.final) Radio.say('kill'); // база хвалит по рации
         if (m.final) { UI.feed(`${this.remoteName} выбывает!`); if (Net.isHost) this.endMatch(this.myTeam); }
         UI.hud();
         break;
