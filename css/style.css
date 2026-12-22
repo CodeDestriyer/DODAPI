@@ -103,6 +103,8 @@ details p { margin: 6px 0; }
 #pts { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; background: rgba(0,0,0,0.45); padding: 6px 10px; }
 #pts i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #000; box-sizing: border-box; transition: transform 0.15s; }
 #pts i.base { border-radius: 3px; }
+#pts i.lock { opacity: 0.4; }
+#pts b { color: #ffd84a; font-size: 14px; white-space: nowrap; }
 #pts i.cap { border-color: #fff; }
 #pts i.here { transform: scale(1.35); box-shadow: 0 0 0 2px #ffd84a; }
 #pts i.fight { animation: ptsBlink 0.5s steps(1) infinite; }

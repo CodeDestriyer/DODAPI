@@ -8,6 +8,7 @@
 //  • захват со временем: в круге только твои — полоска ползёт к тебе (бойцов больше — быстрее, POINTS.time / maxMul);
 //  • есть живой враг в круге — точка спорная, полоска стоит;
 //  • брать можно только точку на соседней ступени с твоей (иначе обход по флангу сразу к ангару);
+//  • ангар закрыт, пока у соперника не ВСЕ остальные 5 точек (v1.61); свой ангар можно отбить всегда;
 //  • своя точка без врагов сама «дотягивается» до полной;
 //  • раз в POINTS.every с — монетки команде за каждую её точку (POINTS.coin × сколько точек);
 //  • взял их ангар — победа. Кроватей в этом режиме нет, возрождаешься всегда (game.js, canRespawn).
@@ -19,6 +20,7 @@ const Points = {
   list: [],          // { x, y, z, r, tier, name, owner (−1/0/1), v (−1 синие … +1 красные), st (0 тихо, 1 берут красные, 2 синие, 3 спор), vis }
   scene: null,
   payT: 0, sendT: 0,
+  open: [false, false], // открыт ли команде чужой ангар (для сообщения)
   shownHere: -2,     // для полоски: в какой точке стою (перерисовка только при смене)
 
   init(scene) { this.scene = scene; },
@@ -29,6 +31,7 @@ const Points = {
   setup() {
     for (const p of this.list) if (p.vis) this.scene.remove(p.vis.root);
     this.list = [];
+    this.open = [false, false];
     this.payT = POINTS.every; this.sendT = 0; this.shownHere = -2;
     $('pts').hidden = !this.on();
     $('ptsBar').hidden = true;
@@ -59,9 +62,17 @@ const Points = {
     if (Game.single()) for (const m of Mobs.list) if (m.alive) add(Game.enemyTeam(), m.x, m.y, m.z);
     return n;
   },
-  // Может ли команда брать эту точку: у неё есть точка на соседней ступени
+  // Чей это ангар: 0 / 1, у обычной точки −1
+  home(p) { return p.tier === 0 ? 0 : p.tier === 4 ? 1 : -1; },
+  // Сколько обычных точек (не ангаров) у команды
+  held(team) { return this.list.filter((p) => this.home(p) < 0 && p.owner === team).length; },
+  // Закрыт ли ангар соперника для команды: открывается, когда у неё все обычные точки (v1.61)
+  locked(team) { return this.held(team) < this.list.length - 2; },
+  // Может ли команда брать эту точку: у неё есть точка на соседней ступени; чужой ангар — только когда открыт, свой — всегда
   canCap(team, p) {
     if (p.owner === team) return false;
+    const h = this.home(p);
+    if (h >= 0) return h === team || !this.locked(team);
     return this.list.some((q) => q.owner === team && Math.abs(q.tier - p.tier) === 1);
   },
   // Внутри круга ли точка мира (для ботов)
@@ -80,7 +91,10 @@ const Points = {
       if (t >= 0 && (p.owner === t || this.canCap(t, p))) {             // свои дотягивают, чужие берут
         to = full(t); k = Math.min(POINTS.maxMul, 1 + (n[t] - 1) * POINTS.perMan);
         if (p.owner !== t || Math.abs(p.v - to) > 0.001) p.st = t + 1;
-      } else if (t < 0 && p.owner >= 0) { to = full(p.owner); k = POINTS.regen; } // никого — своя дотягивается сама
+      } else { // никого (или враг, которому брать нельзя) — своя дотягивается сама; ничейный ангар возвращается к хозяину
+        const own = p.owner >= 0 ? p.owner : this.home(p);
+        if (own >= 0) { to = full(own); k = POINTS.regen; }
+      }
       if (to === null) continue;
       const step = dt / POINTS.time * k;
       p.v = to > p.v ? Math.min(to, p.v + step) : Math.max(to, p.v - step);
@@ -91,8 +105,8 @@ const Points = {
     // доход: монетки за каждую точку
     if ((this.payT -= dt) <= 0) {
       this.payT = POINTS.every;
-      const pay = [0, 1].map((t) => (Game.free ? 0 : POINTS.coin * this.list.filter((p) => p.owner === t).length));
-      if (pay[Game.myTeam]) { Game.cash += pay[Game.myTeam]; UI.hud(); }
+      const pay = [0, 1].map((t) => (Game.free ? 0 : this.income(t)));
+      this.getPaid(pay[Game.myTeam]);
       if (Net.peers.size) Net.send({ t: 'pts', ...this.state(), pay });
     }
     // победа: взял их ангар
@@ -100,12 +114,21 @@ const Points = {
     else if (this.list[0].owner === 1) Game.endMatch(1);
     if ((this.sendT -= dt) <= 0 && Net.peers.size) { this.sendT = POINTS.send; Net.send({ t: 'pts', ...this.state() }); }
   },
+  // Доход команды за один раз
+  income(team) { return POINTS.coin * this.list.filter((p) => p.owner === team).length; },
+  // Пришли монетки: в кошелёк, и подпись дохода сверху мигает
+  getPaid(n) {
+    if (!n) return;
+    Game.cash += n; UI.hud();
+    const el = $('pts').lastChild;
+    if (el && el.animate) el.animate([{ transform: 'scale(1.6)' }, { transform: 'scale(1)' }], 500);
+  },
   state() { return { o: this.list.map((p) => p.owner), v: this.list.map((p) => Math.round(p.v * 100) / 100), s: this.list.map((p) => p.st) }; },
   // Гость: что прислал хост
   onNet(m) {
     if (!this.on() || !this.list.length) return;
     this.list.forEach((p, i) => { p.owner = m.o[i]; p.v = m.v[i]; p.st = m.s[i]; });
-    if (m.pay && m.pay[Game.myTeam]) { Game.cash += m.pay[Game.myTeam]; UI.hud(); }
+    if (m.pay) this.getPaid(m.pay[Game.myTeam]);
   },
   // «Вернуться в бой» хоста: точки как были
   save() { return this.on() ? this.state() : null; },
@@ -122,6 +145,12 @@ const Points = {
         if (p.owner === Game.myTeam && p.st === enemy) UI.feed(`⚠ Нас выбивают: ${this.name(p)}`);
         p.prevSt = p.st;
       }
+    }
+    // ангар открылся: у кого-то все обычные точки
+    for (const t of [0, 1]) {
+      const open = !this.locked(t);
+      if (open && !this.open[t]) UI.center(t === Game.myTeam ? 'ИХ АНГАР ОТКРЫТ' : 'НАШ АНГАР ОТКРЫТ — ОТБЕЙ ТОЧКУ', 2.5);
+      this.open[t] = open;
     }
     this.hud();
   },
@@ -179,14 +208,21 @@ const Points = {
     const P = App.player.pos;
     const here = Game.alive ? this.list.findIndex((p) => Math.hypot(P.x - p.x, P.z - p.z) <= p.r && P.y >= p.y - 4 && P.y <= p.y + POINTS.high) : -1;
     const row = $('pts');
-    if (force || row.children.length !== order.length) {
-      row.innerHTML = order.map(() => '<i></i>').join('');
+    if (force || row.children.length !== order.length + 1) {
+      row.innerHTML = order.map(() => '<i></i>').join('') + '<b></b>';
     }
     order.forEach((p, k) => {
       const el = row.children[k], i = this.list.indexOf(p);
       el.style.background = css(p.owner);
-      el.className = (p.tier === 0 || p.tier === 4 ? 'base' : '') + (p.st === 3 ? ' fight' : p.st ? ' cap' : '') + (i === here ? ' here' : '');
+      el.className = (p.tier === 0 || p.tier === 4 ? 'base' : '') + (p.st === 3 ? ' fight' : p.st ? ' cap' : '') + (i === here ? ' here' : '')
+        + (this.home(p) === 1 - me && this.locked(me) ? ' lock' : '');
     });
+    const inc = Game.free ? '' : `+${this.income(me)} / ${POINTS.every} с`; // доход монеток
+    if (row.lastChild.textContent !== inc) row.lastChild.textContent = inc;
+    if (here !== this.shownHere) {
+      this.shownHere = here;
+      if (here >= 0 && this.home(this.list[here]) === 1 - me && this.locked(me)) UI.feed(`Их ангар закрыт: взято точек ${this.held(me)} из ${this.list.length - 2}`);
+    }
     const bar = $('ptsBar');
     bar.hidden = here < 0;
     if (here >= 0) {
@@ -232,7 +268,7 @@ const Points = {
     let best = null, bd = Infinity;
     const pick = (f) => { for (const p of this.list) if (f(p)) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } } };
     pick((p) => p.owner === team && p.st && p.st !== team + 1);
-    if (!best) pick((p) => this.canCap(team, p) || (p.owner !== team && p.st === 3));
+    if (!best) pick((p) => this.canCap(team, p) || (p.owner !== team && p.st === 3 && this.home(p) < 0));
     return best;
   },
 };
