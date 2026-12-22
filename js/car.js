@@ -1191,7 +1191,7 @@ const Car = {
     for (const b of burn.values()) this.directHit(b.team, b.kind);
   },
 
-  // Взрыв моего вертолёта (v1.62) — урон всем вокруг, машины рядом горят. Считает хозяин, сопернику — обычный 'boom' (big)
+  // Взрыв моего вертолёта (v1.63) — урон всем вокруг, машины рядом горят. Считает хозяин, сопернику — обычный 'boom' (big)
   heliBoom(pos) {
     const G = Game, at = pos.clone(); at.y += 1.5;
     for (let i = 0; i < 4 && this.solidAt(at.x, at.y, at.z); i++) at.y += 1; // упал в завал — центр взрыва над блоками, иначе они закроют всех
@@ -1201,7 +1201,7 @@ const Car = {
       { radius: HELI.boomR, cells: [], big: true, cover: true, selfMul: 1, quiet: true });
   },
 
-  // Наезд (v1.62): моя машина или вертолёт на ходу бьёт всех, кто под корпусом. Считает хозяин машины. Числа — RAM
+  // Наезд (v1.63): моя машина или вертолёт на ходу бьёт всех, кто под корпусом. Считает хозяин машины. Числа — RAM
   ram(c) {
     const G = Game, S = this.spec(c), f = this.fwd(c.yaw);
     const v = c.vel ? c.vel.clone() : new THREE.Vector3(f.x * c.speed, 0, f.z * c.speed), sp = v.length();
