@@ -309,11 +309,7 @@ const Shahed = {
     // сундуки — как поломка рукой: вещи сломавшему (чужой хозяин пришлёт 'loot')
     for (const [x, y, z] of chests) if (App.world.get(x, y, z) === B.CHEST) G.breakBlock(x, y, z);
     // машины рядом сгорают (прямое попадание — тоже)
-    const burn = new Map();
-    if (car) burn.set(car.team + ':' + car.kind, car);
-    for (const kind in Car.my) { const o = Car.my[kind]; if (o && o.pos && o.pos.distanceTo(c) < SHAHED.carR) burn.set(G.myTeam + ':' + kind, { team: G.myTeam, kind }); }
-    for (const o of Car.others.values()) if (o.pos && o.pos.distanceTo(c) < SHAHED.carR) burn.set(o.team + ':' + o.kind, { team: o.team, kind: o.kind });
-    for (const b of burn.values()) Car.directHit(b.team, b.kind);
+    Car.burnNear(c, SHAHED.carR, car);
     G.rocketBoom(s.id, at, null, dir, direct, `подорвался на своём шахеде`, SHAHED.mul, false, { radius: SHAHED.radius, cells, big: true });
   },
 

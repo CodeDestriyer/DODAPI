@@ -823,7 +823,7 @@ const Car = {
 
   // ---------- Каждый кадр ----------
   update(dt) {
-    for (const c of this.mine()) this.drive(c, dt);
+    for (const c of this.mine()) { this.drive(c, dt); if (this.my[c.kind] === c) this.ram(c); }
     this.updateOthers(dt);
     this.updateWrecks(dt);
   },
@@ -1162,14 +1162,15 @@ const Car = {
     delete this.my[kind];
     if (c.engine) c.engine.stop();
     if (c.shade) App.scene.remove(c.shade);
-    if (S.air) { const at = c.pos.clone(); at.y += 2; Game.bigFireball(at); Sound.play('boom', { x: at.x - 0.5, y: at.y - 0.5, z: at.z - 0.5 }); }
     this.makeWreck(c.m, c.pos, c.yaw, kind);
+    if (S.air) this.wrecks[this.wrecks.length - 1].fallFrom = c.pos.y; // мой: взрыв об землю считаю я (updateWrecks)
     const r = (v) => Math.round(v * 100) / 100;
     Net.send({ t: 'carWreck', kd: kind, p: [r(c.pos.x), r(c.pos.y), r(c.pos.z)], y: r(c.yaw) });
     const nm = S.name.toLowerCase();
     UI.feed(S.air ? (byEnemy ? `Твой ${S.name} сбит!` : `${S.name} разбился.`)
       : (byEnemy ? `Твой ${nm} подбили — он горит!` : `${S.name} сгорел.`) + (lost ? ' Вещи в нём сгорели вместе с ним.' : ''));
     if (inside && Game.alive && Game.fighting()) { Game.hp = 0; Game.die(byEnemy, how || (S.air ? 'погиб в вертолёте' : 'сгорел в машине')); }
+    if (S.air) this.heliBoom(c.pos); // после смерти экипажа — причина у них своя
   },
 
   // Соперник сообщил: его машина сгорела вот здесь
@@ -1177,9 +1178,60 @@ const Car = {
     const kind = this.KIND[m.kd] ? m.kd : 'jeep', key = team + ':' + kind;
     let o = this.others.get(key);
     if (o) { this.others.delete(key); if (o.engine) o.engine.stop(); if (o.shade) App.scene.remove(o.shade); }
-    if (this.spec(kind).air) { const at = new THREE.Vector3(m.p[0], m.p[1] + 2, m.p[2]); Game.bigFireball(at); Sound.play('boom', { x: at.x - 0.5, y: at.y - 0.5, z: at.z - 0.5 }); }
     else { o = { kind, m: this.buildModel(team, kind) }; App.scene.add(o.m); if (o.m.userData.cargo) this.cargo(o, typeof m.k === 'string' ? m.k : ''); }
     this.makeWreck(o.m, new THREE.Vector3(...m.p), m.y, kind);
+  },
+
+  // Сжечь машины ближе R к точке at (и car — в которую попали прямо): шахед, взрыв вертолёта
+  burnNear(at, R, car) {
+    const burn = new Map();
+    if (car) burn.set(car.team + ':' + car.kind, car);
+    for (const c of this.mine()) if (c.pos.distanceTo(at) < R) burn.set(Game.myTeam + ':' + c.kind, { team: Game.myTeam, kind: c.kind });
+    for (const o of this.others.values()) if (o.pos.distanceTo(at) < R) burn.set(o.team + ':' + o.kind, { team: o.team, kind: o.kind });
+    for (const b of burn.values()) this.directHit(b.team, b.kind);
+  },
+
+  // Взрыв моего вертолёта (v1.62) — урон всем вокруг, машины рядом горят. Считает хозяин, сопернику — обычный 'boom' (big)
+  heliBoom(pos) {
+    const G = Game, at = pos.clone(); at.y += 1.5;
+    for (let i = 0; i < 4 && this.solidAt(at.x, at.y, at.z); i++) at.y += 1; // упал в завал — центр взрыва над блоками, иначе они закроют всех
+    const id = (G.myTeam + 1) * 100000 + (G.rocketSeq = (G.rocketSeq || 0) + 1);
+    this.burnNear(pos, HELI.boomCar);
+    G.rocketBoom(id, at, null, new THREE.Vector3(0, -1, 0), null, 'погиб при взрыве вертолёта', HELI.boomMul, false,
+      { radius: HELI.boomR, cells: [], big: true, cover: true, selfMul: 1, quiet: true });
+  },
+
+  // Наезд (v1.62): моя машина или вертолёт на ходу бьёт всех, кто под корпусом. Считает хозяин машины. Числа — RAM
+  ram(c) {
+    const G = Game, S = this.spec(c), f = this.fwd(c.yaw);
+    const v = c.vel ? c.vel.clone() : new THREE.Vector3(f.x * c.speed, 0, f.z * c.speed), sp = v.length();
+    if (sp < RAM.min || !G.fighting()) return;
+    const kill = !!S.air || sp >= RAM.kill;
+    const dmg = kill ? 999 : Math.round(RAM.dmgMin + (RAM.dmgMax - RAM.dmgMin) * (sp - RAM.min) / (RAM.kill - RAM.min));
+    const co = Math.cos(c.yaw), si = Math.sin(c.yaw), hw = this.wid(c) / 2 + 0.3, hl = S.length / 2 + 0.3;
+    const ax = (v.x * co - v.z * si) * RAM.ahead, az = (v.x * si + v.z * co) * RAM.ahead; // запас по ходу, в осях машины
+    const under = (p) => {
+      const dx = p.x - c.pos.x, dz = p.z - c.pos.z, lx = dx * co - dz * si, lz = dx * si + dz * co;
+      return lx > -hw + Math.min(0, ax) && lx < hw + Math.max(0, ax) && lz > -hl + Math.min(0, az) && lz < hl + Math.max(0, az)
+        && p.y < c.pos.y + this.topAt({ cab: S.CAB ? S.roof : null, cz0: S.CAB && S.CAB.z0, cz1: S.CAB && S.CAB.z1, top: S.air ? S.roof : 1.25 }, lz, 0.3) - 0.3 // стоит на крыше — не сбит
+        && p.y + PLAYER.height > c.pos.y + 0.1;
+    };
+    const hits = c.ramAt || (c.ramAt = new Map());
+    const hit = (key, p) => {
+      if (!under(p) || G.time - (hits.has(key) ? hits.get(key) : -99) < RAM.again) return false;
+      hits.set(key, G.time);
+      Sound.play('hit', { x: p.x - 0.5, y: p.y + 0.5, z: p.z - 0.5 });
+      if (this.cur === c) App.player.shake = Math.max(App.player.shake || 0, 0.03);
+      return true;
+    };
+    const R = G.remote;
+    if (R && G.remoteAlive && R.visible && !R.sit && hit('P', R.root.position)) {
+      const k = RAM.knock / sp;
+      Net.send({ t: 'hit', dmg, kx: v.x * k, ky: 5, kz: v.z * k, crit: false, gun: true });
+      R.hurt();
+    }
+    Mobs.list.forEach((m, i) => { if (m.view.alive && hit('M' + i, m.view.root.position)) G.attackMob(i, dmg); });
+    for (const s of Soldiers.list) if (s.alive && !s.ride && hit('S' + s.id, s.view.root.position)) Soldiers.hit(s.id, dmg, c.pos, G.myTeam);
   },
 
   // Перекрасить модель в обгоревшую: всё чёрное с бурыми подпалинами, стекло лопнуло, шины сгорели (машина осела)
@@ -1214,7 +1266,8 @@ const Car = {
         w.yaw += dt * 2.2;
         if ((g !== null && ny <= g) || ny < 0) {
           w.pos.y = g !== null ? g : 0; w.fall = false;
-          const at = w.pos.clone(); at.y += 1.2; Game.bigFireball(at); Sound.play('crash', { x: at.x - 0.5, y: at.y, z: at.z - 0.5 });
+          Sound.play('crash', { x: w.pos.x - 0.5, y: w.pos.y + 1.2, z: w.pos.z - 0.5 });
+          if (w.fallFrom - w.pos.y > HELI.boomFall) this.heliBoom(w.pos); // у чужого fallFrom нет — его взрыв придёт 'boom'
         } else w.pos.y = ny;
         w.m.position.set(w.pos.x, w.pos.y - w.lift, w.pos.z);
         w.m.rotation.y = w.yaw;
