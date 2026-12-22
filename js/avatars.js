@@ -238,12 +238,16 @@ class Avatar {
     this.rifle.visible = !!this.akPose; // за рулём ниже спрячем
     this.body.position.y = this.sneak ? 1.02 : 1.1;
     this.body.rotation.x = this.sneak ? 0.35 : 0;
+    this.legL.rotation.z = this.legR.rotation.z = 0;
     if (this.sit) { // сидит в машине: ноги вперёд, руки на руле
       this.legL.rotation.x = this.legR.rotation.x = Math.PI / 2;
       if (this.sitDrive) { // за рулём: руки на руле, автомат не в руках
         this.armL.rotation.set(1.1, 0, 0, 'XYZ'); this.armR.rotation.set(1.1, 0, 0, 'XYZ');
         this.rifle.visible = false;
       }
+      // верхом на мотоцикле (v1.64): колени в стороны и вниз, а не сквозь бак
+      const ride = this.sitDrive && (Car.enemyCar(this.team, this.root.position) || {}).kind === 'moto';
+      if (ride) { this.legL.rotation.set(0.95, 0, -0.3); this.legR.rotation.set(0.95, 0, 0.3); }
       this.body.rotation.x = 0;
     }
 

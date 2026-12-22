@@ -153,7 +153,7 @@ const Mines = {
       if (Math.abs(c.speed) < MINE.carSpeed || Math.abs(c.pos.y - mn.y) > 0.7) continue;
       const dx = mn.x - c.pos.x, dz = mn.z - c.pos.z, co = Math.cos(c.yaw), si = Math.sin(c.yaw);
       const lx = dx * co - dz * si, lz = dx * si + dz * co, ax = Car.spec(c).axle;
-      if (Math.abs(lx) < CAR.width / 2 + MINE.edge && Math.abs(lz) < ax + MINE.wheelLen) return { car: c.kind };
+      if (Math.abs(lx) < Car.wid(c) / 2 + MINE.edge && Math.abs(lz) < ax + MINE.wheelLen) return { car: c.kind };
     }
     return null;
   },

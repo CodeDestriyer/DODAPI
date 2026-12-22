@@ -564,9 +564,20 @@ function itemIconURL(kind, tier) {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
       if (!filled(x, y) && (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1))) outline.push([x, y]);
     for (const [x, y] of outline) px(x, y, 'rgb(20,18,16)');
-  } else if (kind === 'car' || kind === 'pickup') {
+  } else if (kind === 'car' || kind === 'pickup' || kind === 'moto') {
     const fill = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(x, y, c); };
-    if (kind === 'pickup') {
+    if (kind === 'moto') {
+      // мотоцикл сбоку (v1.64): руль и фара слева, бак, седло, за ним коляска, два колеса
+      for (const cx of [3, 12]) { fill(cx - 2, 9, cx + 1, 14, '#1a1a1a'); fill(cx - 3, 10, cx + 2, 13, '#1a1a1a'); fill(cx - 1, 11, cx, 12, '#7a7a72'); }
+      fill(4, 5, 4, 9, '#8a8a82');     // вилка
+      fill(4, 3, 6, 3, '#8a8a82');     // руль
+      fill(2, 5, 3, 6, '#f0e0a0');     // фара
+      fill(5, 5, 8, 7, '#6a763a');     // бак
+      fill(9, 6, 12, 6, '#3a3024');    // седло
+      fill(6, 8, 13, 11, '#56602f');   // коляска
+      fill(6, 8, 13, 8, '#3e4622');    // её кант
+      fill(6, 11, 13, 11, '#3a4020');
+    } else if (kind === 'pickup') {
       // пикап сбоку (v1.09; до этого — вездеход без крыши): капот слева, кабина с крышей, открытый кузов с ящиком, два колеса
       fill(0, 7, 15, 11, '#56602f');   // низ кузова на всю длину
       fill(0, 7, 4, 7, '#6a763a');     // капот светлее

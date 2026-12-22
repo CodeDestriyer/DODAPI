@@ -30,6 +30,8 @@
 //    Столкновения — точками по корпусу, хвосту и кругу винта (heliHits): задел — упёрся, быстрее HELI.crash — разбился.
 //    Пули: HELI.hp попаданий (shot; чужой — сообщение 'carShot'), боты и рядовые стреляют по нему, как по дрону (airborne →
 //    Drone.aiSpot). РПГ/FPV/шахед — сразу (как машина). Сбитый падает и горит (wreck.fall). Сеть — обычное 'car' + r, pt, rl, a, vl, hp.
+//  • v1.64: МОТОЦИКЛ с коляской (kind 'moto'): быстрее и дешевле машин, место в коляске одно, хранилища нет.
+//    Свои ширина, высота, скорость, разгон и радиус колеса — в CARS.moto; у кого их нет — общие из CAR.
 // ============================================================
 
 const HELI_BLADE = 14; // рад/с — как быстро на вид крутится несущий винт на полных оборотах (быстрее — мельтешит)
@@ -83,13 +85,23 @@ const Car = {
       fire: [[0, -2.4], [0, 0.4], [0, 2.0], [-0.7, 1.2], [0.7, 1.2]],
       gear: [[0, -2.7], [-1.5, 0.9], [1.5, 0.9]], // колёса: носовое и два основных
     },
+    // Мотоцикл с коляской (v1.64): водитель слева, коляска справа. Новые виды — только в конец: номера мест в 'sol' идут по порядку
+    moto: {
+      SEATS: { drive: [-0.42, 0.3, 0.1], side: [0.34, 0.32, -0.15] }, // седло на 0.85, сиденье коляски на 0.6
+      SEAT_BOX: { drive: [-0.7, 0.6, 0.0, -0.14, 1.5, 0.6], side: [0.03, 0.4, -0.3, 0.66, 1.3, 0.7] },
+      CHEST_BOX: null,
+      CAB: null,
+      crew: ['side'],
+      fire: [[-0.42, -0.1], [-0.42, 0.3], [0.34, 0.2]],
+    },
   },
   others: new Map(),   // машины соперника: 'команда:вид' → { team, kind, m, pos, yaw, tp, tyaw, steer, speed, drv, seen, engine, kinds }
   wrecks: [],          // сгоревшие остовы (v0.86): { kind, m, pos, yaw, t, fireT, smokeT, crackT } — стоят до конца матча
   told: false,         // подсказку про управление показали
 
   spec(c) { return this.KIND[typeof c === 'string' ? c : c.kind]; },
-  wid(c) { return this.spec(c).width || CAR.width; }, // ширина: у машин общая CAR.width, у вертолёта своя
+  wid(c) { return this.spec(c).width || CAR.width; }, // ширина: у машин общая CAR.width, у вертолёта и мотоцикла своя
+  top(S) { return S.air ? S.roof : S.top || 1.25; },  // высота бортов вида S
   mine() { return Object.values(this.my).filter(Boolean); }, // список моих машин
   // Все места всех видов по порядку — номер места в сообщении 'sol' (рядовой в машине): 'вид:место'
   seatList() {
@@ -98,7 +110,7 @@ const Car = {
   },
 
   // ---------- Модель ----------
-  buildModel(team, kind) { return kind === 'heli' ? this.buildHeli(team) : kind === 'pickup' ? this.buildPickup(team) : this.buildJeep(team); },
+  buildModel(team, kind) { return kind === 'heli' ? this.buildHeli(team) : kind === 'moto' ? this.buildMoto(team) : kind === 'pickup' ? this.buildPickup(team) : this.buildJeep(team); },
 
   // ---------- Модель вездехода: квадратный открытый внедорожник. Нос — к −z, начало координат — на земле посередине ----------
   buildJeep(team) {
@@ -325,6 +337,86 @@ const Car = {
     }
     // тень под машиной
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.3, L + 0.3),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
+    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; sh.userData.shadow = true; g.add(sh);
+    return g;
+  },
+
+  // ---------- Модель: мотоцикл с коляской (v1.64). Нос — к −z. Мотоцикл слева (x = MX), коляска справа (x = SX) ----------
+  // Багажника нет. Вилка с рулём, фарой и передним колесом — одна группа (userData.front), поворачивается целиком
+  buildMoto(team) {
+    const g = new THREE.Group();
+    const box = (w, h, d, c, x, y, z, parent = g) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.mat(c));
+      m.position.set(x, y, z); parent.add(m); return m;
+    };
+    const S = this.KIND.moto, L = S.length, W = S.width, R = S.wheelR, MX = -0.42, SX = 0.34;
+    const BODY = 0x56602f, DARK = 0x464f26, BLACK = 0x1c1c1a, METAL = 0x8a8a82, SEAT = 0x3a3024, TEAM = TEAMS[team].color;
+    g.userData.wheels = [];
+    // колесо-восьмиугольник: 4 бруска через 45°
+    const wheel = (x, y, z, parent) => {
+      const spin = new THREE.Group();
+      spin.position.set(x, y, z); parent.add(spin);
+      for (let k = 0; k < 4; k++) {
+        const t = box(0.13 + k * 0.002, R * 0.828, R * 2, BLACK, 0, 0, 0, spin); // толщина чуть разная — чтобы не рябило
+        t.rotation.x = (k * Math.PI) / 4; t.userData.tire = true;
+      }
+      box(0.15, 0.3, 0.3, METAL, 0, 0, 0, spin);
+      box(0.17, 0.09, 0.09, 0x55554e, 0, 0, 0, spin);
+      g.userData.wheels.push(spin);
+    };
+
+    // ----- мотоцикл: рама, мотор, бак, седло, глушитель -----
+    box(0.1, 0.1, 1.15, BLACK, MX, 0.36, 0.1);                        // рама снизу
+    box(0.08, 0.08, 0.75, BLACK, MX, 0.7, 0.35);                      // рама под седлом
+    box(0.26, 0.3, 0.42, 0x55554e, MX, 0.5, -0.02);                   // мотор
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) box(0.16, 0.03, 0.24, METAL, MX + s * 0.18, 0.46 + i * 0.07, -0.02); // цилиндры с рёбрами
+    box(0.28, 0.24, 0.52, BODY, MX, 0.82, -0.2);                      // бак
+    box(0.29, 0.07, 0.3, TEAM, MX, 0.84, -0.2);                       // полоса цвета команды на баке
+    box(0.08, 0.03, 0.08, METAL, MX, 0.95, -0.28);                    // пробка бака
+    box(0.32, 0.1, 0.42, SEAT, MX, 0.8, 0.3);                         // седло (верх — 0.85)
+    box(0.2, 0.05, 0.62, BODY, MX, 0.74, 0.86);                       // заднее крыло
+    box(0.1, 0.08, 0.04, 0xa01818, MX, 0.7, 1.18);                    // задний фонарь
+    for (const s of [-1, 1]) box(0.03, 0.05, 0.6, BLACK, MX + s * 0.11, R, 0.6); // маятник заднего колеса
+    box(0.07, 0.07, 0.95, METAL, MX - 0.17, 0.3, 0.55);               // глушитель
+    for (const s of [-1, 1]) box(0.14, 0.04, 0.1, BLACK, MX + s * 0.2, 0.32, -0.28); // подножки
+    wheel(MX, R, S.axle, g);
+
+    // ----- вилка: поворачивается вместе с рулём -----
+    const fork = new THREE.Group();
+    fork.position.set(MX, 0, -0.55);
+    g.add(fork);
+    const fz = -S.axle + 0.55; // переднее колесо в осях вилки
+    for (const s of [-1, 1]) box(0.04, 0.8, 0.05, METAL, s * 0.1, 0.68, fz / 2, fork).rotation.x = 0.38; // перья
+    box(0.18, 0.04, 0.55, BODY, 0, R * 2 + 0.05, fz, fork);           // переднее крыло
+    box(0.24, 0.05, 0.1, BLACK, 0, 1.0, 0.02, fork);                  // траверса
+    box(0.66, 0.04, 0.04, METAL, 0, 1.06, 0.06, fork);                // руль
+    for (const s of [-1, 1]) box(0.14, 0.055, 0.055, BLACK, s * 0.29, 1.06, 0.07, fork); // ручки
+    box(0.2, 0.2, 0.14, BLACK, 0, 0.92, -0.1, fork);                  // фара
+    box(0.15, 0.15, 0.02, 0xf2e6b0, 0, 0.92, -0.18, fork);
+    wheel(0, R, fz, fork);
+    g.userData.front = [fork];
+
+    // ----- коляска: открытая «лодочка», нос сужается ступеньками -----
+    const T = 0.8, B0 = 0.28, CW = 0.62; // верх борта, низ, ширина
+    box(CW, 0.05, 1.3, DARK, SX, B0, 0.02);                           // пол
+    for (const s of [-1, 1]) {
+      box(0.05, T - B0, 1.3, BODY, SX + s * (CW / 2 - 0.025), (T + B0) / 2, 0.02); // борта
+      box(0.07, 0.04, 0.96, DARK, SX + s * (CW / 2 - 0.025), T, 0.2); // кант
+    }
+    box(CW, T - B0, 0.05, BODY, SX, (T + B0) / 2, 0.68);              // задняя стенка — сразу за сиденьем, багажника нет
+    box(CW - 0.02, 0.05, 0.36, BODY, SX, T - 0.02, -0.46);            // крышка над ногами
+    box(CW - 0.1, 0.4, 0.2, BODY, SX, 0.53, -0.73);                   // нос
+    box(CW - 0.24, 0.26, 0.16, BODY, SX, 0.5, -0.9);
+    box(0.012, 0.1, 0.6, TEAM, SX + CW / 2 + 0.004, 0.68, -0.1);      // полоса цвета команды
+    box(CW - 0.12, 0.2, 0.42, SEAT, SX, 0.5, 0.36);                   // сиденье (верх — 0.6)
+    box(CW - 0.12, 0.42, 0.08, SEAT, SX, 0.76, 0.6);                  // спинка
+    for (const z of [-0.35, 0.45]) box(0.4, 0.05, 0.05, BLACK, -0.18, 0.4, z); // тяги к мотоциклу
+    box(0.2, 0.05, 0.6, DARK, 0.7, R * 2 + 0.05, 0.25);               // крыло колеса коляски
+    box(0.05, 0.3, 0.05, DARK, 0.63, 0.6, 0.25);
+    wheel(0.72, R, 0.25, g);
+
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.1, L + 0.1),
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
     sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; sh.userData.shadow = true; g.add(sh);
     return g;
@@ -604,7 +696,7 @@ const Car = {
 
   // Земля под машиной вида S: самая высокая опора под 4 колёсами и серединой (не выше y + CAR.step)
   groundAt(x, y, z, yaw, S) {
-    const hw = CAR.width / 2 - 0.15, hl = S.length / 2 - 0.3;
+    const hw = (S.width || CAR.width) / 2 - 0.15, hl = S.length / 2 - 0.3;
     let g = null;
     for (const [lx, lz] of [[-hw, -hl], [hw, -hl], [-hw, hl], [hw, hl], [0, 0]]) {
       const p = this.toWorld(x, z, yaw, lx, lz);
@@ -618,7 +710,7 @@ const Car = {
   bodyHits(x, y, z, yaw, S) {
     if (!S.samples) { // сетка точек в осях машины, один раз на вид
       S.samples = [];
-      const nx = 5, nz = 9, hw = CAR.width / 2 - 0.02, hl = S.length / 2 - 0.02;
+      const nx = 5, nz = 9, hw = (S.width || CAR.width) / 2 - 0.02, hl = S.length / 2 - 0.02;
       for (const h of [CAR.step + 0.05, 1.25])
         for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++)
           S.samples.push([-hw + (2 * hw * i) / (nx - 1), h, -hl + (2 * hl * j) / (nz - 1)]);
@@ -652,7 +744,7 @@ const Car = {
           return gg === null || Math.abs(gg - g) > 0.6 || this.bodyHits(gx, gg, gz, yaw, S).some((b) => b);
         })) continue;
         // ровное место: под каждым колесом опора не ниже 0.6
-        const hw = CAR.width / 2 - 0.15, hl = S.length / 2 - 0.3;
+        const hw = (S.width || CAR.width) / 2 - 0.15, hl = S.length / 2 - 0.3;
         if ([[-hw, -hl], [hw, -hl], [-hw, hl], [hw, hl]].some(([lx, lz]) => {
           const p = this.toWorld(x, z, yaw, lx, lz), t = this.supportAt(p.x, p.z, g);
           return t === null || g - t > 0.6;
@@ -843,7 +935,8 @@ const Car = {
       if (Input.down('KeyD')) turn -= 1;
     }
     const toward = (v, to, rate) => (v < to ? Math.min(to, v + rate * dt) : Math.max(to, v - rate * dt));
-    if (gas > 0) c.speed = c.speed < 0 ? toward(c.speed, 0, CAR.brake) : toward(c.speed, CAR.maxSpeed, CAR.accel * (1 - 0.6 * c.speed / CAR.maxSpeed));
+    const top = S.maxSpeed || CAR.maxSpeed, acc = S.accel || CAR.accel;
+    if (gas > 0) c.speed = c.speed < 0 ? toward(c.speed, 0, CAR.brake) : toward(c.speed, top, acc * (1 - 0.6 * c.speed / top));
     else if (gas < 0) c.speed = c.speed > 0 ? toward(c.speed, 0, CAR.brake) : toward(c.speed, -CAR.maxBack, CAR.accel);
     else c.speed = toward(c.speed, 0, CAR.roll);
     if (ctl && Input.down('Space')) c.speed = toward(c.speed, 0, CAR.handbrake);
@@ -889,10 +982,10 @@ const Car = {
     }
 
     // ----- вид, звук, сеть -----
-    c.spin -= c.speed * dt / 0.42;
+    c.spin -= c.speed * dt / (S.wheelR || 0.42);
     this.place(c);
     Soldiers.seatIn(Game.myTeam, c); // рядовые в машине — на свои места (v0.93)
-    if (c.engine) c.engine.set(32 + 7 * Math.abs(c.speed) + (gas ? 6 : 0), drv ? 0.09 + 0.05 * Math.abs(gas) : 0);
+    if (c.engine) c.engine.set((32 + 7 * Math.abs(c.speed) + (gas ? 6 : 0)) * (S.rev || 1), drv ? 0.09 + 0.05 * Math.abs(gas) : 0);
     if (inside) {
       P.yaw += c.yaw - yaw0; // взгляд поворачивается вместе с машиной
       this.seat(false, c.yaw - yaw0);
@@ -920,7 +1013,7 @@ const Car = {
     c.m.rotation.y = c.yaw;
     u.wheels.forEach((w) => (w.rotation.x = c.spin || 0));
     u.front.forEach((p) => (p.rotation.y = c.steer || 0));
-    u.steering.rotation.y = (c.steer || 0) * 3; // руль крутится вокруг своей оси: налево (A) — против часовой
+    if (u.steering) u.steering.rotation.y = (c.steer || 0) * 3; // руль крутится вокруг своей оси: налево (A) — против часовой
     if (u.cargo) this.cargo(c, c.cells ? this.cargoKey(c.cells) : c.kinds || ''); // ящики в кузове пикапа: свои — по ячейкам, чужие — по сети
   },
 
@@ -946,7 +1039,7 @@ const Car = {
     const d = new THREE.Vector3(dir.x * co + dir.z * s, dir.y, -dir.x * s + dir.z * co);
     const hw = this.wid(c) / 2, hl = S.length / 2;
     // без коробки — вся машина: низ на всю длину (+ кабина до крыши у пикапа; у вертолёта — свои коробки HIT)
-    const boxes = b ? [b] : S.HIT || [[-hw, 0.1, -hl, hw, 1.3, hl]];
+    const boxes = b ? [b] : S.HIT || [[-hw, 0.1, -hl, hw, this.top(S) + 0.05, hl]];
     if (!b && S.CAB) boxes.push([-hw, 1.2, S.CAB.z0, hw, S.roof, S.CAB.z1]);
     const ray = new THREE.Ray(o, d);
     let best = null;
@@ -1055,7 +1148,7 @@ const Car = {
       o.pos.lerp(o.tp, k);
       let dy = o.tyaw - o.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       o.yaw += dy * k;
-      o.spin -= o.speed * dt / 0.42;
+      o.spin -= o.speed * dt / (this.spec(o).wheelR || 0.42);
       if (o.vel) { // вертолёт: наклон плавно, винт крутится по оборотам, подбит — дымит
         o.nose += (o.tnose - o.nose) * k; o.bank += (o.tbank - o.bank) * k;
         o.blade += o.rotor * HELI_BLADE * dt;
@@ -1067,7 +1160,7 @@ const Car = {
       }
       this.place(o);
       Soldiers.seatIn(o.team, o); // его рядовые в машине (v0.93)
-      if (o.engine) o.engine.set(32 + 7 * Math.abs(o.speed), o.drv ? 0.4 * Sound.far({ x: o.pos.x - 0.5, y: o.pos.y - 0.5, z: o.pos.z - 0.5 }, 40) : 0);
+      if (o.engine) o.engine.set((32 + 7 * Math.abs(o.speed)) * (this.spec(o).rev || 1), o.drv ? 0.4 * Sound.far({ x: o.pos.x - 0.5, y: o.pos.y - 0.5, z: o.pos.z - 0.5 }, 40) : 0);
     }
   },
 
@@ -1078,7 +1171,7 @@ const Car = {
     const list = [];
     const add = (c, wreck) => {
       const S = this.spec(c), low = wreck ? 0.25 : 0;
-      list.push({ pos: c.pos, yaw: c.yaw, len: S.length, w: S.width || CAR.width, top: (S.air ? S.roof : 1.25) - low, cab: S.CAB ? S.roof - low : null, cz0: S.CAB && S.CAB.z0, cz1: S.CAB && S.CAB.z1 });
+      list.push({ pos: c.pos, yaw: c.yaw, len: S.length, w: S.width || CAR.width, top: this.top(S) - low, cab: S.CAB ? S.roof - low : null, cz0: S.CAB && S.CAB.z0, cz1: S.CAB && S.CAB.z1 });
     };
     for (const c of this.mine()) add(c);
     for (const o of this.others.values()) add(o);
@@ -1213,7 +1306,7 @@ const Car = {
     const under = (p) => {
       const dx = p.x - c.pos.x, dz = p.z - c.pos.z, lx = dx * co - dz * si, lz = dx * si + dz * co;
       return lx > -hw + Math.min(0, ax) && lx < hw + Math.max(0, ax) && lz > -hl + Math.min(0, az) && lz < hl + Math.max(0, az)
-        && p.y < c.pos.y + this.topAt({ cab: S.CAB ? S.roof : null, cz0: S.CAB && S.CAB.z0, cz1: S.CAB && S.CAB.z1, top: S.air ? S.roof : 1.25 }, lz, 0.3) - 0.3 // стоит на крыше — не сбит
+        && p.y < c.pos.y + this.topAt({ cab: S.CAB ? S.roof : null, cz0: S.CAB && S.CAB.z0, cz1: S.CAB && S.CAB.z1, top: this.top(S) }, lz, 0.3) - 0.3 // стоит на крыше — не сбит
         && p.y + PLAYER.height > c.pos.y + 0.1;
     };
     const hits = c.ramAt || (c.ramAt = new Map());
