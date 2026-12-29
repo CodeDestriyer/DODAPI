@@ -65,7 +65,7 @@ async function translate(items, until) { // русские заголовки п
     } catch (e) { i.fails = (i.fails ?? 0) + 1; console.log('не перевелось', i.url.slice(0, 120), e.message); }
   }
 }
-const MIN = { world: 7, video: 5, ai: 5, media: 4 };
+const MIN = { world: 7, video: 5, ai: 5, media: 5 };
 const JUNK = /^(here.s the latest|morning news brief|live updates|watch:|en vivo)|en vivo( \||$)|, en vivo/i;
 export function pickTopics({ kind, score }) { return !(score >= MIN[kind]) ? null : kind === 'world' ? [] : kind === 'media' ? ['media'] : ['ai']; }
 const words = (t) => new Set((t.toLowerCase().match(/[\p{L}\d]{4,}/gu) ?? []).map((w) => w.slice(0, 5))); // без окончаний
@@ -122,7 +122,7 @@ export async function main(file, seenFile, bin, model) {
         const t = pickTopics(m); console.log(t ? '+' : '-', m.kind, m.score, i.src, i.geo ?? '', '|', i.title[i.lang].slice(0, 110));
         if (t) good.push({ ...i, ...m, topics: t, text: i.geo ? { xx: '' } : i.text }); else seen[i.id] = Date.now();
       });
-      const best = mix(mix(unique([...old, ...good]).filter((i) => !known.has(i.id) || wait.includes(i)), (i) => i.place?.ru ?? i.src), (i) => i.topics[0] ?? 'world').slice(0, MAX_NEW), taken = new Set(best);
+      const best = mix(unique([...old, ...good]).filter((i) => !known.has(i.id) || wait.includes(i)), (i) => i.topics[0] ?? 'world').slice(0, MAX_NEW), taken = new Set(best);
       for (const i of good) if (!taken.has(i)) seen[i.id] = Date.now();
       console.time('перевод ' + best.length); await translate(best, Date.now() + 10 * 6e4); console.timeEnd('перевод ' + best.length);
       later = best.filter((i) => !(i.title.ru && i.title.es) && (i.fails ?? 0) < 2);
