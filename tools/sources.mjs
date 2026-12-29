@@ -1,4 +1,5 @@
 // Источники новостей. Добавить свой: одна строка. home — где рисовать точку, если страна в новости не найдена.
+// as — чем считать новость этого издания, если модель назвала её «мировой».
 // Что из них попадёт в ленту, решает модель в judge.mjs, поэтому источник может быть и шумным.
 export const SOURCES = [
   // Мир
@@ -12,7 +13,7 @@ export const SOURCES = [
   { id: 'elpais', name: 'El País', lang: 'es', url: 'https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada', home: [40.4, -3.7] },
   { id: 'psypost', name: 'PsyPost', lang: 'en', url: 'https://www.psypost.org/feed/', home: [39, -98], keep: 96 },
   // ИИ. keep больше там, где пишут редко
-  { id: 'gn-aivideo', name: 'Google News, ИИ-видео', lang: 'en', url: 'https://news.google.com/rss/search?q=%28%22AI+video%22+OR+%22AI-generated+video%22+OR+%22AI+image%22+OR+%22AI+film%22+OR+Seedance+OR+Midjourney+OR+%22Kling+AI%22+OR+%22Runway+AI%22%29+when%3A2d&hl=en-US&gl=US&ceid=US:en', home: [39, -98], per: 30, google: true },
+  { id: 'gn-aivideo', name: 'Google News, ИИ-видео', lang: 'en', url: 'https://news.google.com/rss/search?q=%28%22AI+video%22+OR+%22AI-generated+video%22+OR+%22AI+image%22+OR+%22AI+film%22+OR+Seedance+OR+Midjourney+OR+%22Kling+AI%22+OR+%22Runway+AI%22%29+when%3A2d&hl=en-US&gl=US&ceid=US:en', home: [39, -98], per: 30, google: true, as: 'video' },
   { id: 'decoder', name: 'The Decoder', lang: 'en', url: 'https://the-decoder.com/feed/', home: [52.5, 13.4], keep: 96 },
   { id: 'verge-ai', name: 'The Verge', lang: 'en', url: 'https://www.theverge.com/rss/ai-artificial-intelligence/index.xml', home: [39, -98], keep: 96 },
   { id: 'tc-ai', name: 'TechCrunch', lang: 'en', url: 'https://techcrunch.com/category/artificial-intelligence/feed/', home: [39, -98], keep: 96 },
@@ -25,28 +26,28 @@ export const SOURCES = [
   { id: 'comfy', name: 'ComfyUI', lang: 'en', url: 'https://blog.comfy.org/feed', home: [39, -98], keep: 240 },
   { id: 'xataka-ia', name: 'Xataka', lang: 'es', url: 'https://www.xataka.com/tag/inteligencia-artificial/rss2.xml', home: [40.4, -3.7], keep: 96 },
   // Медийка. geo — страна, если в самой новости страна не названа
-  { id: 'soompi', name: 'Soompi', lang: 'en', url: 'https://www.soompi.com/feed', home: [37.5, 127], geo: 'Южная Корея' },
-  { id: 'koreaboo', name: 'Koreaboo', lang: 'en', url: 'https://www.koreaboo.com/feed/', home: [37.5, 127], geo: 'Южная Корея' },
-  { id: 'yonhap', name: 'Yonhap', lang: 'en', url: 'https://en.yna.co.kr/RSS/culture.xml', home: [37.5, 127], geo: 'Южная Корея' },
-  { id: 'sora', name: 'SoraNews24', lang: 'en', url: 'https://soranews24.com/feed/', home: [35.7, 139.7], geo: 'Япония' },
-  { id: 'ann', name: 'Anime News Network', lang: 'en', url: 'https://www.animenewsnetwork.com/all/rss.xml?ann-edition=us', home: [35.7, 139.7], geo: 'Япония' },
-  { id: 'radii', name: 'RADII', lang: 'en', url: 'https://radii.co/feed', home: [31.2, 121.5], geo: 'Китай', keep: 168 },
-  { id: 'weibo', name: 'What’s on Weibo', lang: 'en', url: 'https://www.whatsonweibo.com/feed/', home: [39.9, 116.4], geo: 'Китай', keep: 240 },
-  { id: 'samosa', name: 'Social Samosa', lang: 'en', url: 'https://www.socialsamosa.com/rss', home: [19, 72.8], geo: 'Индия' },
-  { id: 'teleshow', name: 'Teleshow', lang: 'es', url: 'https://www.infobae.com/arc/outboundfeeds/rss/category/teleshow/', home: [-34.6, -58.4], geo: 'Аргентина' },
-  { id: 'lanacion', name: 'La Nación', lang: 'es', url: 'https://www.lanacion.com.ar/arc/outboundfeeds/rss/category/espectaculos/', home: [-34.6, -58.4], geo: 'Аргентина' },
-  { id: 'gn-ar', name: 'Google News, Аргентина', lang: 'es', url: 'https://news.google.com/rss/search?q=%28viral+OR+TikTok+OR+influencer+OR+streamer%29+when%3A1d&hl=es-419&gl=AR&ceid=AR:es-419', home: [-34.6, -58.4], geo: 'Аргентина', google: true },
-  { id: 'gn-mx', name: 'Google News, Мексика', lang: 'es', url: 'https://news.google.com/rss/search?q=%28viral+OR+TikTok+OR+influencer+OR+streamer%29+when%3A1d&hl=es-419&gl=MX&ceid=MX:es-419', home: [19.4, -99.1], geo: 'Мексика', google: true },
-  { id: 'gn-br', name: 'Google News, Бразилия', lang: 'en', url: 'https://news.google.com/rss/search?q=%28viral+OR+TikTok+OR+influencer+OR+celebrity%29+Brazil+when%3A1d&hl=en-US&gl=US&ceid=US:en-US', home: [-23.5, -46.6], geo: 'Бразилия', google: true },
-  { id: 'gn-ng', name: 'Google News, Нигерия', lang: 'en', url: 'https://news.google.com/rss/search?q=%28viral+OR+TikTok+OR+influencer+OR+Afrobeats%29+Nigeria+when%3A1d&hl=en-US&gl=US&ceid=US:en-US', home: [6.5, 3.4], geo: 'Нигерия', google: true },
-  { id: 'dexerto', name: 'Dexerto', lang: 'en', url: 'https://www.dexerto.com/entertainment/feed/', home: [39, -98] },
-  { id: 'tubefilter', name: 'Tubefilter', lang: 'en', url: 'https://www.tubefilter.com/feed/', home: [39, -98], keep: 96 },
+  { id: 'soompi', name: 'Soompi', lang: 'en', url: 'https://www.soompi.com/feed', home: [37.5, 127], geo: 'Южная Корея', as: 'media' },
+  { id: 'koreaboo', name: 'Koreaboo', lang: 'en', url: 'https://www.koreaboo.com/feed/', home: [37.5, 127], geo: 'Южная Корея', as: 'media' },
+  { id: 'yonhap', name: 'Yonhap', lang: 'en', url: 'https://en.yna.co.kr/RSS/culture.xml', home: [37.5, 127], geo: 'Южная Корея', as: 'media' },
+  { id: 'sora', name: 'SoraNews24', lang: 'en', url: 'https://soranews24.com/feed/', home: [35.7, 139.7], geo: 'Япония', as: 'media' },
+  { id: 'ann', name: 'Anime News Network', lang: 'en', url: 'https://www.animenewsnetwork.com/all/rss.xml?ann-edition=us', home: [35.7, 139.7], geo: 'Япония', as: 'media' },
+  { id: 'radii', name: 'RADII', lang: 'en', url: 'https://radii.co/feed', home: [31.2, 121.5], geo: 'Китай', keep: 168, as: 'media' },
+  { id: 'weibo', name: 'What’s on Weibo', lang: 'en', url: 'https://www.whatsonweibo.com/feed/', home: [39.9, 116.4], geo: 'Китай', keep: 240, as: 'media' },
+  { id: 'samosa', name: 'Social Samosa', lang: 'en', url: 'https://www.socialsamosa.com/rss', home: [19, 72.8], geo: 'Индия', as: 'media' },
+  { id: 'teleshow', name: 'Teleshow', lang: 'es', url: 'https://www.infobae.com/arc/outboundfeeds/rss/category/teleshow/', home: [-34.6, -58.4], geo: 'Аргентина', as: 'media' },
+  { id: 'lanacion', name: 'La Nación', lang: 'es', url: 'https://www.lanacion.com.ar/arc/outboundfeeds/rss/category/espectaculos/', home: [-34.6, -58.4], geo: 'Аргентина', as: 'media' },
+  { id: 'gn-ar', name: 'Google News, Аргентина', lang: 'es', url: 'https://news.google.com/rss/search?q=%28viral+OR+TikTok+OR+influencer+OR+streamer%29+Argentina+when%3A1d&hl=es-419&gl=AR&ceid=AR:es-419', home: [-34.6, -58.4], geo: 'Аргентина', google: true, as: 'media' },
+  { id: 'gn-mx', name: 'Google News, Мексика', lang: 'es', url: 'https://news.google.com/rss/search?q=%28viral+OR+TikTok+OR+influencer+OR+streamer%29+M%C3%A9xico+when%3A1d&hl=es-419&gl=MX&ceid=MX:es-419', home: [19.4, -99.1], geo: 'Мексика', google: true, as: 'media' },
+  { id: 'gn-br', name: 'Google News, Бразилия', lang: 'en', url: 'https://news.google.com/rss/search?q=%28viral+OR+TikTok+OR+influencer+OR+celebrity%29+Brazil+when%3A1d&hl=en-US&gl=US&ceid=US:en-US', home: [-23.5, -46.6], geo: 'Бразилия', google: true, as: 'media' },
+  { id: 'gn-ng', name: 'Google News, Нигерия', lang: 'en', url: 'https://news.google.com/rss/search?q=%28viral+OR+TikTok+OR+influencer+OR+Afrobeats%29+Nigeria+when%3A1d&hl=en-US&gl=US&ceid=US:en-US', home: [6.5, 3.4], geo: 'Нигерия', google: true, as: 'media' },
+  { id: 'dexerto', name: 'Dexerto', lang: 'en', url: 'https://www.dexerto.com/entertainment/feed/', home: [39, -98], as: 'media' },
+  { id: 'tubefilter', name: 'Tubefilter', lang: 'en', url: 'https://www.tubefilter.com/feed/', home: [39, -98], keep: 96, as: 'media' },
   { id: 'smt', name: 'Social Media Today', lang: 'en', url: 'https://www.socialmediatoday.com/feeds/news/', home: [39, -98], keep: 168 },
   { id: 'digiday', name: 'Digiday', lang: 'en', url: 'https://digiday.com/feed/', home: [39, -98], keep: 96 },
   { id: 'restofworld', name: 'Rest of World', lang: 'en', url: 'https://restofworld.org/feed/latest', home: [39, -98], keep: 168 },
-  { id: 'variety', name: 'Variety', lang: 'en', url: 'https://variety.com/feed/', home: [39, -98] },
-  { id: 'thr', name: 'The Hollywood Reporter', lang: 'en', url: 'https://www.hollywoodreporter.com/feed/', home: [39, -98] },
-  { id: 'billboard', name: 'Billboard', lang: 'en', url: 'https://www.billboard.com/feed/', home: [39, -98] },
+  { id: 'variety', name: 'Variety', lang: 'en', url: 'https://variety.com/feed/', home: [39, -98], as: 'media' },
+  { id: 'thr', name: 'The Hollywood Reporter', lang: 'en', url: 'https://www.hollywoodreporter.com/feed/', home: [39, -98], as: 'media' },
+  { id: 'billboard', name: 'Billboard', lang: 'en', url: 'https://www.billboard.com/feed/', home: [39, -98], as: 'media' },
   { id: 'm4e', name: 'Marketing4eCommerce', lang: 'es', url: 'https://marketing4ecommerce.net/feed/', home: [40.4, -3.7], keep: 96 },
 ];
 // Google Trends: что прямо сейчас ищут в стране
@@ -54,7 +55,9 @@ export const TRENDS = { KR: 'Южная Корея', JP: 'Япония', AR: 'А
 export const PER_SOURCE = 15;   // сколько свежих берём с каждого
 export const KEEP_HOURS = 48;   // старше не показываем
 export const MAX_ITEMS = 250;
-export const MAX_JUDGE = 260;   // сколько новых оценить за один запуск, остальное в следующий
+export const MAX_JUDGE = 200;   // сколько новых оценить за один запуск, остальное в следующий
+export const MAX_NEW = 60;      // сколько лучших перевести и добавить за один запуск
+export const SAME_STORY = 5;    // не больше стольких «мировых» новостей об одной стране
 
 // Страны: [по-русски, по-испански, широта, долгота, начала слов по-русски и по-испански]; английские ниже, в EN
 export const PLACES = [

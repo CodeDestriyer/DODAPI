@@ -14,9 +14,9 @@ drop = everything else
 Score 0-10, how much the reader needs it:
 9-10 the whole world discusses it; 7-8 very big, or a striking new trend; 5-6 interesting and fresh; 3-4 minor; 0-2 noise.
 
-Always drop: single accidents and crimes, one drone or shelling with few victims, daily war reports, local politics and courts, sports results and transfers, weather, exchange rates, lotteries, horoscopes, advice and how-to ("how to", "5 signs", tips for parents or pregnant women, recipes), shopping deals, reviews of gadgets, tutorials, job appointments, live blogs without a clear event.
+Always drop: single accidents and crimes, one drone or shelling with few victims, daily war reports, local politics and courts, sports results and transfers, weather, exchange rates, lotteries, horoscopes, advice and how-to ("how to", "5 signs", tips for parents or pregnant women, recipes), shopping deals, reviews of gadgets, tutorials, job appointments, price lists and buyer's guides, song charts and lineups, news digests, live blogs without a clear event.
+Lines marked [Google Trends, country] show what a whole country is searching for right now: the headline explains why. Judge them by the same rules; big ones about celebrities, internet, film, music, technology or society deserve 5 or more.
 Korea, Argentina, Nigeria, Japan or the USA are equally interesting: never lower the score because the country is far away or the name is unknown to you.`;
-const TREND = `People in a country are searching for something on Google right now. You get the country, the search words and headlines about them. Write what happened as one short news headline in Russian and the same in Spanish, using ONLY facts from the headlines. Name the person or thing. If the headlines do not explain it, or it is sports, weather, traffic, exchange rates, lottery, a TV schedule, a public holiday, a school, a local accident, crime or court case, set keep to false and leave the texts empty. Keep pop culture, internet, celebrities, music, film, series, memes, technology, scandals and big social topics.`;
 const TITLES = `Translate the news headline into the requested languages. Natural, short, like a newspaper. Do not translate names of people, bands, brands, films and AI models; in Russian write well-known people in Cyrillic. Add nothing.`;
 
 let server;
@@ -36,9 +36,9 @@ async function ask(system, user, extra) {
 const str = { type: 'string', maxLength: 160 }, json = (properties) => ({ response_format: { type: 'json_schema', json_schema: { name: 'o', strict: true, schema: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false } } } });
 
 // items: [{ title, text, name }] → [{ kind, score }]
-export async function rate(items) {
+export async function rate(items, until) {
   const out = [];
-  for (let k = 0; k < items.length; k += 12) {
+  for (let k = 0; k < items.length && Date.now() < until; k += 12) { // не успели — оценим в следующий раз
     const part = items.slice(k, k + 12);
     const grammar = 'root ::= ' + part.map((_, i) => `"${i + 1} " c " " s "\\n"`).join(' ') + '\nc ::= "world" | "video" | "ai" | "media" | "drop"\ns ::= "10" | [0-9]';
     const a = await ask(RULES, part.map((x, i) => `${i + 1}. [${x.name}] ${x.title}${x.text ? ' — ' + x.text.slice(0, 160) : ''}`).join('\n'), { grammar });
@@ -46,9 +46,5 @@ export async function rate(items) {
     part.forEach((_, i) => { const m = /^\d+ (\w+) (\d+)/.exec(lines[i] ?? ''); out.push(m ? { kind: m[1], score: +m[2] } : null); });
   }
   return out;
-}
-export async function trend(country, words, heads) {
-  const o = JSON.parse(await ask(TREND, `Country: ${country}\nSearch: ${words}\nHeadlines:\n${heads.map((h) => '- ' + h).join('\n')}`, json({ keep: { type: 'boolean' }, ru: str, es: str })));
-  return o.keep && o.ru && o.es ? { ru: o.ru, es: o.es } : null;
 }
 export const titles = async (title, langs) => JSON.parse(await ask(TITLES, title, json(Object.fromEntries(langs.map((l) => [l, str])))));

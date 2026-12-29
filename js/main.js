@@ -22,7 +22,7 @@ function render() {
   for (const b of $('langs').children) b.setAttribute('aria-pressed', b.dataset.l === S.lang);
   $('planCount').textContent = 'План: ' + S.plan.length; renderPlan(); if (!S.data) return;
   const all = list(), cur = S.data.items.find((i) => i.id === S.cur) ?? all[0] ?? S.data.items[0]; S.cur = cur?.id;
-  const old = Date.now() - S.data.at > 3 * 36e5; $('status').textContent = (old ? 'Лента давно не обновлялась: ' : 'Обновлено ') + time(S.data.at);
+  const old = Date.now() - S.data.at > 6 * 36e5; $('status').textContent = (old ? 'Лента давно не обновлялась: ' : 'Обновлено ') + time(S.data.at);
   if (cur) {
     $('headline').textContent = title(cur); $('headline').lang = S.lang;
     $('story').replaceChildren(el('p', { className: 'dim', textContent: meta(cur) }), el('p', { className: 'lead', textContent: text(cur), lang: S.lang }),
