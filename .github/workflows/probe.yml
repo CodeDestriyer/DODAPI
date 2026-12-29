@@ -1,0 +1,11 @@
+name: Проба
+on: { push: { branches: [claude/upbeat-edison-t45c5v], paths: ['probe/**'] } }
+permissions: { contents: read, models: read }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - run: node probe/p.mjs
+        env: { T: '${{ github.token }}' }
