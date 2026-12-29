@@ -1,0 +1,54 @@
+// Отбор: открытая модель работает прямо на машине GitHub (llama.cpp), ключи и деньги не нужны.
+import { spawn } from 'node:child_process';
+
+const PORT = 8137;
+const RULES = `You are the news editor for one reader. He makes a Spanish-language media project about psychology and human behaviour and looks for stories the whole world is talking about. For every numbered item write one line: number, category, score.
+
+Categories:
+world = events that matter far beyond one country: wars and strikes between states, coups, changes of power, huge disasters, world economy, big scientific discoveries; also new research findings about how the human mind and relationships work
+video = AI that makes or edits video, images, photos, films, music clips, avatars, deepfakes: new models, tools, AI films and ads, scandals and lawsuits about them
+ai = other important AI news: new models, companies, laws, how AI changes people's lives
+media = pop culture and the internet in ANY country: viral stories, memes, social media trends, platforms (TikTok, YouTube, Instagram), creators, celebrities, music, K-pop, film, series, TV, fashion, fan culture, unusual ads
+drop = everything else
+
+Score 0-10, how much the reader needs it:
+9-10 the whole world discusses it; 7-8 very big, or a striking new trend; 5-6 interesting and fresh; 3-4 minor; 0-2 noise.
+
+Always drop: single accidents and crimes, one drone or shelling with few victims, daily war reports, local politics and courts, sports results and transfers, weather, exchange rates, lotteries, horoscopes, advice and how-to ("how to", "5 signs", tips for parents or pregnant women, recipes), shopping deals, reviews of gadgets, tutorials, job appointments, live blogs without a clear event.
+Korea, Argentina, Nigeria, Japan or the USA are equally interesting: never lower the score because the country is far away or the name is unknown to you.`;
+const TREND = `People in a country are searching for something on Google right now. You get the country, the search words and headlines about them. Write what happened as one short news headline in Russian and the same in Spanish, using ONLY facts from the headlines. Name the person or thing. If the headlines do not explain it, or it is sports, weather, traffic, exchange rates, lottery, a TV schedule, a public holiday, a school, a local accident, crime or court case, set keep to false and leave the texts empty. Keep pop culture, internet, celebrities, music, film, series, memes, technology, scandals and big social topics.`;
+const TITLES = `Translate the news headline into the requested languages. Natural, short, like a newspaper. Do not translate names of people, bands, brands, films and AI models; in Russian write well-known people in Cyrillic. Add nothing.`;
+
+let server;
+export async function start(bin, model) {
+  server = spawn(bin, ['-m', model, '--port', PORT, '-c', '8192', '-np', '1', '-t', '4', '--reasoning-budget', '0', '--no-webui'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let log = ''; server.stderr.on('data', (d) => { log = (log + d).slice(-3000); });
+  for (let i = 0; i < 120; i++) { if (server.exitCode !== null) break; try { if ((await fetch(`http://127.0.0.1:${PORT}/health`)).ok) return; } catch { /* ещё грузится */ } await new Promise((r) => setTimeout(r, 1000)); }
+  stop(); throw new Error('модель не запустилась: ' + log);
+}
+export const stop = () => server?.kill();
+async function ask(system, user, extra) {
+  const r = await fetch(`http://127.0.0.1:${PORT}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(240000),
+    body: JSON.stringify({ messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0, max_tokens: 700, chat_template_kwargs: { enable_thinking: false }, ...extra }) });
+  if (!r.ok) throw new Error('модель: ' + r.status + ' ' + (await r.text()).slice(0, 200));
+  return (await r.json()).choices[0].message.content;
+}
+const str = { type: 'string', maxLength: 160 }, json = (properties) => ({ response_format: { type: 'json_schema', json_schema: { name: 'o', strict: true, schema: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false } } } });
+
+// items: [{ title, text, name }] → [{ kind, score }]
+export async function rate(items) {
+  const out = [];
+  for (let k = 0; k < items.length; k += 12) {
+    const part = items.slice(k, k + 12);
+    const grammar = 'root ::= ' + part.map((_, i) => `"${i + 1} " c " " s "\\n"`).join(' ') + '\nc ::= "world" | "video" | "ai" | "media" | "drop"\ns ::= "10" | [0-9]';
+    const a = await ask(RULES, part.map((x, i) => `${i + 1}. [${x.name}] ${x.title}${x.text ? ' — ' + x.text.slice(0, 160) : ''}`).join('\n'), { grammar });
+    const lines = a.trim().split('\n');
+    part.forEach((_, i) => { const m = /^\d+ (\w+) (\d+)/.exec(lines[i] ?? ''); out.push(m ? { kind: m[1], score: +m[2] } : null); });
+  }
+  return out;
+}
+export async function trend(country, words, heads) {
+  const o = JSON.parse(await ask(TREND, `Country: ${country}\nSearch: ${words}\nHeadlines:\n${heads.map((h) => '- ' + h).join('\n')}`, json({ keep: { type: 'boolean' }, ru: str, es: str })));
+  return o.keep && o.ru && o.es ? { ru: o.ru, es: o.es } : null;
+}
+export const titles = async (title, langs) => JSON.parse(await ask(TITLES, title, json(Object.fromEntries(langs.map((l) => [l, str])))));

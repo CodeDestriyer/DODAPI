@@ -1,11 +1,18 @@
 name: Проба
 on: { push: { branches: [claude/upbeat-edison-t45c5v], paths: ['probe/**'] } }
-permissions: { contents: read, models: read }
+permissions: { contents: read }
 jobs:
   p:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { m: [google/gemma-4-E4B-it-qat-q4_0-gguf, unsloth/Qwen3.5-4B-GGUF] } }
     steps:
       - uses: actions/checkout@v4
-      - run: nproc; free -g | head -2; node probe/p.mjs
-        env: { T: '${{ github.token }}' }
+      - run: npm ci --prefix tools
+      - run: |
+          mkdir -p tools/.models/llm && cd tools/.models/llm
+          curl -sL https://github.com/ggml-org/llama.cpp/releases/download/b9000/llama-b9000-bin-ubuntu-x64.tar.gz | tar xz
+          curl -s "https://huggingface.co/api/models/${{ matrix.m }}/tree/main" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const f=JSON.parse(s).filter(x=>/gguf$/.test(x.path)&&!/mmproj|mtp/i.test(x.path));console.error(f.map(x=>x.path+" "+x.size).join("\n"));console.log((f.find(x=>/Q4_K_M/.test(x.path))??f[0]).path)})' > name
+          time curl -sfL "https://huggingface.co/${{ matrix.m }}/resolve/main/$(cat name)" -o model.gguf; ls -la . | head; find . -name llama-server
+      - run: node tools/fetch.mjs news.json seen.json "$(find $PWD/tools/.models/llm -name llama-server | head -1)" tools/.models/llm/model.gguf
+      - run: echo "JSON<<<$(gzip -c news.json | base64 -w0)>>>"
