@@ -47,6 +47,7 @@ async function trends(geo) {
     return news.length ? { id: id(geo + words), geo, words, news, at: Math.min(Date.parse(raw(i.pubDate)) || Date.now(), Date.now()) } : null;
   }).filter(Boolean);
 }
+const TV = 2; // поднять — и старые заголовки переведутся заново
 async function translate(items, until) { // русские заголовки пишет модель отбора, остальное — быстрая маленькая
   const { pipeline, env } = await import('@huggingface/transformers');
   env.cacheDir = new URL('./.models/', import.meta.url).pathname;
@@ -59,9 +60,9 @@ async function translate(items, until) { // русские заголовки п
     if (Date.now() > until) break;
     const t = i.title[i.lang], x = i.text[i.lang], to = ['ru', 'es'].filter((l) => l !== i.lang), byModel = to.filter((l) => l === 'ru' || i.lang === 'xx');
     try {
-      const title = byModel.length ? await judge.titles(t, byModel) : {}, text = {};
+      const title = byModel.length ? await judge.titles(t, byModel, i.about ?? x) : {}, text = {};
       for (const l of to) { title[l] ??= (await small(t, i.lang, l)).replace(/([^.])\.$/, '$1'); if (x) text[l] = await small(x, i.lang, l); }
-      Object.assign(i.title, title); Object.assign(i.text, text);
+      Object.assign(i.title, title); Object.assign(i.text, text); i.v = TV; delete i.about;
     } catch (e) { i.fails = (i.fails ?? 0) + 1; console.log('не перевелось', i.url.slice(0, 120), e.message); }
   }
 }
@@ -96,7 +97,7 @@ export function order(items) { // важное держится наверху �
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 export async function main(file, seenFile, bin, model) {
   const by = new Map(SOURCES.map((s) => [s.id, s])), fresh = (i) => i.at > Date.now() - (by.get(i.src)?.keep ?? KEEP_HOURS) * 36e5;
-  const old = (read(file, {}).items ?? []).filter((i) => i.kind && fresh(i)), { seen = {}, queue = [] } = read(seenFile, {}), wait = queue.filter(fresh), known = new Set([...old, ...wait].map((i) => i.id)); // queue — отобрано, но ещё не переведено
+  const all = (read(file, {}).items ?? []).filter((i) => i.kind && fresh(i)), old = all.filter((i) => i.v === TV), { seen = {}, queue = [] } = read(seenFile, {}), wait = [...queue.filter(fresh), ...all.filter((i) => i.v !== TV).map((i) => ({ ...i, title: { [i.lang]: i.title[i.lang] }, text: { [i.lang]: i.text[i.lang] } }))], known = new Set([...old, ...wait].map((i) => i.id)); // queue — отобрано, но ещё не переведено
   const state = [], news = [], hot = []; // seen — уже отбракованное, чтобы не оценивать заново
   for (const k in seen) if (seen[k] < Date.now() - 15 * 864e5) delete seen[k];
   await Promise.all([...SOURCES.map(async (s) => {
@@ -105,7 +106,7 @@ export async function main(file, seenFile, bin, model) {
   }), ...Object.keys(TRENDS).map(async (g) => { try { hot.push(...await trends(g)); } catch (e) { console.log('✗ тренды', g, e.message); } })]);
   if (!news.length) throw new Error('ни одна лента не ответила, старые новости не трогаем');
   // Тренд — такая же новость: заголовок берём из статьи, которую к нему приложил Google
-  const asNews = hot.map((h) => ({ id: h.id, src: 'trends', geo: h.geo, lang: 'xx', url: h.news[0].url, at: h.at, title: { xx: h.news[0].title }, text: { xx: h.words }, place: place(h.news[0].title, '') ?? country(TRENDS[h.geo]) }));
+  const asNews = hot.map((h) => ({ id: h.id, src: 'trends', geo: h.geo, lang: 'xx', url: h.news[0].url, at: h.at, title: { xx: h.news[0].title }, text: { xx: h.words }, about: h.news.slice(0, 3).map((n) => n.title).join('. '), place: place(h.news[0].title, '') ?? country(TRENDS[h.geo]) }));
   const heard = new Set(), isNew = (i) => { const t = i.title[i.lang].toLowerCase(); if (known.has(i.id) || seen[i.id] || heard.has(t) || JUNK.test(t)) return false; heard.add(t); return true; };
   const line = mix([...news, ...asNews].filter(isNew).sort((a, b) => b.at - a.at), (i) => i.src + (i.geo ?? '')), todo = line.slice(0, MAX_JUDGE);
   const good = [...wait]; let later = [];
@@ -125,9 +126,9 @@ export async function main(file, seenFile, bin, model) {
       const best = mix(unique([...old, ...good]).filter((i) => !known.has(i.id) || wait.includes(i)), (i) => i.topics[0] ?? 'world').slice(0, MAX_NEW), taken = new Set(best);
       for (const i of good) if (!taken.has(i)) seen[i.id] = Date.now();
       console.time('перевод ' + best.length); await translate(best, Date.now() + 10 * 6e4); console.timeEnd('перевод ' + best.length);
-      later = best.filter((i) => !(i.title.ru && i.title.es) && (i.fails ?? 0) < 2);
+      later = best.filter((i) => i.v !== TV && (i.fails ?? 0) < 2);
       for (const i of best) if (i.fails >= 2) seen[i.id] = Date.now();
-      good.splice(0, good.length, ...best.filter((i) => i.title.ru && i.title.es));
+      good.splice(0, good.length, ...best.filter((i) => i.v === TV));
       console.log('переведено:', good.length, 'в очереди:', later.length);
     } finally { judge.stop(); }
   }

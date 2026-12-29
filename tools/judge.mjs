@@ -17,7 +17,7 @@ Score 0-10, how much the reader needs it:
 Always drop: single accidents and crimes, one drone or shelling with few victims, daily war reports, local politics and courts, sports results and transfers, weather, exchange rates, lotteries, horoscopes, advice and how-to ("how to", "5 signs", tips for parents or pregnant women, recipes), shopping deals, reviews of gadgets, tutorials, job appointments, price lists and buyer's guides, pages that just advertise an app or AI service ("X – AI video editor for YouTube"), interviews with athletes, song charts and lineups, news digests, live blogs without a clear event.
 Lines marked [Google Trends, country] show what a whole country is searching for right now: the headline explains why. Judge them by the same rules; big ones about celebrities, internet, film, music, technology or society deserve 5 or more.
 The reader wants WORLD trends, not only Europe and the USA, but there are no quotas for countries. Score by scale: how many people in the world it touches or could catch on with. Big US stories naturally score high. A story from any other country scores high when it is huge there, spreads abroad or shows a striking new trend. Gossip about celebrities known only inside one country, their relationships, TV show episodes and routine releases: 0-3.`;
-const TITLES = `Translate the news headline into the requested languages. Natural, short, like a newspaper. Do not translate names of people, bands, brands, films and AI models; in Russian write well-known people in Cyrillic. Keep exactly who did what to whom (who sues whom, who attacked whom). Add nothing.`;
+const TITLES = `Translate the news headline into the requested languages. Natural, short, like a newspaper. Do not translate names of people, bands, brands, films and AI models; in Russian write well-known people in Cyrillic. Keep exactly who did what to whom (who sues whom, who attacked whom); if the headline is ambiguous, rely on the context. A military strike is «удар», not «забастовка». Add nothing.`;
 
 let server;
 export async function start(bin, model) {
@@ -33,8 +33,6 @@ async function ask(system, user, extra) {
   if (!r.ok) throw new Error('модель: ' + r.status + ' ' + (await r.text()).slice(0, 200));
   return (await r.json()).choices[0].message.content;
 }
-const str = { type: 'string', maxLength: 220 }, json = (properties) => ({ response_format: { type: 'json_schema', json_schema: { name: 'o', strict: true, schema: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false } } } });
-
 // items: [{ title, text, name }] → [{ kind, score }]
 export async function rate(items, until) {
   const out = [];
@@ -47,9 +45,11 @@ export async function rate(items, until) {
   }
   return out;
 }
-export async function titles(title, langs) {
-  const o = JSON.parse(await ask(TITLES, `Languages: ${langs.map((l) => (l === 'ru' ? 'Russian (ru)' : 'Spanish (es)')).join(', ')}\nHeadline: ${title.replace(/https?:\/\/\S+/g, '').trim()}`, json(Object.fromEntries(langs.map((l) => [l, str])))));
+export async function titles(title, langs, about = '') { // about — подробности, чтобы не перепутать, кто что сделал
+  const g = 'root ::= ' + langs.map((l) => `"${l}: " t "\\n"`).join(' ') + '\nt ::= [^\\n]{4,220}';
+  const a = await ask(TITLES, `Languages: ${langs.map((l) => (l === 'ru' ? 'Russian (ru)' : 'Spanish (es)')).join(', ')}\n${about ? `Context, do not translate: ${about.slice(0, 350)}\n` : ''}Headline: ${title.replace(/https?:\/\/\S+/g, '').trim()}`, { grammar: g, max_tokens: 260 });
+  const o = Object.fromEntries(langs.map((l) => [l, (new RegExp('^' + l + ': (.+)$', 'm').exec(a)?.[1] ?? '').trim()]));
   // Иногда модель вместо перевода пишет название языка
-  if (langs.some((l) => o[l].trim().length < Math.min(12, title.length / 3)) || (o.ru && !/[а-яё]{3}/i.test(o.ru))) throw new Error('странный перевод: ' + JSON.stringify(o));
+  if (langs.some((l) => o[l].length < Math.min(12, title.length / 3)) || (o.ru && !/[а-яё]{3}/i.test(o.ru))) throw new Error('странный перевод: ' + a.slice(0, 120));
   return o;
 }
