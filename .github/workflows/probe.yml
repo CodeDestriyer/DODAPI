@@ -7,5 +7,5 @@ jobs:
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
-      - run: node probe/p.mjs
+      - run: nproc; free -g | head -2; node probe/p.mjs
         env: { T: '${{ github.token }}' }
