@@ -20,15 +20,18 @@ export function place(title, text) { // чья страна упомянута �
   for (const s of [title, text]) { let best = null, at = 1e9; for (const p of places) { const i = s.search(p.re); if (i >= 0 && i < at) { at = i; best = p; } } if (best) return { ru: best.ru, es: best.es, la: best.la, lo: best.lo }; }
   return null;
 }
+export function tag(i) { // место и темы считаем по оригиналу, не по переводу
+  const t = i.title[i.lang], x = i.text[i.lang] ?? '', own = SOURCES.find((s) => s.id === i.src)?.topic;
+  return { place: place(t, x), topics: topics.filter(([k, re]) => k === own || re.test(t + ' ' + x)).map(([k]) => k) };
+}
 export function parse(xml, src) {
   const x = new XMLParser({ ignoreAttributes: false, processEntities: false, parseTagValue: false }).parse(xml);
   const list = [].concat(x.rss?.channel?.item ?? x['rdf:RDF']?.item ?? x.feed?.entry ?? []);
   return list.map((i) => {
     const title = clean(i.title).slice(0, 300), url = clean(i.link?.['@_href'] ?? i.link ?? i.guid), text = short(clean(i.description ?? i.summary ?? '')), at = Date.parse(raw(i.pubDate ?? i['dc:date'] ?? i.updated ?? i.published));
     if (!title || !/^https?:\/\//.test(url) || !at) return null;
-    const all = title + ' ' + text;
-    return { id: createHash('sha1').update(url).digest('hex').slice(0, 12), src: src.id, lang: src.lang, url, at: Math.min(at, Date.now()), title: { [src.lang]: title }, text: { [src.lang]: text === title ? '' : text }, place: place(title, text), topics: topics.filter(([, re]) => re.test(all)).map(([k]) => k) };
-  }).filter(Boolean).sort((a, b) => b.at - a.at).slice(0, PER_SOURCE);
+    return { id: createHash('sha1').update(url).digest('hex').slice(0, 12), src: src.id, lang: src.lang, url, at: Math.min(at, Date.now()), title: { [src.lang]: title }, text: { [src.lang]: text === title ? '' : text }, ...tag({ src: src.id, lang: src.lang, title: { [src.lang]: title }, text: { [src.lang]: text } }) };
+  }).filter(Boolean).sort((a, b) => b.at - a.at).slice(0, src.per ?? PER_SOURCE);
 }
 async function load(src) {
   const r = await fetch(src.url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; news-reader)', accept: 'application/rss+xml, application/xml, text/xml, */*' }, signal: AbortSignal.timeout(20000) });
@@ -62,7 +65,7 @@ export async function main(file) {
   for (const f of fresh) { const k = known.get(f.id), other = f.lang === 'ru' ? 'es' : 'ru';
     if (k && k.title[f.lang] === f.title[f.lang] && k.title[other]) { f.title[other] = k.title[other]; f.text = k.text; } else todo.push(f); known.set(f.id, f); }
   console.time('перевод ' + todo.length); await translate(todo); console.timeEnd('перевод ' + todo.length);
-  const ids = new Set(SOURCES.map((s) => s.id)), items = [...known.values()].filter((i) => ids.has(i.src) && i.at > Date.now() - KEEP_HOURS * 36e5).sort((a, b) => b.at - a.at).slice(0, MAX_ITEMS);
+  const by = new Map(SOURCES.map((s) => [s.id, s])), items = [...known.values()].filter((i) => by.has(i.src) && i.at > Date.now() - (by.get(i.src).keep ?? KEEP_HOURS) * 36e5).map((i) => ({ ...i, ...tag(i) })).sort((a, b) => b.at - a.at).slice(0, MAX_ITEMS);
   state.sort((a, b) => SOURCES.findIndex((s) => s.id === a.id) - SOURCES.findIndex((s) => s.id === b.id));
   fs.writeFileSync(file, JSON.stringify({ at: Date.now(), sources: state, items })); console.log('новостей:', items.length);
 }

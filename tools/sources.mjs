@@ -9,7 +9,12 @@ export const SOURCES = [
   { id: 'elmundo', name: 'El Mundo', lang: 'es', url: 'https://e00-elmundo.uecdn.es/elmundo/rss/internacional.xml', home: [40.4, -3.7] },
   { id: 'bbc-es', name: 'BBC Mundo', lang: 'es', url: 'https://feeds.bbci.co.uk/mundo/rss.xml', home: [51.5, -0.1] },
   { id: 'france24', name: 'France 24', lang: 'es', url: 'https://www.france24.com/es/rss', home: [48.9, 2.35] },
-  { id: 'infobae', name: 'Infobae', lang: 'es', url: 'https://www.infobae.com/arc/outboundfeeds/rss/', home: [-34.6, -58.4] }
+  { id: 'infobae', name: 'Infobae', lang: 'es', url: 'https://www.infobae.com/arc/outboundfeeds/rss/', home: [-34.6, -58.4], per: 6 },
+  // Про психологию: пишут реже, поэтому держим две недели; topic — тема ставится всем их статьям
+  { id: 'pym', name: 'Psicología y Mente', lang: 'es', url: 'https://psicologiaymente.com/feed', home: [41.4, 2.2], keep: 336, topic: 'psy' },
+  { id: 'mente', name: 'La Mente es Maravillosa', lang: 'es', url: 'https://lamenteesmaravillosa.com/feed/', home: [40.4, -3.7], keep: 336, topic: 'psy' },
+  { id: 'elpais-salud', name: 'El País, Salud', lang: 'es', url: 'https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/salud-y-bienestar/portada', home: [40.4, -3.7], keep: 168 },
+  { id: 'psychologies', name: 'Psychologies', lang: 'ru', url: 'https://www.psychologies.ru/rss/', home: [55.75, 37.6], keep: 336, topic: 'psy' }
 ];
 export const PER_SOURCE = 15;   // сколько свежих берём с каждого
 export const KEEP_HOURS = 48;   // старше не показываем
@@ -28,7 +33,7 @@ export const PLACES = [
   ['Боливия', 'Bolivia', -17, -65, 'боливи|bolivia'],
   ['Куба', 'Cuba', 22, -79, 'куб[аеуы](?!\\p{L})|кубинск|гаван|cuba|la habana'],
   ['Бразилия', 'Brasil', -12, -51, 'бразил|brasil'],
-  ['США', 'Estados Unidos', 39, -98, 'сша(?!\\p{L})|америк|вашингтон|нью-йорк|трамп|белый дом|ee\\.? ?uu|estados unidos|estadounidens|washington|nueva york|trump|casa blanca'],
+  ['США', 'Estados Unidos', 39, -98, 'сша(?!\\p{L})|америк|вашингтон|нью-йорк|трамп|белый дом|ee\\.? ?uu|estados unidos|estadounidens|washington|nueva york|trump|casa blanca|гавай|hawái'],
   ['Канада', 'Canadá', 56, -106, 'канад|canad'],
   ['Великобритания', 'Reino Unido', 53, -1.5, 'британ|лондон|англи|reino unido|británic|londres|inglaterra'],
   ['Франция', 'Francia', 47, 2, 'франци|француз|париж|макрон|francia|francés|frances|parís|macron'],
@@ -37,6 +42,8 @@ export const PLACES = [
   ['Ватикан', 'Vaticano', 41.9, 12.4, 'ватикан|папа римск|vatican|papa león'],
   ['Португалия', 'Portugal', 39.5, -8, 'португал|лиссабон|portug|lisboa'],
   ['Польша', 'Polonia', 52, 19, 'польш|польск|варшав|polonia|polac|varsovia'],
+  ['Сербия', 'Serbia', 44, 21, 'серби[ияюей]|сербск|белград(?!\\p{L})|serbia|belgrado'],
+  ['Финляндия', 'Finlandia', 64, 26, 'финлянд|финск|хельсинк|finland|helsinki'],
   ['Швейцария', 'Suiza', 47, 8, 'швейцар|женев|suiza|ginebra'],
   ['Украина', 'Ucrania', 49, 32, 'украин|киев|зеленск|харьков|одесс|ucrani|kiev|kyiv|zelensk'],
   ['Россия', 'Rusia', 56, 38, 'росси|москв|путин|кремл|петербург|rusia|rusos?(?!\\p{L})|rusas?(?!\\p{L})|moscú|putin|kremlin'],
@@ -75,7 +82,7 @@ export const PLACES = [
 ];
 // Темы по словам. Просто и честно: никакой ИИ настроение не угадывает.
 export const TOPICS = {
-  psy: 'психолог|психик|психиатр|психическ|депресс|тревожн|выгоран|стресс|одиночеств|эмоци|травл|буллинг|подростк|суицид|самоубийств|сон(?!\\p{L})|бессонниц|семь[яиюе]|родител|ребен|ребён|детей|детям|развод|отношени[ея] в|счасть|зависимост|соцсет|psicolog|psicólog|psiqui|salud mental|depresi|ansiedad|estrés|soledad|emocion|acoso|adolescen|suicid|insomni|sueño|dormir|familia|padres|madres|hij[oa]s?(?!\\p{L})|niñ[oa]s|divorci|pareja|felicidad|adicci|redes sociales|autoestima|duelo|trauma',
+  psy: 'психолог|психик|психиатр|психическ|психотерап|депресси|тревожност|выгорани|стресс|одиночеств|эмоци|буллинг|травл[яиюе](?!\\p{L})|суицид|самоубийств|бессонниц|самооценк|психотравм|psicolog|psicólog|psiqui|psicoterap|salud mental|depresi[óo]n|ansiedad|estrés|soledad|emocional|emociones|acoso escolar|bullying|suicid|insomni|autoestima|adicci[óo]n|bienestar emocional',
   health: 'здоров|врач|больниц|вирус|вакцин|болезн|лекарств|медицин|рак(?!\\p{L})|salud|médic|hospital|virus|vacuna|enfermedad|cáncer|sanidad',
   war: 'войн|удар[аыу]? по|ракет|дрон|беспилотн|обстрел|военн|армия|перемири|guerra|ataque|misil|drones|bombarde|militar|ejército|alto el fuego|tregua',
   money: 'эконом|рынок|рынк|акци[ийяю](?!\\p{L})|нефт|курс (доллар|евро|валют)|рубл|инфляц|ставк|банк|тариф|пошлин|бизнес|econom|mercado|bolsa|petróleo|inflaci|banco|arancel|empresa|vivienda|alquiler',

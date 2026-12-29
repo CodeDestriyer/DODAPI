@@ -30,7 +30,7 @@ function render() {
     globe.show(spot(cur), all.slice(0, 40).map(spot));
   }
   const at = Math.max(0, all.indexOf(cur)), from = Math.min(Math.max(0, at - 1), Math.max(0, all.length - 5));
-  $('near').replaceChildren(...all.slice(from, from + 5).map((i) => { const b = el('button', { type: 'button', onclick: () => pick(i) }, el('small', { textContent: meta(i) }), el('span', { textContent: title(i), lang: S.lang })); b.setAttribute('aria-pressed', i === cur); return b; }));
+  $('near').replaceChildren(...all.slice(from, from + 5).map((i) => { const b = el('button', { type: 'button', onclick: () => pick(i, innerWidth <= 900) }, el('small', { textContent: meta(i) }), el('span', { textContent: title(i), lang: S.lang })); b.setAttribute('aria-pressed', i === cur); return b; }));
   $('topics').replaceChildren(...Object.entries(TOPIC_NAMES).map(([k, n]) => { const b = el('button', { type: 'button', className: k === S.topic ? 'pill on' : 'pill', textContent: n + ' ' + (k === 'all' ? S.data.items.length : S.data.items.filter((i) => i.topics.includes(k)).length), onclick: () => { S.topic = k; S.limit = PAGE; S.cur = null; store.set('topic', k); render(); } }); b.setAttribute('aria-pressed', k === S.topic); return b; }));
   $('feed').replaceChildren(...all.slice(0, S.limit).map((i) => el('li', {}, el('div', {}, el('small', { textContent: meta(i) }), el('button', { type: 'button', className: 'title', textContent: title(i), lang: S.lang, onclick: () => pick(i, true) })), planBtn(i))));
   $('empty').hidden = all.length > 0; $('more').hidden = all.length <= S.limit;
