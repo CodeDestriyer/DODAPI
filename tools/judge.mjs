@@ -46,10 +46,12 @@ export async function rate(items, until) {
   return out;
 }
 export async function titles(title, langs, about = '') { // about — подробности, чтобы не перепутать, кто что сделал
-  const g = 'root ::= ' + langs.map((l) => `"${l}: " t "\\n"`).join(' ') + '\nt ::= [^\\n]{4,220}';
-  const a = await ask(TITLES, `Languages: ${langs.map((l) => (l === 'ru' ? 'Russian (ru)' : 'Spanish (es)')).join(', ')}\n${about ? `Context, do not translate: ${about.slice(0, 350)}\n` : ''}Headline: ${title.replace(/https?:\/\/\S+/g, '').trim()}`, { grammar: g, max_tokens: 260 });
+  const g = 'root ::= ' + langs.map((l) => `"${l}: " t`).join(' "\\n" ') + '\nt ::= [^\\n<>|]{4,220}'; // после последней строки перевод строки не требовать: модель дописывает мусор
+  const a = await ask(TITLES + ' Translate only the headline itself, one version, about the same length; never add details from the context.', `Languages: ${langs.map((l) => (l === 'ru' ? 'Russian (ru)' : 'Spanish (es)')).join(', ')}\n${about ? `Context, do not translate: ${about.slice(0, 350)}\n` : ''}Headline: ${title.replace(/https?:\/\/\S+/g, '').trim()}`, { grammar: g, max_tokens: 260 });
   const o = Object.fromEntries(langs.map((l) => [l, (new RegExp('^' + l + ': (.+)$', 'm').exec(a)?.[1] ?? '').trim()]));
+  if (about && langs.some((l) => o[l].length > title.length * 1.7 + 25)) return titles(title, langs); // пересказала подробности — ещё раз без них
   // Иногда модель вместо перевода пишет название языка
   if (langs.some((l) => o[l].length < Math.min(12, title.length / 3)) || (o.ru && !/[а-яё]{3}/i.test(o.ru))) throw new Error('странный перевод: ' + a.slice(0, 120));
+  for (const l of langs) o[l] = o[l].replace(/([^.!?…])\.$/, '$1');
   return o;
 }

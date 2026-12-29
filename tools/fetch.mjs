@@ -47,8 +47,8 @@ async function trends(geo) {
     return news.length ? { id: id(geo + words), geo, words, news, at: Math.min(Date.parse(raw(i.pubDate)) || Date.now(), Date.now()) } : null;
   }).filter(Boolean);
 }
-const TV = 2; // поднять — и старые заголовки переведутся заново
-async function translate(items, until) { // русские заголовки пишет модель отбора, остальное — быстрая маленькая
+const TV = 3; // поднять — и старые заголовки переведутся заново
+async function translate(items, until) { // заголовки пишет модель отбора: маленькая портит имена и смысл, ей только длинный текст
   const { pipeline, env } = await import('@huggingface/transformers');
   env.cacheDir = new URL('./.models/', import.meta.url).pathname;
   const pipes = {}, small = async (s, from, to) => {
@@ -58,10 +58,10 @@ async function translate(items, until) { // русские заголовки п
   };
   for (const i of items) {
     if (Date.now() > until) break;
-    const t = i.title[i.lang], x = i.text[i.lang], to = ['ru', 'es'].filter((l) => l !== i.lang), byModel = to.filter((l) => l === 'ru' || i.lang === 'xx');
+    const t = i.title[i.lang], x = i.text[i.lang], to = ['ru', 'es'].filter((l) => l !== i.lang);
     try {
-      const title = byModel.length ? await judge.titles(t, byModel, i.about ?? x) : {}, text = {};
-      for (const l of to) { title[l] ??= (await small(t, i.lang, l)).replace(/([^.])\.$/, '$1'); if (x) text[l] = await small(x, i.lang, l); }
+      const title = await judge.titles(t, to, i.about ?? x), text = {};
+      if (x && i.lang !== 'xx') for (const l of to) text[l] = await small(x, i.lang, l);
       Object.assign(i.title, title); Object.assign(i.text, text); i.v = TV; delete i.about;
     } catch (e) { i.fails = (i.fails ?? 0) + 1; console.log('не перевелось', i.url.slice(0, 120), e.message); }
   }

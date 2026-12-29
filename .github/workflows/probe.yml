@@ -1,0 +1,19 @@
+name: Проба
+on: { push: { branches: [claude/upbeat-edison-t45c5v], paths: ['probe/**'] } }
+permissions: { contents: read }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: tools/package-lock.json }
+      - uses: actions/cache@v4
+        with: { path: tools/.models, key: gemma4-e4b-b9000-v1 }
+      - name: Взять модель, если её нет в кэше
+        run: |
+          mkdir -p tools/.models/llm && cd tools/.models/llm && [ -s model.gguf ] && exit 0
+          curl -sfL https://github.com/ggml-org/llama.cpp/releases/download/b9000/llama-b9000-bin-ubuntu-x64.tar.gz | tar xz
+          curl -sfL --retry 3 https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/main/gemma-4-E4B_q4_0-it.gguf -o part && mv part model.gguf
+      - run: node probe/p.mjs "$(find $PWD/tools/.models/llm -name llama-server | head -1)" tools/.models/llm/model.gguf
