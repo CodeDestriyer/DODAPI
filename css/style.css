@@ -1,318 +1,46 @@
-/* ============ Общее ============ */
-* { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: 'Segoe UI', system-ui, sans-serif; color: #fff; user-select: none; }
-#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
-[hidden] { display: none !important; }
-button { font: inherit; cursor: pointer; border: 2px solid #1d1d1d; background: #6d6d6d; color: #fff; padding: 8px 14px;
-  box-shadow: inset -3px -3px 0 #4a4a4a, inset 3px 3px 0 #9a9a9a; text-shadow: 1px 1px 0 #333; }
-button:hover { background: #7f8fbf; }
-button:disabled { opacity: 0.5; cursor: default; }
-button.big { font-size: 20px; padding: 12px 20px; width: 100%; }
-input { font: inherit; padding: 8px 10px; border: 2px solid #1d1d1d; background: #222; color: #fff; }
-.panel { background: rgba(20, 22, 30, 0.88); border: 3px solid #111; box-shadow: 0 0 0 3px #555; padding: 22px 26px; max-width: 460px; width: 92vw; }
-h1, h2 { margin: 0 0 6px; text-shadow: 3px 3px 0 #000; }
-h1 { font-size: 34px; color: #ffd84a; }
-.key { display: inline-block; min-width: 18px; padding: 0 4px; margin-right: 6px; background: #333; border: 1px solid #000; font-size: 12px; text-align: center; }
-
-/* ============ Меню ============ */
-#menu, #pause, #chest, #end, #fatal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 10; }
-#menu { background: linear-gradient(rgba(0,0,0,0.15), rgba(0,0,0,0.45)); }
-#menu { gap: 18px; flex-wrap: wrap; }
-#menu h1 { margin-bottom: 16px; }
-#version { font-size: 15px; color: #bbb; text-shadow: 1px 1px 0 #000; vertical-align: middle; margin-left: 6px; }
-/* твой персонаж справа от меню */
-#hero { width: 260px; max-width: 92vw; padding: 16px 18px; text-align: center; }
-/* ник над головой персонажа — выглядит как табличка, но в неё можно писать */
-#hero #name { display: block; width: 180px; margin: 0 auto -6px; position: relative; z-index: 1; text-align: center;
-  font-size: 20px; font-weight: bold; background: rgba(0,0,0,0.45); border: 2px solid transparent; color: #ff5a5a; cursor: text; }
-#hero #name:hover { border-color: #555; }
-#hero #name:focus { outline: none; border-color: #ffd84a; }
-#heroView { width: 220px; height: 300px; display: block; margin: 0 auto 10px; cursor: grab; }
-#heroView:active { cursor: grabbing; }
-/* стрелки по бокам головы персонажа (v1.31): сменить головной убор */
-.heroStage { position: relative; width: 220px; margin: 0 auto; }
-.hatArrow { position: absolute; top: 52px; width: 30px; height: 36px; padding: 0; border: none; box-shadow: none;
-  background: transparent; color: rgba(255,255,255,0.45); font-size: 40px; line-height: 34px; font-weight: bold;
-  text-shadow: 0 2px 3px rgba(0,0,0,0.8); cursor: pointer; transition: color 0.12s, transform 0.12s; }
-.hatArrow.face { top: 84px; height: 30px; font-size: 30px; line-height: 28px; } /* у глаз — что на лице (v1.33) */
-.hatArrow.suit { top: 140px; } /* у груди — одежда (v1.41) */
-.hatArrow.left { left: 22px; }
-.hatArrow.right { right: 22px; }
-.hatArrow:hover { background: transparent; color: #ffd84a; transform: scale(1.15); }
-.hatArrow:active { transform: scale(0.95); }
-.teamPick { display: flex; gap: 8px; }
-.teamPick button { flex: 1; padding: 8px 6px; opacity: 0.55; }
-.teamPick button.red { background: #a83434; }
-.teamPick button.blue { background: #3450a8; }
-.teamPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
-/* скины (v1.59): кнопка под командами и окно поверх меню */
-.skinsBtn { width: 100%; margin-top: 8px; padding: 8px 6px; background: #5a4a1e; }
-#skins { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 12; background: rgba(0,0,0,0.55); }
-#skins[hidden] { display: none; }
-.skinsPanel { max-width: 520px; text-align: center; }
-#skinTabs { display: flex; gap: 6px; margin-bottom: 10px; }
-#skinTabs button { flex: 1; padding: 8px 4px; opacity: 0.55; }
-#skinTabs button.on { opacity: 1; outline: 3px solid #ffd84a; }
-#skinView { width: 100%; height: 260px; display: block; margin: 0 auto 8px; cursor: grab; background: radial-gradient(#3a3d48, rgba(0,0,0,0) 70%); }
-#skinView:active { cursor: grabbing; }
-.skinRow { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 8px; }
-.skinRow b { min-width: 180px; font-size: 20px; color: #ffd84a; text-shadow: 2px 2px 0 #000; }
-.skinRow button { width: 44px; font-size: 26px; line-height: 26px; padding: 4px 0; }
-#skinsClose { margin-top: 6px; }
-/* выбор карты (v1.06): квадратное превью (3D-кадр карты, v1.08) сверху, название под ним */
-.mapPick { display: flex; gap: 10px; margin-bottom: 12px; }
-.mapPick button { flex: 1; padding: 8px; opacity: 0.55; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.mapPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
-.mapPick img { width: 150px; height: 150px; display: block; object-fit: cover; border: 2px solid rgba(0,0,0,0.6); }
-.mapPick b { font-size: 15px; }
-.goalPick { display: flex; gap: 10px; margin-bottom: 12px; }
-.goalPick button { flex: 1; opacity: 0.55; }
-.goalPick button.on { opacity: 1; outline: 3px solid #ffd84a; }
-/* главный экран меню: две большие кнопки «Онлайн» / «Офлайн» */
-.modeBtns { display: flex; flex-direction: column; gap: 12px; }
-button.mode { width: 100%; padding: 22px 20px; font-size: 26px; font-weight: bold; }
-#goOnline, #create { background: #3e6a46; box-shadow: inset -3px -3px 0 #2a4a30, inset 3px 3px 0 #5a8e62; }
-#goOnline:hover, #create:hover { background: #4a7e54; }
-#goOffline, #solo { background: #6a4a2e; box-shadow: inset -3px -3px 0 #4a321e, inset 3px 3px 0 #8e6a46; }
-#goOffline:hover, #solo:hover { background: #7e5a38; }
-#resume { background: #8a3a2e; box-shadow: inset -3px -3px 0 #5e261e, inset 3px 3px 0 #b05646; } /* v1.54: вернуться в бой с другом */
-#resume:hover { background: #a0463a; }
-#menu label.startCash { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 16px; color: #ffcf6a; }
-#menu label.startCash img { width: 20px; height: 20px; image-rendering: pixelated; }
-#menu label.startCash b { min-width: 56px; }
-#menu label.startCash input { flex: 1; }
-#menu label.freeMode { display: block; margin: 14px 0 0; font-size: 14px; color: #ccc; cursor: pointer; }
-button.back { margin-top: 14px; padding: 6px 12px; font-size: 14px; }
-.row { display: flex; gap: 8px; margin-top: 10px; }
-.row input { width: 110px; text-transform: uppercase; letter-spacing: 3px; font-weight: bold; }
-.row button { flex: 1; }
-#status { min-height: 22px; margin-top: 10px; color: #ffcf6a; }
-#status:empty { display: none; }
-details { margin-top: 12px; font-size: 14px; color: #ddd; }
-details summary { cursor: pointer; color: #fff; }
-details p { margin: 6px 0; }
-
-/* ============ HUD ============ */
-#hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
-#hud button { pointer-events: auto; font-size: 13px; padding: 3px 8px; margin-left: 8px; }
-#lobby { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.45); padding: 6px 10px; font-size: 14px; }
-#lobby:empty { display: none; }
-#lobby b { color: #ffd84a; letter-spacing: 2px; }
-#beds { position: absolute; top: 10px; right: 10px; display: flex; gap: 18px; background: rgba(0,0,0,0.45); padding: 6px 12px; font-weight: bold; text-shadow: 1px 1px 0 #000; }
-/* захват точек (v1.60): ряд флажков по центру сверху и полоска захвата под ним */
-#pts { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; background: rgba(0,0,0,0.45); padding: 6px 10px; }
-#pts i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #000; box-sizing: border-box; transition: transform 0.15s; }
-#pts i.base { border-radius: 3px; }
-#pts i.lock { opacity: 0.4; }
-#pts b { color: #ffd84a; font-size: 14px; white-space: nowrap; }
-#pts i.cap { border-color: #fff; }
-#pts i.here { transform: scale(1.35); box-shadow: 0 0 0 2px #ffd84a; }
-#pts i.fight { animation: ptsBlink 0.5s steps(1) infinite; }
-@keyframes ptsBlink { 50% { opacity: 0.35; } }
-#ptsBar { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); width: 220px; height: 10px; background: rgba(0,0,0,0.55); border: 2px solid #000; }
-#ptsBar i { display: block; height: 100%; width: 0; }
-#ptsBar.fight { animation: ptsBlink 0.5s steps(1) infinite; }
-#feed { position: absolute; top: 50px; right: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 46vw; }
-/* миникарта (v1.04): справа снизу, только местность и свои */
-#minimap { position: absolute; right: 12px; bottom: 12px; width: 180px; height: 180px; border: 2px solid rgba(0,0,0,0.75);
-  border-radius: 6px; box-shadow: 0 0 0 1px rgba(255,255,255,0.25); image-rendering: pixelated; pointer-events: none; }
-#feed div { background: rgba(0,0,0,0.5); padding: 4px 10px; font-size: 14px; transition: opacity 1s; }
-#feed div.fade { opacity: 0; }
-/* Прицел-крестик: 4 чёрточки вокруг точки (0,0) в центре экрана. Со стволом в руке спрятан (UI.crosshair).
-   --g — зазор от центра */
-#crosshair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; --g: 0px; }
-#crosshair i { position: absolute; background: rgba(255,255,255,0.85); mix-blend-mode: difference; }
-#crosshair .t, #crosshair .b { left: -1px; width: 2px; height: 8px; }
-#crosshair .l, #crosshair .r { top: -1px; height: 2px; width: 8px; }
-#crosshair .t { top: calc(-8px - var(--g)); }
-#crosshair .b { top: var(--g); }
-#crosshair .l { left: calc(-8px - var(--g)); }
-#crosshair .r { left: var(--g); }
-/* отметка попадания: косой крестик вокруг прицела */
-#hitmark { --c: #fff; position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; transform: translate(-50%, -50%) rotate(45deg); opacity: 0; }
-#hitmark::before, #hitmark::after { content: ''; position: absolute; filter: drop-shadow(0 0 1px #000); }
-#hitmark::before { left: 12px; top: 0; width: 2px; height: 26px; background: linear-gradient(var(--c) 0 35%, transparent 35% 65%, var(--c) 65%); }
-#hitmark::after { top: 12px; left: 0; height: 2px; width: 26px; background: linear-gradient(90deg, var(--c) 0 35%, transparent 35% 65%, var(--c) 65%); }
-#hitmark.show { animation: hm 0.25s; }
-#hitmark.head { --c: #ff3b30; }
-@keyframes hm { from { opacity: 1; } to { opacity: 0; } }
-#ammo { font-size: 18px; color: #fff; text-shadow: 1px 1px 0 #000; background: rgba(0,0,0,0.45); padding: 2px 10px; }
-#ammo b { font-size: 22px; }
-#ammo.low b { color: #ff6a5a; }
-#ammo .rl { color: #ffd84a; }
-#ammo.none .left { color: #ff6a5a; }   /* запас патронов кончился */
-#center { position: absolute; z-index: 2; left: 0; right: 0; top: 30%; text-align: center; font-size: 48px; font-weight: 900; text-shadow: 4px 4px 0 #000; opacity: 0; transition: opacity 0.3s; }
-#center.show { opacity: 1; }
-/* чёрный экран после смерти (v1.38) — поверх всего HUD; «ТЫ ВЫБЫЛ» (#center) — над ним */
-#deathBlack { display: none; position: absolute; inset: 0; background: #000; z-index: 1; }
-#deathBlack.show { display: block; }
-#respawn { display: none; position: absolute; left: 0; right: 0; top: 42%; text-align: center; font-size: 26px; text-shadow: 2px 2px 0 #000; }
-#damage { position: absolute; inset: 0; background: radial-gradient(transparent 50%, rgba(255,0,0,0.5)); opacity: 0; }
-#damage.hit { animation: dmg 0.45s; }
-@keyframes dmg { from { opacity: 1; } to { opacity: 0; } }
-
-#bottom { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; }
-#sword { font-size: 15px; color: #fff; text-shadow: 1px 1px 0 #000; min-height: 20px; opacity: 0; transition: opacity 0.4s; }
-#sword.show { opacity: 1; transition: none; }
-.stats { display: flex; justify-content: space-between; width: 100%; gap: 20px; }
-#hearts i { font-style: normal; font-size: 20px; color: #3a1515; text-shadow: 1px 1px 0 #000; margin-right: 1px; }
-#hearts i.full { color: #ff3030; }
-#hearts i.half { background: linear-gradient(90deg, #ff3030 50%, #3a1515 50%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-#res { display: flex; gap: 6px; align-items: center; font-weight: bold; text-shadow: 1px 1px 0 #000; }
-#hotbar { display: flex; gap: 2px; background: rgba(0,0,0,0.45); padding: 3px; pointer-events: auto; }
-.slot { position: relative; width: 52px; height: 52px; border: 3px solid #555; background: rgba(60,60,60,0.6); display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.slot.sel { border-color: #fff; }
-.slot .key { position: absolute; top: 1px; left: 2px; font-size: 10px; background: none; border: none; color: #ccc; }
-.slot .ico { font-size: 26px; }
-.slot .ico img { width: 30px; height: 30px; image-rendering: pixelated; display: block; }
-.slot .cnt { position: absolute; bottom: 1px; right: 3px; font-size: 13px; font-weight: bold; text-shadow: 1px 1px 0 #000; }
-
-/* ============ Пауза, магазин, конец ============ */
-#pause { background: rgba(0,0,0,0.35); cursor: pointer; text-align: center; }
-#pause p { color: #ccc; line-height: 1.6; }
-/* Планшет (v1.27): рамка, сверху вкладки «Карта» / «Закупки» и монетки, ниже квадратный экран (размер ставит tacmap.js) */
-#tablet { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 15; background: rgba(0,0,0,0.5); }
-.tabletFrame { background: #1c1e1b; border-radius: 18px; padding: 10px 16px 16px; box-shadow: 0 0 0 2px #3a3d38, 0 12px 50px rgba(0,0,0,0.7); }
-.tabletTop { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-#tabletTabs { display: flex; gap: 6px; }
-.ttab { padding: 6px 18px; font-size: 18px; font-weight: bold; color: #c9cbd2; background: #2a2d28; border: 2px solid #0e120d; border-radius: 6px;
-  text-shadow: 2px 2px 0 #000; cursor: pointer; }
-.ttab:hover { background: #353a33; color: #fff; }
-.ttab.on { background: #3b5a3e; color: #fff; }
-#tabletScreen { position: relative; background: #10130f; border: 3px solid #0a0c09; border-radius: 4px; overflow: hidden; }
-/* крестик справа сверху (v1.32) */
-.tabletRight { display: flex; align-items: center; gap: 12px; }
-#tabletClose { width: 44px; height: 44px; padding: 0; font-size: 26px; font-weight: bold; line-height: 1; color: #e6e7ea; background: #5a2a26;
-  border: 2px solid #120a09; border-radius: 6px; text-shadow: 2px 2px 0 #000; cursor: pointer; }
-#tabletClose:hover { background: #8a3a32; color: #fff; }
-#tacmap { display: block; cursor: crosshair; image-rendering: pixelated; }
-/* закупки: крупные плитки, чтобы покупать с одного клика */
-#shopPane { position: absolute; inset: 0; padding: 12px 14px; overflow-y: auto; background: rgba(20, 22, 30, 0.97); display: flex; flex-direction: column; }
-#shopPane[hidden] { display: none; }
-#shopCoins { display: flex; align-items: center; gap: 8px; font-size: 24px; font-weight: bold; color: #ffd84a;
-  background: #14161e; border: 2px solid #000; padding: 4px 14px; text-shadow: 2px 2px 0 #000; }
-#shopCoins img { width: 28px; height: 28px; image-rendering: pixelated; }
-/* вкладки-разделы лавки (v0.80) */
-#shopTabs { display: flex; gap: 6px; border-bottom: 3px solid #0e1a10; }
-.stab { flex: 1; padding: 8px 10px; font-size: 17px; font-weight: bold; color: #c9cbd2; background: #2a2d38; border: 3px solid #0e1a10;
-  border-bottom: none; text-shadow: 2px 2px 0 #000; cursor: pointer; }
-.stab:hover { background: #343846; color: #fff; }
-.stab.on { background: #3b5a3e; color: #fff; box-shadow: inset 0 3px 0 #557d59; }
-#shopList { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; margin: 12px 0 10px; }
-.tile { position: relative; display: flex; flex-direction: column; align-items: center; padding: 8px 6px 0; height: 168px;
-  background: #3b5a3e; border: 3px solid #0e1a10; box-shadow: inset 0 -3px 0 #2a432d, inset 0 3px 0 #557d59;
-  transition: transform 0.06s, filter 0.1s; overflow: hidden; }
-.tile:hover { background: #4a7250; transform: translateY(-2px); }
-.tile:active { transform: translateY(1px) scale(0.98); }
-.tile .num { position: absolute; top: 4px; left: 4px; min-width: 24px; padding: 1px 5px; background: #1b1d26; border: 2px solid #000;
-  font-size: 15px; font-weight: bold; color: #fff; }
-.tile .tico { width: 72px; height: 72px; image-rendering: pixelated; margin-top: 6px; filter: drop-shadow(3px 3px 0 rgba(0,0,0,0.45)); }
-.tile .tcnt { position: absolute; top: 72px; right: 22px; font-size: 20px; font-weight: bold; text-shadow: 2px 2px 0 #000; }
-.tile .tname { font-weight: bold; font-size: 14px; margin-top: 6px; text-shadow: 2px 2px 0 #000; white-space: nowrap; letter-spacing: -0.3px; } /* чуть мельче, чтобы «Крепкий камень» влезал */
-.tile .tprice { position: absolute; left: 0; right: 0; bottom: 0; height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px;
-  background: #1b1d26; font-size: 20px; font-weight: bold; color: #ffe27a; text-shadow: 1px 1px 0 #000; }
-.tile .tprice img { width: 22px; height: 22px; image-rendering: pixelated; }
-.tile .lock { display: none; font-style: normal; font-size: 16px; }
-/* нельзя купить (не хватает монеток / нет места) — серая, как купленное, но с ценой и замком */
-.tile.cant { background: #3a3d48; box-shadow: none; border-color: #111; filter: grayscale(1); }
-.tile.cant:hover { background: #42454f; transform: none; }
-.tile.cant .tprice { color: #9a9ca4; }
-.tile.cant .lock { display: inline; }
-.tile.owned { background: #3a3d48; box-shadow: none; border-color: #111; filter: grayscale(0.7); }
-.tile.owned .tprice { color: #9fe39a; font-size: 16px; }
-/* вспышка после клика: зелёная — куплено, красная с тряской — нельзя */
-.tile.okFlash { animation: okFlash 0.35s; }
-.tile.noFlash { animation: noFlash 0.35s; }
-@keyframes okFlash { 0% { filter: brightness(1.9); transform: scale(1.05); } 100% { filter: none; transform: none; } }
-@keyframes noFlash { 0%, 100% { transform: none; } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
-.tile .plus { position: absolute; top: 40px; left: 0; right: 0; text-align: center; font-size: 22px; font-weight: bold; color: #7dff7a;
-  text-shadow: 2px 2px 0 #000; pointer-events: none; animation: plusUp 0.7s forwards; }
-/* плитки на экране планшета (v1.32 — крупнее; v1.46 — чуть меньше: 4 в ряд по 230×210, по центру) */
-#shopPane .stab { padding: 10px 10px; font-size: 19px; }
-/* v1.46 (владелец: «чуть меньше, щас огромные»): 4 в ряд, ряды своей высоты, а не во всю высоту планшета */
-#shopPane #shopList { grid-template-columns: repeat(4, minmax(0, 230px)); grid-auto-rows: 210px; gap: 14px; align-content: start; justify-content: center; margin-top: 18px; }
-#shopPane .tile { height: auto; padding-top: 12px; padding-bottom: 44px; justify-content: center; }
-#shopPane .tile .num { font-size: 18px; min-width: 28px; padding: 1px 6px; top: 6px; left: 6px; }
-#shopPane .tile .tico { width: 100px; height: 100px; margin-top: 0; }
-#shopPane .tile .tcnt { top: auto; bottom: 72px; right: 28%; font-size: 24px; }
-#shopPane .tile .tname { font-size: 19px; margin-top: 8px; }
-#shopPane .tile .tprice { height: 40px; font-size: 22px; }
-#shopPane .tile .tprice img { width: 24px; height: 24px; }
-#shopPane .tile .lock { font-size: 18px; }
-#shopPane .tile .plus { top: 30%; font-size: 26px; }
-#shopPane #shopMsg { font-size: 20px; min-height: 28px; }
-@keyframes plusUp { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-34px); } }
-.shopKeys { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: #aaa; font-size: 14px; }
-img.coin { width: 18px; height: 18px; image-rendering: pixelated; vertical-align: middle; }
-#shopMsg { color: #ffcf6a; min-height: 20px; font-size: 15px; }
-#end, #fatal { background: rgba(0,0,0,0.55); text-align: center; }
-#chest { background: rgba(0,0,0,0.45); }
-/* окно инвентаря/сундука — серая панель с утопленными ячейками, как в Майнкрафте */
-.invPanel { max-width: none; width: auto; background: #c6c6c6; border: 3px solid #fff; border-right-color: #555; border-bottom-color: #555;
-  box-shadow: 0 0 0 3px #000; padding: 14px 16px; color: #3f3f3f; user-select: none; }
-.invPanel h3 { margin: 4px 0 6px; font-size: 15px; color: #3f3f3f; }
-.igrid { display: grid; grid-template-columns: repeat(9, 44px); gap: 2px; }
-.igrid.hot { grid-template-columns: repeat(4, 44px); }
-#chestGrid { grid-template-columns: repeat(5, 44px); } /* сундук — 2 ряда по 5 (CHEST_SIZE = 10) */
-.islot { position: relative; width: 44px; height: 44px; background: #8b8b8b; border: 2px solid #373737; border-right-color: #fff;
-  border-bottom-color: #fff; box-sizing: border-box; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.islot:hover { background: #a7a7a7; }
-.islot.sel { outline: 2px solid #fff; outline-offset: -4px; }
-.islot .ico img { width: 32px; height: 32px; image-rendering: pixelated; display: block; pointer-events: none; }
-.islot .cnt { position: absolute; bottom: 0; right: 2px; font-size: 14px; font-weight: bold; color: #fff; text-shadow: 2px 2px 0 #3f3f3f; pointer-events: none; }
-#cursorItem { position: fixed; pointer-events: none; transform: translate(-50%, -50%); z-index: 30; }
-#cursorItem img { width: 34px; height: 34px; image-rendering: pixelated; display: block; }
-#cursorItem span { position: absolute; bottom: -4px; right: -6px; font-size: 14px; font-weight: bold; color: #fff; text-shadow: 2px 2px 0 #3f3f3f; }
-#tip { position: fixed; pointer-events: none; z-index: 31; background: #100010; color: #fff; border: 2px solid #2a0a5e; padding: 3px 7px; font-size: 14px; white-space: nowrap; }
-#end h2 { font-size: 44px; }
-#againWait { color: #bbb; }
-
-@media (max-width: 600px) {
-  .slot { width: 42px; height: 42px; }
-  #center { font-size: 32px; }
-}
-
-/* ---------- Приказы рядовому (v0.52) ---------- */
-#orders { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.35); z-index: 20; }
-#orders[hidden] { display: none; }
-.ordersPanel { max-width: 720px; padding: 16px 18px; background: rgba(20, 22, 30, 0.97); }
-.ordersPanel h2 { margin: 0 0 4px; }
-.ordersPanel .onow { margin: 0 0 10px; color: #bbb; }
-.orow { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
-.orow .olabel { width: 90px; font-weight: bold; color: #ddd; }
-.orow button { flex: 1; padding: 12px 8px; font-size: 16px; font-weight: bold; color: #fff; cursor: pointer;
-  background: #3b5a3e; border: 3px solid #0e1a10; box-shadow: inset 0 -3px 0 #2a432d, inset 0 3px 0 #557d59; }
-.orow button:hover { background: #4a7250; }
-.orow button[data-o="bed"] { background: #6a3a34; border-color: #1e0e0c; box-shadow: inset 0 -3px 0 #4a2622, inset 0 3px 0 #8a524a; }
-.orow button[data-o="bed"]:hover { background: #82463e; }
-
-/* ===== Камера FPV-дрона (v0.59): мыло, блёклые цвета, снег, надписи ===== */
-#game.fpvCam { image-rendering: pixelated; filter: saturate(0.35) contrast(1.35) brightness(1.08) sepia(0.12); }
-#fpv { position: absolute; inset: 0; overflow: hidden; }
-/* v0.84: пелена дыма (прозрачность ставит Smoke.fog) и вид в бинокль */
-#smokeFog { position: absolute; inset: 0; background: #a9aaa6; opacity: 0; pointer-events: none; }
-#binoc { position: absolute; inset: 0; pointer-events: none; }
-#binoc svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-#binocRange { position: absolute; left: 50%; top: calc(50% + 12vh); transform: translateX(-50%); font: bold 18px monospace;
-  color: #e8f0d8; text-shadow: 1px 1px 0 #000, 0 0 4px #000; letter-spacing: 1px; }
-#fpvNoise { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
-#fpv .fpvScan { position: absolute; inset: 0;
-  background: repeating-linear-gradient(to bottom, rgba(0,0,0,0.22) 0 2px, transparent 2px 4px),
-              radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.75) 100%); }
-.fpvOsd { position: absolute; color: #f2f2f2; font: bold 20px/1.2 monospace; text-shadow: 0 0 3px #000, 1px 1px 0 #000; letter-spacing: 1px; }
-.fpvOsd.tl { left: 6%; top: 7%; }
-.fpvOsd.tr { left: 6%; top: calc(7% + 28px); } /* под батареей: справа сверху — лента сообщений */
-.fpvOsd.bl { left: 6%; bottom: 20%; }
-.fpvOsd.br { right: 6%; bottom: 20%; }
-.fpvOsd.bc { left: 50%; bottom: 20%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
-.fpvOsd.cc { left: 50%; top: 32%; transform: translateX(-50%); color: #ff4a3a; font-size: 30px; }
-#fpvBat.low { color: #ff4a3a; animation: fpvBlink 0.5s steps(2) infinite; }
-@keyframes fpvBlink { 50% { opacity: 0.2; } }
-#fpvThr { width: 140px; height: 12px; border: 2px solid #f2f2f2; box-shadow: 0 0 3px #000; }
-#fpvThr i { display: block; height: 100%; width: 40%; background: #f2f2f2; }
-.fpvCross { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px;
-  border: 2px solid rgba(255,255,255,0.8); border-radius: 50%; box-shadow: 0 0 3px #000; }
-#hud.fpvOn #crosshair, #hud.fpvOn #hotbar, #hud.fpvOn #ammo, #hud.fpvOn #sword, #hud.fpvOn #res { display: none; }
-
-/* счётчик кадров в тестовом режиме (v0.97) */
-#fps { position: fixed; left: 8px; top: 8px; z-index: 5; font: 12px monospace; color: #fff; background: rgba(0,0,0,0.5); padding: 2px 6px; border-radius: 3px; pointer-events: none; }
+:root{color-scheme:dark;--bg:#080808;--dim:#a3a3a3;--line:#333}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:auto}
+body{margin:0;background:var(--bg);color:#fff;font:16px/1.45 Onest,system-ui,sans-serif;overflow-x:clip}
+h1,h2,p,ul{margin:0;padding:0}ul{list-style:none}
+h1{font-size:22px;font-weight:500}h2{font-size:28px;font-weight:400}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;text-align:left}
+a{color:#fff;text-underline-offset:4px}
+:focus-visible{outline:2px solid #7dffc8;outline-offset:3px}
+small,.dim{color:var(--dim);font-size:14px}
+small{display:block}
+[hidden]{display:none!important}
+.pill{min-height:44px;padding:0 18px;border:1px solid #666;border-radius:22px;white-space:nowrap}
+.pill.on{background:#fff;color:#080808;border-color:#fff}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;padding:16px 28px}
+#status{color:var(--dim);font-size:14px;flex:1 1 180px}
+#langs{display:flex;gap:4px}
+#langs button{min-height:44px;padding:0 14px;color:var(--dim);border-bottom:1px solid transparent}
+#langs [aria-pressed=true]{color:#fff;border-color:#fff}
+#planCount{min-height:44px;display:flex;align-items:center}
+#top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.3fr) minmax(0,1fr);align-items:center;padding:0 28px}
+#stage{position:relative;height:clamp(420px,66vh,720px);overflow:hidden}
+#globe{position:absolute;left:0;top:0;cursor:grab;touch-action:pan-y}
+#near button{display:block;width:100%;padding:13px 0;border-bottom:1px solid var(--line);color:var(--dim)}
+#near [aria-pressed=true]{color:#fff;border-color:#fff}
+#near span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#story{display:grid;gap:14px;overflow-wrap:anywhere}
+.lead{font-size:17px}
+#headline{font-size:clamp(28px,3.4vw,46px);line-height:1.12;text-align:center;text-wrap:balance;max-width:1100px;margin:0 auto;padding:8px 28px 56px;overflow-wrap:anywhere}
+.calm{max-width:1100px;margin:0 auto;padding:40px 28px;border-top:1px solid var(--line)}
+.calm .row{margin:18px 0}
+input,textarea,select{background:#161616;border:1px solid #666;border-radius:10px;padding:10px 14px;min-height:44px}
+#q{flex:1 1 240px}
+#feed li{display:flex;align-items:center;gap:20px;padding:14px 0;border-bottom:1px solid #222}
+#feed li>div{flex:1}
+.title{padding:4px 0;font-size:18px;line-height:1.35}
+.title:hover{text-decoration:underline;text-underline-offset:4px}
+#plan{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:20px}
+#plan li{display:flex;flex-direction:column;gap:12px;background:#121212;padding:18px;border-radius:14px}
+#plan .row{margin:0}
+textarea{width:100%;resize:vertical}
+footer{max-width:1100px;margin:0 auto;padding:24px 28px 48px;color:var(--dim);font-size:14px}
+@media(max-width:900px){main{display:flex;flex-direction:column}#top{display:contents}#stage{height:min(96vw,520px);order:1}#headline{order:2;padding:4px 20px 20px;font-size:28px}#story{order:3;padding:0 20px 28px}#near{order:4;margin:0 20px;border-top:1px solid var(--line)}.calm{order:5;width:100%}header,.calm,footer{padding-inline:20px}}
+@media(max-width:520px){#feed li{align-items:flex-start;flex-direction:column;gap:8px}}

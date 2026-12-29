@@ -1,0 +1,31 @@
+name: Новости
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/**', '.github/workflows/news.yml']
+permissions:
+  contents: write
+concurrency:
+  group: news
+jobs:
+  news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: tools/package-lock.json }
+      - uses: actions/cache@v4
+        with: { path: tools/.models, key: opus-mt-v1 }
+      - run: npm ci --prefix tools
+      - name: Взять прошлые новости
+        run: git fetch origin data && git show FETCH_HEAD:news.json > news.json || rm -f news.json
+      - run: node tools/fetch.mjs news.json
+      - name: Выложить в ветку data (одним коммитом, без истории)
+        run: |
+          mkdir out && cp news.json out/ && cd out && git init -q -b data && git add . 
+          git -c user.name=news-bot -c user.email=news-bot@users.noreply.github.com commit -qm "Новости"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

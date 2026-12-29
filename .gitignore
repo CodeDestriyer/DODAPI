@@ -1,5 +1,5 @@
 .DS_Store
 Thumbs.db
-shot*.png
-__pycache__/
-*.pyc
+node_modules/
+tools/.models/
+news.json
