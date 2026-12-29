@@ -17,7 +17,7 @@ Score 0-10, how much the reader needs it:
 Always drop: single accidents and crimes, one drone or shelling with few victims, daily war reports, local politics and courts, sports results and transfers, weather, exchange rates, lotteries, horoscopes, advice and how-to ("how to", "5 signs", tips for parents or pregnant women, recipes), shopping deals, reviews of gadgets, tutorials, job appointments, price lists and buyer's guides, pages that just advertise an app or AI service ("X – AI video editor for YouTube"), interviews with athletes, song charts and lineups, news digests, live blogs without a clear event.
 Lines marked [Google Trends, country] show what a whole country is searching for right now: the headline explains why. Judge them by the same rules; big ones about celebrities, internet, film, music, technology or society deserve 5 or more.
 Korea, Argentina, Nigeria, Japan or the USA are equally interesting: never lower the score because the country is far away or the name is unknown to you.`;
-const TITLES = `Translate the news headline into the requested languages. Natural, short, like a newspaper. Do not translate names of people, bands, brands, films and AI models; in Russian write well-known people in Cyrillic. Add nothing.`;
+const TITLES = `Translate the news headline into the requested languages. Natural, short, like a newspaper. Do not translate names of people, bands, brands, films and AI models; in Russian write well-known people in Cyrillic. Keep exactly who did what to whom (who sues whom, who attacked whom). Add nothing.`;
 
 let server;
 export async function start(bin, model) {

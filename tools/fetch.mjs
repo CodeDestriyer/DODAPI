@@ -47,30 +47,42 @@ async function trends(geo) {
     return news.length ? { id: id(geo + words), geo, words, news, at: Math.min(Date.parse(raw(i.pubDate)) || Date.now(), Date.now()) } : null;
   }).filter(Boolean);
 }
-async function translate(items, until) { // заголовки переводит модель отбора, длинный текст — быстрая маленькая
-  for (const i of items) { if (Date.now() > until) break; const to = ['ru', 'es'].filter((l) => l !== i.lang); try { Object.assign(i.title, await judge.titles(i.title[i.lang], to)); } catch (e) { console.log('заголовок не перевёлся', i.url, e.message); } }
+async function translate(items, until) { // русские заголовки пишет модель отбора, остальное — быстрая маленькая
   const { pipeline, env } = await import('@huggingface/transformers');
   env.cacheDir = new URL('./.models/', import.meta.url).pathname;
-  for (const [from, to] of [['en', 'ru'], ['en', 'es'], ['es', 'ru'], ['ru', 'es']]) {
-    const mine = items.filter((i) => i.lang === from && i.text[from] && i.title.ru && i.title.es); if (!mine.length) continue;
-    const p = await pipeline('translation', `Xenova/opus-mt-${from}-${to}`, { dtype: 'q8' });
-    for (const i of mine) try { const o = []; for (const x of sentences(i.text[from])) o.push((await p(x.slice(0, 600), { max_new_tokens: 200 }))[0].translation_text); i.text[to] = o.join(' '); } catch (e) { console.log('текст не перевёлся', i.url, e.message); }
-    await p.dispose();
+  const pipes = {}, small = async (s, from, to) => {
+    const p = await (pipes[from + to] ??= pipeline('translation', `Xenova/opus-mt-${from}-${to}`, { dtype: 'q8' })), o = [];
+    for (const x of sentences(s)) o.push((await p(x.slice(0, 600), { max_new_tokens: 200 }))[0].translation_text);
+    return o.join(' ');
+  };
+  for (const i of items) {
+    if (Date.now() > until) break;
+    const t = i.title[i.lang], x = i.text[i.lang], to = ['ru', 'es'].filter((l) => l !== i.lang), byModel = to.filter((l) => l === 'ru' || i.lang === 'xx');
+    try {
+      const title = byModel.length ? await judge.titles(t, byModel) : {}, text = {};
+      for (const l of to) { title[l] ??= (await small(t, i.lang, l)).replace(/([^.])\.$/, '$1'); if (x) text[l] = await small(x, i.lang, l); }
+      Object.assign(i.title, title); Object.assign(i.text, text);
+    } catch (e) { i.fails = (i.fails ?? 0) + 1; console.log('не перевелось', i.url.slice(0, 120), e.message); }
   }
 }
 const MIN = { world: 7, video: 5, ai: 5, media: 4 };
 const JUNK = /^(here.s the latest|morning news brief|live updates|watch:|en vivo)|en vivo( \||$)|, en vivo/i;
 export function pickTopics({ kind, score }) { return !(score >= MIN[kind]) ? null : kind === 'world' ? [] : kind === 'media' ? ['media'] : ['ai']; }
-const words = (t) => new Set(t.toLowerCase().match(/[\p{L}\d]{4,}/gu) ?? []);
+const words = (t) => new Set((t.toLowerCase().match(/[\p{L}\d]{4,}/gu) ?? []).map((w) => w.slice(0, 5))); // без окончаний
 function unique(items) { // повторы убираем, одна мировая история не занимает всю ленту
   const keep = [], many = {};
   for (const i of [...items].sort((a, b) => b.score - a.score || b.at - a.at)) {
     const w = words(i.title.ru ?? i.title[i.lang]), k = i.kind === 'world' && i.place?.ru;
-    if (keep.some((o) => { const n = [...w].filter((x) => o.w.has(x)).length; return n >= 3 && n / Math.min(w.size, o.w.size) > 0.6; })) continue;
+    if (keep.some((o) => { const n = [...w].filter((x) => o.w.has(x)).length; return n >= 3 && n / Math.min(w.size, o.w.size) >= 0.5; })) continue;
     if (k && (many[k] = (many[k] ?? 0) + 1) > SAME_STORY) continue;
     keep.push({ i, w });
   }
   return keep.map((k) => k.i);
+}
+export function mix(items, group) { // по одному из каждой группы по кругу, чтобы никто не вытеснил остальных
+  const g = new Map(); for (const i of items) { const k = group(i); if (!g.has(k)) g.set(k, []); g.get(k).push(i); }
+  const out = []; while (out.length < items.length) for (const l of g.values()) if (l.length) out.push(l.shift());
+  return out;
 }
 export function order(items) { // важное держится наверху дольше
   const keep = unique(items);
@@ -84,8 +96,8 @@ export function order(items) { // важное держится наверху �
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 export async function main(file, seenFile, bin, model) {
   const by = new Map(SOURCES.map((s) => [s.id, s])), fresh = (i) => i.at > Date.now() - (by.get(i.src)?.keep ?? KEEP_HOURS) * 36e5;
-  const old = (read(file, {}).items ?? []).filter((i) => i.kind && fresh(i)), known = new Set(old.map((i) => i.id));
-  const seen = read(seenFile, {}), state = [], news = [], hot = []; // seen — уже отбракованное, чтобы не оценивать заново
+  const old = (read(file, {}).items ?? []).filter((i) => i.kind && fresh(i)), { seen = {}, queue = [] } = read(seenFile, {}), wait = queue.filter(fresh), known = new Set([...old, ...wait].map((i) => i.id)); // queue — отобрано, но ещё не переведено
+  const state = [], news = [], hot = []; // seen — уже отбракованное, чтобы не оценивать заново
   for (const k in seen) if (seen[k] < Date.now() - 15 * 864e5) delete seen[k];
   await Promise.all([...SOURCES.map(async (s) => {
     let ok = true; try { news.push(...parse(await get(s.url), s)); } catch (e) { ok = false; console.log('✗', s.name, e.message, e.cause?.code ?? ''); }
@@ -93,33 +105,35 @@ export async function main(file, seenFile, bin, model) {
   }), ...Object.keys(TRENDS).map(async (g) => { try { hot.push(...await trends(g)); } catch (e) { console.log('✗ тренды', g, e.message); } })]);
   if (!news.length) throw new Error('ни одна лента не ответила, старые новости не трогаем');
   // Тренд — такая же новость: заголовок берём из статьи, которую к нему приложил Google
-  const asNews = hot.map((h) => ({ id: h.id, src: 'trends', geo: h.geo, lang: 'xx', url: h.news[0].url, at: h.at, title: { xx: h.news[0].title }, text: { xx: h.words }, place: country(TRENDS[h.geo]) }));
+  const asNews = hot.map((h) => ({ id: h.id, src: 'trends', geo: h.geo, lang: 'xx', url: h.news[0].url, at: h.at, title: { xx: h.news[0].title }, text: { xx: h.words }, place: place(h.news[0].title, '') ?? country(TRENDS[h.geo]) }));
   const heard = new Set(), isNew = (i) => { const t = i.title[i.lang].toLowerCase(); if (known.has(i.id) || seen[i.id] || heard.has(t) || JUNK.test(t)) return false; heard.add(t); return true; };
-  const last = (l) => l.filter(isNew).sort((a, b) => b.at - a.at), a = last(news), b = last(asNews), todo = [];
-  while (todo.length < MAX_JUDGE && (a.length || b.length)) todo.push(...a.splice(0, 2), ...b.splice(0, 1)); // две новости, один тренд
-  const good = [];
-  console.log('новых:', todo.length, 'осталось на потом:', a.length + b.length);
-  if (todo.length) {
+  const line = mix([...news, ...asNews].filter(isNew).sort((a, b) => b.at - a.at), (i) => i.src + (i.geo ?? '')), todo = line.slice(0, MAX_JUDGE);
+  const good = [...wait]; let later = [];
+  console.log('новых:', todo.length, 'осталось на потом:', line.length - todo.length, 'ждут перевода:', wait.length);
+  if (todo.length || good.length) {
     await judge.start(bin, model);
     try {
       console.time('оценка');
-      const marks = await judge.rate(todo.map((i) => ({ title: i.title[i.lang], text: i.text[i.lang], name: i.geo ? 'Google Trends, ' + i.place.es : by.get(i.src).name })), Date.now() + 10 * 6e4);
+      const marks = await judge.rate(todo.map((i) => ({ title: i.title[i.lang], text: i.text[i.lang], name: i.geo ? 'Google Trends, ' + TRENDS[i.geo] : by.get(i.src).name })), Date.now() + 10 * 6e4);
       console.timeEnd('оценка');
       todo.forEach((i, k) => {
         const m = marks[k]; if (!m) return;
-        if (m.kind === 'world' && (by.get(i.src)?.as || i.geo)) m.kind = by.get(i.src)?.as ?? 'media';
+        if (m.kind === 'world') m.kind = by.get(i.src)?.as ?? 'world';
         const t = pickTopics(m); console.log(t ? '+' : '-', m.kind, m.score, i.src, i.geo ?? '', '|', i.title[i.lang].slice(0, 110));
         if (t) good.push({ ...i, ...m, topics: t, text: i.geo ? { xx: '' } : i.text }); else seen[i.id] = Date.now();
       });
-      const best = new Set(unique(good).slice(0, MAX_NEW)); for (const i of good) if (!best.has(i)) seen[i.id] = Date.now();
-      good.splice(0, good.length, ...best);
-      console.time('перевод ' + best.size); await translate(good, Date.now() + 9 * 6e4); console.timeEnd('перевод ' + best.size);
-      good.splice(0, good.length, ...good.filter((i) => i.title.ru && i.title.es)); // непереведённое вернётся в следующий запуск
+      const best = mix(mix(unique([...old, ...good]).filter((i) => !known.has(i.id) || wait.includes(i)), (i) => i.place?.ru ?? i.src), (i) => i.topics[0] ?? 'world').slice(0, MAX_NEW), taken = new Set(best);
+      for (const i of good) if (!taken.has(i)) seen[i.id] = Date.now();
+      console.time('перевод ' + best.length); await translate(best, Date.now() + 10 * 6e4); console.timeEnd('перевод ' + best.length);
+      later = best.filter((i) => !(i.title.ru && i.title.es) && (i.fails ?? 0) < 2);
+      for (const i of best) if (i.fails >= 2) seen[i.id] = Date.now();
+      good.splice(0, good.length, ...best.filter((i) => i.title.ru && i.title.es));
+      console.log('переведено:', good.length, 'в очереди:', later.length);
     } finally { judge.stop(); }
   }
   const items = order([...old, ...good]), shown = new Set(items.map((i) => i.id));
   for (const i of [...old, ...good]) if (!shown.has(i.id)) seen[i.id] = Date.now(); // повторы
   state.sort((a, b) => SOURCES.findIndex((s) => s.id === a.id) - SOURCES.findIndex((s) => s.id === b.id)).push({ id: 'trends', name: 'Google Trends', lang: 'xx', home: [0, 0], ok: hot.length > 0 });
-  fs.writeFileSync(file, JSON.stringify({ at: Date.now(), sources: state, items })); fs.writeFileSync(seenFile, JSON.stringify(seen)); console.log('новостей:', items.length);
+  fs.writeFileSync(file, JSON.stringify({ at: Date.now(), sources: state, items })); fs.writeFileSync(seenFile, JSON.stringify({ seen, queue: later })); console.log('новостей:', items.length);
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await main(...process.argv.slice(2));
