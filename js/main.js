@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('vt_' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('vt_' + k, JSON.stringify(v)); } catch { /* хранилище закрыто */ } } };
 const S = { data: null, cur: null, lang: store.get('lang', 'ru'), topic: store.get('topic', 'all'), q: '', limit: PAGE, plan: store.get('plan', []) };
+if (!TOPIC_NAMES[S.topic]) S.topic = 'all'; // тема из старой версии
 const globe = new Globe($('globe'));
 
 const title = (i, l = S.lang) => i.title[l] || i.title[i.lang], text = (i) => i.text[S.lang] || i.text[i.lang] || '';
@@ -25,7 +26,7 @@ function render() {
   if (cur) {
     $('headline').textContent = title(cur); $('headline').lang = S.lang;
     $('story').replaceChildren(el('p', { className: 'dim', textContent: meta(cur) }), el('p', { className: 'lead', textContent: text(cur), lang: S.lang }),
-      ...(cur.lang !== S.lang && cur.title[S.lang] ? [el('p', { className: 'dim', textContent: 'Перевод автоматический. Оригинал:' }), el('p', { textContent: cur.title[cur.lang], lang: cur.lang })] : []),
+      ...(cur.lang !== S.lang && cur.title[cur.lang] && cur.title[S.lang] ? [el('p', { className: 'dim', textContent: 'Перевод автоматический. Оригинал:' }), el('p', { textContent: cur.title[cur.lang], lang: cur.lang })] : []),
       el('div', { className: 'row' }, planBtn(cur), link(cur, 'Читать источник')));
     globe.show(spot(cur), all.slice(0, 40).map(spot));
   }

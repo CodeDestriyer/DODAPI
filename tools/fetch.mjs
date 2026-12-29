@@ -94,7 +94,7 @@ export async function main(file, seenFile, bin, model) {
     try {
       console.time('оценка');
       const marks = await judge.rate(todo.map((i) => ({ title: i.title[i.lang], text: i.text[i.lang], name: by.get(i.src).name })));
-      console.timeEnd('оценка'); 
+      console.timeEnd('оценка');
       todo.forEach((i, k) => { const m = marks[k]; if (!m) return; const t = pickTopics(m); log(t ? '+' : '-', m.kind, m.score, i.src, '|', i.title[i.lang].slice(0, 110)); if (t) good.push({ ...i, ...m, topics: t }); else seen[i.id] = Date.now(); });
       console.time('перевод ' + good.length); await translate(good); console.timeEnd('перевод ' + good.length);
       console.time('тренды');
@@ -106,7 +106,8 @@ export async function main(file, seenFile, bin, model) {
       console.timeEnd('тренды');
     } finally { judge.stop(); }
   }
-  const items = order([...old, ...good]);
+  const items = order([...old, ...good]), shown = new Set(items.map((i) => i.id));
+  for (const i of [...old, ...good]) if (!shown.has(i.id)) seen[i.id] = Date.now(); // повторы
   state.sort((a, b) => SOURCES.findIndex((s) => s.id === a.id) - SOURCES.findIndex((s) => s.id === b.id)).push({ id: 'trends', name: 'Google Trends', lang: 'xx', home: [0, 0], ok: hot.length > 0 });
   fs.writeFileSync(file, JSON.stringify({ at: Date.now(), sources: state, items })); fs.writeFileSync(seenFile, JSON.stringify(seen)); console.log('новостей:', items.length);
 }
